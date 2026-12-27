@@ -8,7 +8,10 @@
 //                   still to come reads as null, as in the real SDK.
 //  window.__otherDevice(path, data | null) → a change made elsewhere (null deletes).
 //  window.__REFUSE = "code" → the server refuses every write with this error code.
+//  window.__STOPPED = true → every write throws: how Firebase is once the device's
+//                   storage failed under it.
 //  window.__LISTEN_ERRORS = { path: "code" } → listening to that path fails.
+//  window.__HELD = [path, ...] → nothing arrives for these until window.__arrive().
 //  window.__cache → the kind of local cache the app asked for.
 class Timestamp {
   constructor(ms) { this._ms = ms; this.seconds = Math.floor(ms / 1000); this.nanoseconds = (ms % 1000) * 1e6; }
@@ -45,9 +48,9 @@ function norm(v) {
   return v;
 }
 // What a snapshot hands out: a copy, with pending server times as null.
-function copy(v) {
-  if (v instanceof PendingTimestamp) return window.__OFFLINE ? null : new Timestamp(v.toMillis());
-  if (Array.isArray(v)) return v.map(copy);
+function copy(v, { serverTimestamps } = {}) {
+  if (v instanceof PendingTimestamp) return window.__OFFLINE && serverTimestamps !== "estimate" ? null : new Timestamp(v.toMillis());
+  if (Array.isArray(v)) return v.map((x) => copy(x));
   if (isPlain(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)]));
   return v;
 }
@@ -99,6 +102,7 @@ window.__goOnline = () => {
   notify();
   window.dispatchEvent(new Event("online"));
 };
+window.__arrive = () => { window.__HELD = null; notify(); };
 window.__otherDevice = (path, data) => {
   if (data === null) store.delete(path);
   else store.set(path, merged(store.get(path) || {}, norm(data), true));
@@ -121,7 +125,7 @@ export function orderBy(field, dir = "asc") { return { field, dir }; }
 
 function snapOf(path, data) {
   const r = mkref(path);
-  return { id: r.id, ref: r, exists: () => data !== undefined, data: () => (data === undefined ? undefined : copy(data)), metadata: { fromCache: !!window.__OFFLINE, hasPendingWrites: false } };
+  return { id: r.id, ref: r, exists: () => data !== undefined, data: () => (data === undefined ? undefined : copy(data)), get: (field, options) => copy(data?.[field], options), metadata: { fromCache: !!window.__OFFLINE, hasPendingWrites: false } };
 }
 function colSnap(q) {
   const stale = window.__STALE && window.__STALE[q.path];
@@ -137,6 +141,8 @@ function colSnap(q) {
     rows = rows.filter(([, d]) => d[ob.field] !== undefined);
     const key = (d) => (d[ob.field] instanceof Timestamp ? d[ob.field].toMillis() : 0);
     rows.sort((a, b) => (key(a[1]) - key(b[1])) * (ob.dir === "desc" ? -1 : 1));
+  } else {
+    rows.sort((a, b) => (a[0] < b[0] ? -1 : 1)); // by id
   }
   const docs = rows.map(([p, d]) => snapOf(p, d));
   return { docs, size: docs.length, empty: !docs.length, forEach: (f) => docs.forEach(f), docChanges: () => [], metadata: { fromCache: !!window.__OFFLINE } };
@@ -148,6 +154,7 @@ export function onSnapshot(target, ...callbacks) {
   if (code) { setTimeout(() => onError?.(failure(code)), 0); return () => {}; }
   let last;
   const fire = () => {
+    if (window.__HELD?.includes(target.path)) return;
     const snap = target.kind === "doc" ? snapOf(target.path, store.get(target.path)) : colSnap(target);
     const now = JSON.stringify([snap.metadata, target.kind === "doc" ? [snap.exists(), snap.data()] : snap.docs.map((d) => [d.id, d.data()])]);
     if (now === last) return;
@@ -188,6 +195,7 @@ const updateOp = (r, data) => {
 // All or nothing: a missing document refuses the whole write, and offline that is only
 // found out once back online.
 function commit(ops) {
+  if (window.__STOPPED) throw new Error("FIRESTORE (10.14.1) INTERNAL ASSERTION FAILED: Unexpected state");
   const missing = ops.find((op) => op.needs && !store.has(op.needs));
   if (missing) return window.__OFFLINE ? new Promise(() => {}) : Promise.reject(failure("not-found", `No document to update: ${missing.needs}`));
   if (!window.__OFFLINE && window.__REFUSE) return settle();

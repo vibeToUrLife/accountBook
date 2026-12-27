@@ -1,52 +1,64 @@
 // Monthly report (Settings → PDF Report): a white page over the app, sent to the browser's
 // print dialog, which can save it as a PDF. Not a window of its own: browsers block those,
-// and in an iPhone home-screen app one can't be filled in from here.
-import { t, locale } from "../i18n.js?v=9"; // query must match app.js so both share one module instance
-import { dateFromISO } from "../../utils.js?v=11";
-import { periodOf, recordsIn, sumUp } from "../totals.js?v=2";
+// and in an iPhone home-screen app one can't be filled in from here. That app has no print
+// dialog either (window.print() does nothing), so there a PDF file is made to be shared.
+import { t, locale } from "../i18n.js?v=10"; // query must match app.js so both share one module instance
+import { dateFromISO } from "../../utils.js?v=12";
+import { isIosHomeScreenApp } from "../google-signin.js?v=1";
+import { reportPdf } from "../report-pdf.js?v=1";
+import { periodOf, recordsIn, sumUp } from "../totals.js?v=3";
 
 export function createReport(ctx) {
   const { money, escapeHtml, categoryLabel, showFormError } = ctx;
   const sheet = document.getElementById("report");
   const monthField = document.getElementById("pdfReportMonth");
   let appTitle = "";
+  let shown = null; // the report's texts
 
   function open() {
     const month = monthField.value; // "YYYY-MM"
     // Oldest first, as on a bank statement. (The records come newest first.)
     const records = month ? recordsIn(periodOf("month", dateFromISO(`${month}-01`)), ctx.transactions).reverse() : [];
     records.sort((a, b) => (a.dateISO < b.dateISO ? -1 : a.dateISO > b.dateISO ? 1 : 0));
-    showFormError(() => (!month ? t("Pick a month first.") : records.length ? "" : t("No transactions found for {month}", { month })), document.getElementById("reportError"));
+    showFormError(() => (records.length ? ""
+      : !month ? t("Pick a month first.")
+      : ctx.recordsArrived ? t("No transactions found for {month}", { month })
+      : t("Your data is still loading. Try again in a moment.")), document.getElementById("reportError"));
     if (!records.length) return;
 
     const { expense, revenue, net } = sumUp(records);
-    const rows = records.map((tx) => `<tr>
-        <td>${escapeHtml(tx.dateISO)}</td>
-        <td>${escapeHtml(categoryLabel(tx))}</td>
-        <td>${tx.type === "expense" ? t("Expense") : t("Revenue")}</td>
-        <td>${money(tx.amount)}</td>
-        <td>${escapeHtml(tx.note || "")}</td>
-      </tr>`).join("");
+    shown = {
+      title: t("Account Book — Monthly Report"),
+      month,
+      totals: [[t("Expense"), money(expense), "expense"], [t("Revenue"), money(revenue), "revenue"], [t("Net"), money(net), "text"]],
+      head: [t("Date"), t("Category"), t("Type"), t("Amount"), t("Note")],
+      rows: records.map((tx) => [tx.dateISO, categoryLabel(tx), tx.type === "expense" ? t("Expense") : t("Revenue"), money(tx.amount), tx.note || ""]),
+      made: t("Generated on {date}", { date: new Date().toLocaleString(locale()) }),
+    };
+    const cells = (tag, texts) => `<tr>${texts.map((text) => `<${tag}>${escapeHtml(text)}</${tag}>`).join("")}</tr>`;
     document.getElementById("reportPage").innerHTML = `
-      <h1>${t("Account Book — Monthly Report")}</h1>
+      <h1>${escapeHtml(shown.title)}</h1>
       <p>${escapeHtml(month)}</p>
       <dl class="report-totals">
-        <div><dt>${t("Expense")}</dt><dd class="report-expense">${money(expense)}</dd></div>
-        <div><dt>${t("Revenue")}</dt><dd class="report-revenue">${money(revenue)}</dd></div>
-        <div><dt>${t("Net")}</dt><dd>${money(net)}</dd></div>
+        ${shown.totals.map(([label, amount, colour]) => `<div><dt>${escapeHtml(label)}</dt><dd class="report-${colour}">${escapeHtml(amount)}</dd></div>`).join("")}
       </dl>
       <table>
-        <thead><tr><th>${t("Date")}</th><th>${t("Category")}</th><th>${t("Type")}</th><th>${t("Amount")}</th><th>${t("Note")}</th></tr></thead>
-        <tbody>${rows}</tbody>
+        <thead>${cells("th", shown.head)}</thead>
+        <tbody>${shown.rows.map((row) => cells("td", row)).join("")}</tbody>
       </table>
-      <p class="report-date">${t("Generated on {date}", { date: escapeHtml(new Date().toLocaleString(locale())) })}</p>`;
+      <p class="report-date">${escapeHtml(shown.made)}</p>`;
 
     sheet.hidden = false;
     sheet.scrollTop = 0;
     document.documentElement.classList.add("report-open"); // prints the report instead of the app
     appTitle = document.title;
     document.title = t("Report {month}", { month }); // the PDF's file name
-    window.print();
+    print();
+  }
+
+  function print() {
+    if (isIosHomeScreenApp()) ctx.saveFile(`${document.title}.pdf`, "application/pdf", reportPdf(shown));
+    else window.print();
   }
 
   function close() {
@@ -57,7 +69,7 @@ export function createReport(ctx) {
 
   function wire() {
     document.getElementById("exportPdfBtn").addEventListener("click", open);
-    document.getElementById("reportPrintBtn").addEventListener("click", () => window.print());
+    document.getElementById("reportPrintBtn").addEventListener("click", print);
     document.getElementById("reportCloseBtn").addEventListener("click", close);
   }
 

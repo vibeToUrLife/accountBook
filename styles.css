@@ -758,6 +758,10 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
 }
 #appErrorText { min-width: 0; overflow-wrap: anywhere; }
 #recurringStatus { font-weight: 600; scroll-margin: 90px; }
+
+/* Only on the pages made of the records: elsewhere nothing is missing. */
+#recordsLoading { display: none; text-align: center; }
+body:is([data-view="records"], [data-view="budget"], [data-view="stats"], [data-view="insights"], [data-view="dashboard"]) #recordsLoading:not([hidden]) { display: block; }
 #appError .btn { flex: none; }
 
 /* ============================================================

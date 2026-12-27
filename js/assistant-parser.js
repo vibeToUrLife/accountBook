@@ -1,14 +1,14 @@
 // Reads a chat message: records to add ("今天吃鸡饭18块", "lunch 12, coffee 5") or a question
 // ("这个月加油花了多少"), in Chinese, English and a mix of both. No DOM and no Firebase, and
 // the caller says what day it is, so all of it is unit tested (tests/assistant.test.mjs).
-import { addDays, dateFromISO, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=11";
+import { addDays, dateFromISO, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=12";
 import { HAN, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=1";
 
 const MAX_AMOUNT = 999_999_999.99; // what an amount field takes
 
 // The message the way the rest of this file reads it: small letters, and full-width
-// letters, digits and signs as plain ones ("１２．５？" → "12.5?"). Every character stays in
-// its place, so positions fit the original text.
+// letters, digits and signs ("１２．５？" → "12.5?") and an iPhone's ’ as plain ones. Every
+// character stays in its place, so positions fit the original text.
 function normalize(text) {
   const lower = text.toLowerCase();
   return (lower.length === text.length ? lower : text.replace(/[A-Z]/g, (c) => c.toLowerCase()))
@@ -16,6 +16,7 @@ function normalize(text) {
     .replace(/，/g, (comma, at, all) => (/\d$/.test(all.slice(0, at)) && /^\d{3}(?!\d)\s*(?:块|元|令吉|rm)?\s*(?:$|[，,；;。、])/.test(all.slice(at + 1)) ? "," : "、"))
     .replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
     .replace(/\u3000/g, " ")
+    .replace(/[‘’]/g, "'")
     .replace(/(\d)(?:,(?=\d\d\s*$)|。(?=\d{1,2}\s*(?:$|块|元|rm|[,，、;\n])))/g, "$1."); // "lunch 12,50", "12。5"
 }
 
@@ -697,7 +698,7 @@ function findPeriod(s, today) {
 const INCOME_ASKED = /收入|赚|进账|入账|(?:^|[^a-z])(?:income|earn(?:ed|ings)?|revenue|make|made)(?![a-z])/;
 const FILLER_BEFORE = /^(?:早上|上午|中午|下午|晚上|我们?|在|到底|究竟|请问|帮我|告诉我|看看|看一下|查询|查一下|查查|查|一共|总共|花了|花费|花在|用在|用了|买了?|吃了?|喝了?|的)/;
 const FILLER_AFTER = /(?:早上|上午|中午|下午|晚上|多少钱?|几多钱?|几(?:块钱?|钱|元)|花了|花费了?|花掉了?|花|用了|用掉了?|用|支出|开销|开支|消费|收入|赚了?|总共|一共|合计|总|共|了|的|上面?|钱|吗|呢|啊|呀|吧|过|都|是|有|也|到底|究竟|什么|我们?)$/;
-const FILLER = new Set("what what's whats which how much many did do does have has had i i've we my our me the a an is was are were been be to of on in at for from by with and so far until now total sum summary report altogether all money cash rm ringgit spend spent spending expense expenses cost costs pay paid pays buy bought use used earn earned make made income revenue tell show give check see please can could may you this that it balance eat ate during month months year time times".split(" "));
+const FILLER = new Set("what what's whats which how how's much many did do does have has had i i've i'm we we've my our me the a an is was are were been be to of on in at for from by with and so far until now total sum summary report altogether all money cash rm ringgit spend spent spending expense expenses cost costs pay paid pays buy bought use used earn earned make made income revenue tell show give check see please can could may you this that it balance eat ate during month months year time times".split(" "));
 
 /** `s` with the words that every question has blanked out: what is left is what it is about. */
 function withoutFiller(s) {

@@ -7,7 +7,7 @@
 // file twice overwrites the same records instead of adding copies.
 //
 // Pure functions only (no DOM, no Firebase), so they can be unit-tested.
-import { isRealDate, parsePositiveAmount } from "../utils.js?v=11"; // query must match app.js
+import { isRealDate, parsePositiveAmount } from "../utils.js?v=12"; // query must match app.js
 
 const ID_RE = /^(?!__.*__$)[A-Za-z0-9_-]{1,64}$/; // Firestore keeps __…__ for itself
 const MONTH_RE = /^\d{4}-\d{2}$/;

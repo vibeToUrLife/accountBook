@@ -345,6 +345,15 @@ test("questions: what they are about", () => {
   assert.deepEqual(asks({ categories: categories("Car", "Petrol") })("这个月加油花了多少"), [...OCTOBER, "(Petrol)"]);
 });
 
+test("an iPhone's ’ is read like '", () => {
+  for (const text of ["What’s my spending this month?", "what's my spending this month?", "How’s my spending this month?"]) {
+    assert.equal(parseMessage(text, { today: "2026-10-31" }).about, null, text);
+  }
+  const transactions = [{ type: "expense", amount: 20, note: "McDonald's", dateISO: "2026-10-30" }, { type: "expense", amount: 5, note: "bus", dateISO: "2026-10-30" }];
+  assert.equal(answerQuestion(parseMessage("how much at McDonald’s", { today: "2026-10-31" }), { transactions }).expense, 20);
+  assert.equal(parseMessage("McDonald’s 25", { today: "2026-10-31", categories: [{ id: "c1", name: "Food" }] }).items[0].note, "McDonald’s", "the note stays as typed");
+});
+
 test("answers count the days of the period, by date", () => {
   const transactions = [
     { type: "expense", amount: 1000, dateISO: "2026-11-01", categoryId: "Food", note: "" },

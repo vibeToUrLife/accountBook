@@ -165,7 +165,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=24" />
+    <link rel="stylesheet" href="./styles.css?v=25" />
     <!-- Start downloading the Firebase SDK right away; otherwise it is only found
          after app.js and firebase.js have been fetched and parsed. -->
     <link rel="modulepreload" href="./firebase.js?v=9" />
@@ -212,11 +212,11 @@
       // Launch screen timing, counted from the first frame that shows the logo (noted by
       // the first script in <head>; counting from the start of loading would leave the
       // logo only a flash, counting from here would add however late this part arrived). It stays at least SPLASH_MIN_MS and
-      // goes once app.js fires "app-ready" (its first screen is drawn: records, or the
-      // sign-in form). After SPLASH_MAX_MS it goes as soon as the app shows anything
-      // (records may still be loading), but never to uncover a page with only the
-      // header: it waits, with its loading dots, and after SPLASH_GIVE_UP_MS offers a
-      // reload and shows where start-up is (it goes by itself if the app then shows up).
+      // goes once app.js fires "app-ready" (its first screen is drawn: Add Record with its
+      // categories, or the sign-in form). After SPLASH_MAX_MS it goes as soon as the app
+      // shows anything, but never to uncover a page with only the header: it waits, with
+      // its loading dots, and after SPLASH_GIVE_UP_MS offers a reload and shows where
+      // start-up is (it goes by itself if the app then shows up).
       // Firebase itself waits up to 15 s on phones before giving up on a step.
       (function () {
         var SPLASH_MIN_MS = 800, SPLASH_MAX_MS = 4000, SPLASH_GIVE_UP_MS = 15000;
@@ -459,6 +459,9 @@
           </div>
         </div>
 
+        <!-- On the pages made of the records, until they have arrived. -->
+        <div data-i18n id="recordsLoading" class="muted small" role="status">Loading your records…</div>
+
       <div class="view-container">
 
         <!-- VIEW: Add Record -->
@@ -591,11 +594,11 @@
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Min amount</span>
-                <input id="filterMinAmount" type="number" min="0" step="0.01" placeholder="0" />
+                <input id="filterMinAmount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" />
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Max amount</span>
-                <input id="filterMaxAmount" type="number" min="0" step="0.01" placeholder="∞" />
+                <input id="filterMaxAmount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="∞" />
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Tag</span>
@@ -652,7 +655,7 @@
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Budget</span>
-                <input id="categoryBudget" type="number" placeholder="0" min="0" step="0.01" required />
+                <input id="categoryBudget" type="number" inputmode="decimal" placeholder="0" min="0" step="0.01" required />
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Period</span>
@@ -902,7 +905,7 @@
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Target Amount</span>
-                <input id="goalTarget" type="number" min="1" step="0.01" placeholder="5000" required />
+                <input id="goalTarget" type="number" inputmode="decimal" min="1" step="0.01" placeholder="5000" required />
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Deadline</span>
@@ -933,7 +936,7 @@
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Achieve by age</span>
-                <input id="targetAge" type="number" min="1" max="120" step="1" placeholder="30" required />
+                <input id="targetAge" type="number" inputmode="numeric" min="1" max="120" step="1" placeholder="30" required />
               </label>
             </div>
             <div class="row">
@@ -944,7 +947,7 @@
           <div class="row wrap targets-controls">
             <label class="field inline-sm targets-age-field">
               <span data-i18n>Your current age (optional)</span>
-              <input id="targetCurrentAge" type="number" min="0" max="120" step="1" placeholder="e.g., 25" />
+              <input id="targetCurrentAge" type="number" inputmode="numeric" min="0" max="120" step="1" placeholder="e.g., 25" />
             </label>
             <div id="targetSummary" class="targets-summary muted small"></div>
           </div>
@@ -976,7 +979,7 @@
             <div class="grid-3-budget">
               <label class="field inline-sm">
                 <span data-i18n>Amount</span>
-                <input id="recurringAmount" type="number" min="0.01" step="0.01" placeholder="0.00" required />
+                <input id="recurringAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Note</span>
@@ -984,7 +987,7 @@
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Day of Month</span>
-                <input id="recurringDay" type="number" min="1" max="31" placeholder="1" required />
+                <input id="recurringDay" type="number" inputmode="numeric" min="1" max="31" placeholder="1" required />
               </label>
             </div>
             <div class="row">
@@ -1026,7 +1029,7 @@
             <div class="grid-3-budget">
               <label class="field inline-sm">
                 <span data-i18n>Amount</span>
-                <input id="debtAmount" type="number" min="0.01" step="0.01" placeholder="0.00" required />
+                <input id="debtAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Note</span>
@@ -1077,7 +1080,7 @@
             <div class="grid-3-budget">
               <label class="field inline-sm">
                 <span data-i18n>Amount</span>
-                <input id="subAmount" type="number" min="0.01" step="0.01" placeholder="0.00" required />
+                <input id="subAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Billing Cycle</span>
@@ -1121,7 +1124,7 @@
             <label class="field">
               <span data-i18n>Currency Symbol</span>
               <div data-i18n class="muted small">Prefix for all amounts (e.g., RM, $, €, £, ¥). Leave empty for no prefix.</div>
-              <input id="currencySymbolInput" type="text" placeholder="RM" maxlength="5" style="max-width:120px" />
+              <input id="currencySymbolInput" type="text" autocapitalize="characters" placeholder="RM" maxlength="5" style="max-width:120px" />
             </label>
             <button data-i18n id="saveCurrencyBtn" class="btn btn-secondary btn-small" type="button">Save Currency</button>
           </div>
@@ -1540,8 +1543,8 @@
       <div id="reportPage" class="report-page"></div>
     </div>
 
-    <script type="module" src="./js/boot.js?v=8"></script>
-    <script type="module" src="./app.js?v=30"></script>
+    <script type="module" src="./js/boot.js?v=9"></script>
+    <script type="module" src="./app.js?v=31"></script>
     <script>
       // Desktop sidebar close – inline fallback
       document.addEventListener("DOMContentLoaded", () => {
