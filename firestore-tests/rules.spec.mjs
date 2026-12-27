@@ -119,6 +119,99 @@ test("a change to a record deleted meanwhile fails as \"not found\", and doesn't
   assert.equal((await getDoc(photo)).exists(), false);
 });
 
+// Firebase sends a write again when the connection dropped before the phone heard that it
+// had arrived. The app deletes an item together with this note of it.
+const remove = (db, ref) => {
+  const batch = writeBatch(db);
+  batch.delete(ref);
+  batch.set(doc(db, "users/alice/deleted", ref.id), { at: serverTimestamp() });
+  return batch.commit();
+};
+
+test("a new item sent again doesn't undo a change, or bring back what was deleted", async () => {
+  const db = as("alice");
+  for (const [list, item] of Object.entries({
+    transactions: record(),
+    categories: { name: "Food", budget: 0, createdAt: serverTimestamp() },
+    savingsGoals: { name: "Japan", target: 3000, contributions: [], createdAt: serverTimestamp() },
+  })) {
+    const ref = doc(collection(db, `users/alice/${list}`));
+    await assertSucceeds(setDoc(ref, item));
+    await assertSucceeds(updateDoc(ref, { amount: 99, updatedAt: serverTimestamp() }));
+    await assertFails(setDoc(ref, item));
+    assert.equal((await getDoc(ref)).data().amount, 99);
+    await assertSucceeds(remove(db, ref));
+    await assertFails(setDoc(ref, item));
+    assert.equal((await getDoc(ref)).exists(), false);
+  }
+});
+
+test("photos sent again are not counted twice", async () => {
+  const db = as("alice");
+  const tx = doc(collection(db, "users/alice/transactions"));
+  await assertSucceeds(setDoc(tx, record()));
+  const photos = Array.from({ length: 8 }, (_, i) => doc(collection(tx, "receipts"), `00${i}_${doc(collection(tx, "receipts")).id}`));
+  const add = () => {
+    const batch = writeBatch(db);
+    for (const photo of photos) batch.set(photo, { dataUrl: "data:image/jpeg;base64,AAAA", createdAt: serverTimestamp() });
+    batch.update(tx, { receiptCount: increment(photos.length) });
+    return batch.commit();
+  };
+  await assertSucceeds(add());
+  await assertFails(add());
+  assert.equal((await getDoc(tx)).data().receiptCount, 8);
+  await assertSucceeds(remove(db, photos[0]));
+  await assertFails(setDoc(photos[0], { dataUrl: "data:image/jpeg;base64,AAAA", createdAt: serverTimestamp() }));
+});
+
+test("Undo, a restored backup, and paying a renewal again after Undo still work", async () => {
+  const db = as("alice");
+  const ref = doc(collection(db, "users/alice/transactions"));
+  const undo = (data) => {
+    const batch = writeBatch(db);
+    batch.set(ref, data);
+    batch.delete(doc(db, "users/alice/deleted", ref.id));
+    return batch.commit();
+  };
+  await assertSucceeds(setDoc(ref, record()));
+  const { createdAt } = (await getDoc(ref)).data();
+  await assertSucceeds(remove(db, ref));
+  await assertSucceeds(undo(record({ createdAt })));
+  await assertSucceeds(remove(db, ref));
+  await assertSucceeds(undo(record())); // added offline, so it had no time yet
+  await assertSucceeds(remove(db, ref));
+  await assertSucceeds(setDoc(ref, record({ createdAt }))); // a version of the app without these notes
+
+  // A whole batch of records, all of them deleted since the backup. (A rule may look up 20 documents.)
+  const ids = Array.from({ length: 240 }, () => doc(collection(db, "users/alice/transactions")));
+  const notes = writeBatch(db);
+  for (const { id } of ids) notes.set(doc(db, "users/alice/deleted", id), { at: serverTimestamp() });
+  await assertSucceeds(notes.commit());
+  const restore = writeBatch(db);
+  for (const r of ids) restore.set(r, record({ createdAt }));
+  await assertSucceeds(restore.commit());
+
+  for (const id of ["sub_s1_2026-11-05", "rec_r1_2026-11"]) {
+    const payment = doc(db, "users/alice/transactions", id);
+    for (let i = 0; i < 2; i++) {
+      await assertSucceeds(setDoc(payment, record()));
+      await assertSucceeds(setDoc(payment, record())); // two phones
+      await assertSucceeds(remove(db, payment));
+    }
+  }
+});
+
+test("the note of a deletion holds the server's time and nothing else, for its owner", async () => {
+  const note = (uid) => doc(as(uid), "users/alice/deleted/x1");
+  await assertFails(setDoc(note("alice"), { at: new Date() }));
+  await assertFails(setDoc(note("alice"), { at: serverTimestamp(), name: "x" }));
+  await assertFails(setDoc(note("bob"), { at: serverTimestamp() }));
+  await assertSucceeds(setDoc(note("alice"), { at: serverTimestamp() }));
+  await assertFails(getDoc(note("bob")));
+  await assertSucceeds(getDocs(collection(as("alice"), "users/alice/deleted")));
+  await assertSucceeds(deleteDoc(note("alice")));
+});
+
 test("the currency label is limited to 5 characters", async () => {
   const db = as("alice");
   await assertSucceeds(setDoc(doc(db, "users/alice/settings/preferences"), { currencySymbol: "RM" }));
