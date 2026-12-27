@@ -93,6 +93,36 @@ app("99.6% of a budget isn't all of it", { seed: [RM, monthly("c1", "Food", 1000
   check("the card", /99% used/i.test(await text(page, ".budget-badge")) && (await text(page, ".budget-progress-label")) === "99%", await text(page, "#categoryTbody"));
 });
 
+app("29 of 100 is 29%, and 110 of 100 is 110%", {
+  seed: [RM, monthly("c1", "Food", 100), tx("c1", 29, "2026-10-12"), monthly("c2", "Fun", 100), tx("c2", 110, "2026-10-12"), monthly("c3", "Rent", 90), tx("s", 1000, "2026-10-01", { type: "revenue" })],
+}, async (page, check) => {
+  await view(page, "budget");
+  const shares = await all(page, ".budget-progress-label");
+  check("the cards", shares.join() === "29%,110%,0%", shares.join());
+  await view(page, "dashboard");
+  check("290 of an income of 1000", (await text(page, "#allocNote")).startsWith("29% of income budgeted"), await text(page, "#allocNote"));
+});
+
+app("budget alerts the phone doesn't allow (any more) aren't said to be on", {
+  local: { "accountBook.budgetAlerts": "on" }, seed: [RM],
+  init: () => {
+    window.__allowed = "denied";
+    Object.defineProperty(Notification, "permission", { get: () => window.__allowed });
+    Notification.requestPermission = async () => window.__allowed;
+  },
+}, async (page, check) => {
+  const says = async () => `${await text(page, "#toggleBudgetAlertsBtn")}: ${await text(page, "#budgetAlertsStatus")}`;
+  const REFUSED = "Enable Budget Alerts: Permission denied. Enable notifications in your browser settings.";
+  await view(page, "settings");
+  check("not allowed", (await says()) === REFUSED, await says());
+  await page.click("#toggleBudgetAlertsBtn");
+  check("nor after trying", (await says()) === REFUSED, await says());
+  await page.evaluate(() => { window.__allowed = "granted"; }); await resume(page);
+  check("allowed in the phone's settings", (await says()) === "Disable Budget Alerts: On — you'll be alerted at 80% and over budget.", await says());
+  await page.click("#toggleBudgetAlertsBtn");
+  check("switched off", (await says()) === "Enable Budget Alerts: Off", await says());
+});
+
 // ── Statistics ──────────────────────────────────────────────────────────────
 
 const stats = async (page) => { await view(page, "stats"); await page.waitForFunction(() => window.Chart?.getChart?.("statsChart") || !document.getElementById("statsChartMessage").hidden); await settle(page, 200); };

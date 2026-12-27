@@ -2,11 +2,12 @@
 // Run:  cd firestore-tests && npm ci && npm test   (needs Java for the emulator)
 // Named *.spec.mjs so the app's own `node --test` (repo root) doesn't pick it up.
 import { test, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
 import {
-  doc, setDoc, getDoc, getDocs, deleteDoc, collection, query, orderBy,
-  writeBatch, runTransaction, serverTimestamp,
+  doc, setDoc, updateDoc, getDoc, getDocs, deleteDoc, collection, query, orderBy,
+  writeBatch, runTransaction, serverTimestamp, increment,
 } from "firebase/firestore";
 
 let env;
@@ -99,6 +100,23 @@ test("an update that would break a record is rejected", async () => {
   const db = as("alice");
   await assertFails(setDoc(doc(db, "users/alice/transactions/t1"), { amount: "abc" }, { merge: true }));
   await assertFails(setDoc(doc(db, "users/alice/transactions/t1"), { type: "other" }, { merge: true }));
+  await assertFails(updateDoc(doc(db, "users/alice/transactions/t1"), { amount: "abc" }));
+});
+
+test("a change to a record deleted meanwhile fails as \"not found\", and doesn't bring it back", async () => {
+  const db = as("alice");
+  const gone = doc(db, "users/alice/transactions/gone");
+  await assert.rejects(updateDoc(gone, { note: "edited" }), { code: "not-found" });
+  // A photo added to it: neither the photo nor the count.
+  const photo = doc(db, "users/alice/transactions/gone/receipts/p1");
+  const batch = writeBatch(db);
+  batch.set(photo, { dataUrl: "data:image/jpeg;base64,AAAA" });
+  batch.update(gone, { receiptCount: increment(1) });
+  await assert.rejects(batch.commit(), { code: "not-found" });
+  await assertFails(setDoc(gone, { note: "edited" }, { merge: true })); // this one would
+  await assertFails(updateDoc(doc(as("bob"), "users/alice/transactions/gone"), { note: "edited" }));
+  assert.equal((await getDoc(gone)).exists(), false);
+  assert.equal((await getDoc(photo)).exists(), false);
 });
 
 test("the currency label is limited to 5 characters", async () => {

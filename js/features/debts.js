@@ -2,8 +2,8 @@
 // Self-contained: receives a shared `ctx` (live state getters + helpers + firestore)
 // from the core (app.js). Reads current state via ctx.* getters; writes go through
 // Firestore, and the core's onSnapshot listeners refresh state + re-render.
-import { t } from "../i18n.js?v=10"; // query must match app.js so both share one module instance
-import { isRealDate } from "../../utils.js?v=12";
+import { t } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { isRealDate } from "../../utils.js?v=13";
 
 export function createDebts(ctx) {
   const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
@@ -31,7 +31,7 @@ export function createDebts(ctx) {
 
     const visible = showSettled ? ctx.debts : outstanding;
     if (visible.length === 0) {
-      container.innerHTML = `<div class="muted small">${t("No debts to show.")}</div>`;
+      container.innerHTML = `<div class="muted small">${ctx.noneText("debts", t("No debts to show."))}</div>`;
       return;
     }
 

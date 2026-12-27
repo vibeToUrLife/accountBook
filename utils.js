@@ -85,6 +85,16 @@ export function roundMoney(n) {
 }
 
 /**
+ * How many percent of `whole` an amount is; 0 when there is no whole. Worked out in cents:
+ * 29 / 100 * 100 is 28.999999999999996, and 110 / 100 * 100 is 110.00000000000001, so
+ * rounded down or up they would show as 28% and 111%.
+ */
+export function percentOf(amount, whole) {
+  const cents = (n) => Math.round(Number(n) * 100);
+  return cents(whole) ? (cents(amount) * 100) / cents(whole) : 0;
+}
+
+/**
  * Budget for `monthKey` ("YYYY-MM") from a category's per-month budgets: that
  * month's own entry, otherwise the latest earlier month's (a change carries
  * forward until the next change). null when no month at or before it has one.

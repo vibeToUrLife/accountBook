@@ -37,7 +37,10 @@ service cloud.firestore {
     match /users/{userId} {
       match /transactions/{txId} {
         allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId) && isValidTransaction(request.resource.data);
+        allow create: if isOwner(userId) && isValidTransaction(request.resource.data);
+        // No `resource`: deleted on another device meanwhile. Such an update never creates
+        // it again; let through, it fails as "not found", which the app can explain.
+        allow update: if isOwner(userId) && (resource == null || isValidTransaction(request.resource.data));
 
         // Receipt photos: one per document, as the JPEG the app makes of it.
         match /receipts/{receiptId} {

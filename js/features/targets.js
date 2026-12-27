@@ -2,8 +2,8 @@
 // A checklist timeline of things you want to achieve (not just money) by a
 // certain age. Items are sorted into a timeline by their target age; each can
 // be ticked off when achieved, edited in place, or removed.
-import { t as tr } from "../i18n.js?v=10"; // query must match app.js so both share one module instance
-import { readSetting, saveSetting } from "../../utils.js?v=12";
+import { t as tr } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { readSetting, saveSetting } from "../../utils.js?v=13";
 export function createTargets(ctx) {
   const { icon, escapeHtml, normalizeText, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
   const { setDoc, updateDoc, doc, serverTimestamp } = firestore;
@@ -71,7 +71,7 @@ export function createTargets(ctx) {
       clearDraft();
       shown = null;
       container.innerHTML =
-        `<div class="muted small">${tr("No targets yet. Add something you want to achieve above!")}</div>`;
+        `<div class="muted small">${ctx.noneText("targets", tr("No targets yet. Add something you want to achieve above!"))}</div>`;
       if (summaryEl) summaryEl.textContent = "";
       return;
     }

@@ -555,6 +555,78 @@ app("records still on their way: the app is open, and says so instead of showing
   check("the list is there", /early/.test(await page.textContent("#txTbody")) && /new/.test(await page.textContent("#txTbody")) && !(await shown(page, "#recordsLoading")));
 });
 
+// While the server doesn't answer, Firestore hands out what is on the phone: nothing, on a new one.
+app("a new phone and no answer from the server: everything says it is loading, nothing says it is empty", {
+  init: `window.__OFFLINE = true; window.__NO_COPY = !localStorage.getItem("accountBook.listsSeen.u1");`,
+  seed: [RM, cat("c1", "Food", { budget: 100 }), tx("t1", "c1", 12, "expense", "2026-10-30", { note: "early" }),
+    [U + "savingsGoals/g1", { name: "Trip", target: 500, contributions: [], createdAt: ts("2026-10-01T00:00:00Z") }],
+    [U + "debts/d1", { person: "Ali", direction: "owed_to_me", amount: 30, status: "open", createdAt: ts("2026-10-01T00:00:00Z") }]],
+}, async (page, check) => {
+  const LISTS = ["categoryTbody", "txTbody", "goalsContainer", "targetsContainer", "debtsContainer", "subsContainer", "recurringContainer", "templateManageList", "dashUpcoming"];
+  const says = () => page.evaluate((ids) => Object.fromEntries(ids.map((id) => [id, document.getElementById(id).textContent.trim()])), LISTS);
+  const category = () => page.evaluate(() => [...document.getElementById("txCategory").options].map((o) => o.textContent).join());
+  const backup = async () => {
+    await view(page, "settings");
+    const file = page.waitForEvent("download", { timeout: 1000 }).catch(() => null);
+    await page.click("#exportJsonBtn");
+    return (await file) ? JSON.parse(await readFile(await (await file).path(), "utf8")) : page.textContent("#backupError");
+  };
+  await page.waitForSelector("html.splash-gone", { state: "attached" });
+  let now = await says();
+  check("every list is loading", Object.values(now).every((text) => text === "Loading…") && (await category()) === "Loading…", JSON.stringify(now));
+  await view(page, "budget");
+  check("and the page says so", await shown(page, "#recordsLoading"));
+  check("no backup of nothing", /still loading/.test(await backup()));
+
+  await view(page, "budget"); await page.fill("#categoryName", "Pets"); await page.fill("#categoryBudget", "0"); await page.press("#categoryBudget", "Enter"); await settle(page, 150);
+  await view(page, "record"); await page.fill("#txAmount", "3.00"); await page.press("#txAmount", "Enter"); await settle(page, 150);
+  now = await says();
+  check("what is added now is there", /Pets/.test(now.categoryTbody) && /Pets/.test(now.txTbody), JSON.stringify(now));
+  check("but isn't taken for everything", await page.evaluate(() => !document.getElementById("recordsLoading").hidden) && /still loading/.test(await backup()));
+
+  await goOnline(page); await settle(page, 200);
+  now = await says();
+  check("the server answers", /Food/.test(now.categoryTbody) && /Pets/.test(now.categoryTbody) && /early/.test(now.txTbody) && /Trip/.test(now.goalsContainer) && /Ali/.test(now.debtsContainer), JSON.stringify(now));
+  check("what is empty says so now", /^No targets yet/.test(now.targetsContainer) && /^No subscriptions/.test(now.subsContainer) && /^No templates/.test(now.templateManageList), JSON.stringify(now));
+  let saved = await backup();
+  check("a whole backup", saved.categories?.length === 2 && saved.transactions?.length === 2 && saved.savingsGoals?.length === 1 && saved.debts?.length === 1, JSON.stringify(saved));
+
+  // Offline again, but the phone has had everything by now.
+  await page.reload(); await settle(page, 700);
+  now = await says();
+  check("launched offline later: all of it is on the phone", /Food/.test(now.categoryTbody) && /^No targets yet/.test(now.targetsContainer) && (await page.isHidden("#recordsLoading")), JSON.stringify(now));
+  saved = await backup();
+  check("also for a backup", saved.categories?.length === 1 && saved.transactions?.length === 1, JSON.stringify(saved));
+});
+
+app("Add Record: 'similar record' and the suggested category are about what is in the form, whoever filled it in", {
+  seed: [RM, cat("c1", "Food"), cat("c2", "Transport"), tx("t1", "c1", 12, "expense", "2026-10-31", { note: "lunch" }),
+    tx("t2", "c2", 30, "expense", "2026-10-31", { note: "petrol" }), tx("t3", "c2", 31, "expense", "2026-10-20", { note: "petrol" }),
+    [U + "templates/m1", { label: "Dinner", categoryId: "c1", type: "expense", amount: 0, note: "dinner", createdAt: ts("2026-10-01T00:00:00Z") }]],
+}, async (page, check) => {
+  const similar = () => shown(page, "#duplicateWarning");
+  const suggested = async () => ((await shown(page, "#autoCategorySuggestion")) ? page.textContent("#autoCategorySuggestion") : "");
+  await page.selectOption("#txCategory", "c1"); await page.fill("#txDate", "2026-10-29"); await page.fill("#txAmount", "12.00"); await settle(page);
+  check("nothing like it on the 29th", !(await similar()));
+  await page.click("#todayBtn");
+  check("Today: there is", await similar());
+  await otherDevice(page, "transactions/t1", null); await settle(page, 100);
+  check("not any more", !(await similar()));
+
+  await page.fill("#txAmount", "30.00"); await page.fill("#txNote", "petrol"); await settle(page);
+  check("petrol is Transport", /Transport/.test(await suggested()) && !(await similar()), await suggested());
+  await page.click("#autoCategorySuggestion");
+  check("taken: a record like it exists", (await page.inputValue("#txCategory")) === "c2" && (await similar()) && !(await suggested()));
+  await page.selectOption("#txCategory", "c1");
+  check("back to Food", /Transport/.test(await suggested()) && !(await similar()));
+  await page.click("#txSubmitBtn");
+  check("recorded: the next record starts without it", !(await suggested()) && !(await similar()), await suggested());
+  await page.fill("#txNote", "petrol"); await settle(page);
+  check("suggested once more", /Transport/.test(await suggested()));
+  await page.click('[data-action="apply-template"]');
+  check("a template brings its own note", (await page.inputValue("#txNote")) === "dinner" && !(await suggested()), await suggested());
+});
+
 app("records of one day: the last added first, also those added offline; a leftover without a time isn't one", {
   seed: [RM, cat("c1", "Food"),
     tx("b", "c1", 1, "expense", "2026-10-31", { note: "first", createdAt: ts("2026-10-31T00:10:00Z") }),

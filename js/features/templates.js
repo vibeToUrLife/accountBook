@@ -1,6 +1,6 @@
 // Quick Templates feature module. Reads/writes the form via ctx.els.
-import { t as tr } from "../i18n.js?v=10"; // query must match app.js so both share one module instance
-import { isRealDate, doubleTapGuard } from "../../utils.js?v=12";
+import { t as tr } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { isRealDate, doubleTapGuard } from "../../utils.js?v=13";
 
 export function createTemplates(ctx) {
   const { els, money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, categoryLabel, showFormError, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
@@ -24,7 +24,7 @@ export function createTemplates(ctx) {
     // Management list in Settings
     if (els.templateManageList) {
       if (!ctx.templates.length) {
-        els.templateManageList.innerHTML = `<div class="muted small">${tr("No templates yet.")}</div>`;
+        els.templateManageList.innerHTML = `<div class="muted small">${ctx.noneText("templates", tr("No templates yet."))}</div>`;
       } else {
         els.templateManageList.innerHTML = ctx.templates.map((t) => {
           const typeLabel = t.type === "revenue" ? tr("Revenue") : tr("Expense");
@@ -85,6 +85,7 @@ export function createTemplates(ctx) {
     els.txAmount._bankPrefill(t.amount || 0);
     els.txNote.value = t.note || "";
     els.txDate.value = dateISO;
+    ctx.checkForm();
     (hasCategory ? els.txAmount : els.txCategory).focus();
   }
 

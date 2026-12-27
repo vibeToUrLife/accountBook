@@ -141,6 +141,11 @@ app("the closed menu casts no shadow on the page and can't be reached with Tab",
   check("open", (await menu()) === "visible shadow", await menu());
   await page.click('.sidebar-item[data-view="budget"]'); await settle(page, 400);
   check("closed again, on the page picked", (await menu()) === "hidden" && (await page.isVisible("#categoryForm")), await menu());
+  // Opened again while it is still closing.
+  await page.evaluate(() => { for (const id of ["menuBtn", "closeSidebar", "menuBtn"]) document.getElementById(id).click(); }); await settle(page, 500);
+  check("the page behind it stays dark", await page.isVisible("#sidebarOverlay"));
+  await page.mouse.click(380, 600); await settle(page, 500);
+  check("and a tap there closes it", (await menu()) === "hidden" && (await page.isHidden("#sidebarOverlay")), await menu());
 });
 
 app("the heatmap's day numbers can be read on every shade", {
