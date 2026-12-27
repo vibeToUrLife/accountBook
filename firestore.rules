@@ -27,27 +27,28 @@ service cloud.firestore {
         && (!('note' in data) || (data.note is string && data.note.size() <= 500));
     }
 
-    // settings/preferences: the currency label is shown before every amount.
+    // The currency label is shown before every amount.
     function isValidSettings(data) {
       return !('currencySymbol' in data)
         || (data.currencySymbol is string && data.currencySymbol.size() <= 5);
     }
 
+    // Nothing is stored in users/{userId} itself, only below it.
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
-
       match /transactions/{txId} {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidTransaction(request.resource.data);
 
-        // Receipt photos (one compressed image per document).
+        // Receipt photos: one per document, as the JPEG the app makes of it.
         match /receipts/{receiptId} {
           allow read, delete: if isOwner(userId);
-          allow create, update: if isOwner(userId) && request.resource.data.dataUrl is string;
+          allow create, update: if isOwner(userId)
+            && request.resource.data.dataUrl is string
+            && request.resource.data.dataUrl[0:23] == 'data:image/jpeg;base64,';
         }
       }
 
-      match /settings/{settingId} {
+      match /settings/preferences {
         allow read, delete: if isOwner(userId);
         allow create, update: if isOwner(userId) && isValidSettings(request.resource.data);
       }
