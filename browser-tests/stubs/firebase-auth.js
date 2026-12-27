@@ -1,4 +1,4 @@
-const USER = { uid: "u1", email: "lowky999@gmail.com" };
+const USER = { uid: "u1", email: "me@example.com" };
 // window.__SIGNED_OUT = true (set before the page loads) starts the app signed out.
 const user = () => (globalThis.__SIGNED_OUT ? null : USER);
 export function getAuth() { return { currentUser: user() }; }

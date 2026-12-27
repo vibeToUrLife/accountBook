@@ -2,10 +2,12 @@
 // Self-contained: receives a shared `ctx` (live state getters + helpers + firestore)
 // from the core (app.js). Reads current state via ctx.* getters; writes go through
 // Firestore, and the core's onSnapshot listeners refresh state + re-render.
-import { t } from "../i18n.js?v=3"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=4"; // query must match app.js so both share one module instance
+import { isRealDate } from "../../utils.js?v=8";
+
 export function createDebts(ctx) {
-  const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, userCollections, firestore } = ctx;
-  const { addDoc, setDoc, deleteDoc, doc, serverTimestamp } = firestore;
+  const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
+  const { setDoc, updateDoc, doc, serverTimestamp, deleteField } = firestore;
 
   function renderDebts() {
     const container = document.getElementById("debtsContainer");
@@ -51,7 +53,8 @@ export function createDebts(ctx) {
         </div>
         <div class="debt-actions">
           ${settled
-            ? `<span class="debt-settled-tag">${icon("check", "icon-sm")} ${t("Settled")}</span>`
+            ? `<span class="debt-settled-tag">${icon("check", "icon-sm")} ${t("Settled")}</span>
+               <button class="btn btn-secondary btn-small" type="button" data-action="reopen-debt" data-id="${d.id}">${t("Mark unpaid")}</button>`
             : `<button class="btn btn-secondary btn-small" type="button" data-action="settle-debt" data-id="${d.id}">${t("Mark paid")}</button>`}
           <button class="btn btn-danger btn-small" type="button" data-action="delete-debt" data-id="${d.id}">${t("Delete")}</button>
         </div>
@@ -59,7 +62,7 @@ export function createDebts(ctx) {
     }).join("");
   }
 
-  async function addDebt() {
+  function addDebt() {
     const personInput = document.getElementById("debtPerson");
     const directionInput = document.getElementById("debtDirection");
     const amountInput = document.getElementById("debtAmount");
@@ -73,10 +76,10 @@ export function createDebts(ctx) {
     const note = noteInput ? normalizeText(noteInput.value) : "";
     const dueDate = dueInput ? dueInput.value : "";
 
-    if (!person || amount == null) return;
+    if (!person || amount == null || (dueDate && !isRealDate(dueDate))) return;
 
     const { debts: debtsCol } = userCollections(ctx.uid);
-    await addDoc(debtsCol, {
+    saveInBackground(setDoc(doc(debtsCol), {
       person,
       direction,
       amount,
@@ -85,7 +88,7 @@ export function createDebts(ctx) {
       dueDate,
       status: "outstanding",
       createdAt: serverTimestamp(),
-    });
+    }));
 
     personInput.value = "";
     amountInput.value = "";
@@ -94,15 +97,31 @@ export function createDebts(ctx) {
     personInput.focus();
   }
 
-  async function settleDebt(debtId) {
+  function setSettled(debtId, settled) {
     const { debts: debtsCol } = userCollections(ctx.uid);
-    await setDoc(doc(debtsCol, debtId), { status: "settled", settledAt: serverTimestamp() }, { merge: true });
+    saveInBackground(updateDoc(doc(debtsCol, debtId), settled
+      ? { status: "settled", settledAt: serverTimestamp() }
+      : { status: "outstanding", settledAt: deleteField() }));
   }
 
-  async function deleteDebt(debtId) {
-    const { debts: debtsCol } = userCollections(ctx.uid);
-    await deleteDoc(doc(debtsCol, debtId));
+  function settleDebt(debtId) {
+    setSettled(debtId, true);
+    showUndoToast({ message: t("Marked as paid. Undo?"), onUndo: () => setSettled(debtId, false) });
   }
 
-  return { renderDebts, addDebt, settleDebt, deleteDebt };
+  function reopenDebt(debtId) {
+    setSettled(debtId, false);
+  }
+
+  function deleteDebt(debtId) {
+    const { debts: debtsCol } = userCollections(ctx.uid);
+    return deleteWithUndo({
+      ref: doc(debtsCol, debtId),
+      find: () => ctx.debts.find((d) => d.id === debtId),
+      question: t("Delete this debt?"),
+      done: t("Debt deleted. Undo?"),
+    });
+  }
+
+  return { renderDebts, addDebt, settleDebt, reopenDebt, deleteDebt };
 }

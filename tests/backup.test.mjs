@@ -77,6 +77,15 @@ test("dates must be real YYYY-MM-DD dates; a missing record date becomes today",
   assert.equal(out.debts[0].data.dueDate, "");
 });
 
+test("a day that doesn't exist, a year the app can't show, and amounts below one cent are left out", () => {
+  const out = parseBackup({
+    categories: [{ id: "c1", name: "Food" }],
+    transactions: [{ id: "a", categoryId: "c1", amount: 1, dateISO: "2026-02-31" }, { id: "b", categoryId: "c1", amount: 1, dateISO: "0001-01-01" }, { id: "c", categoryId: "c1", amount: 0.004, dateISO: "2026-10-01" }],
+  }, opts);
+  assert.deepEqual(out.transactions.map((t) => [t.id, t.data.dateISO]), [["a", "2026-10-31"], ["b", "2026-10-31"]]);
+  assert.equal(out.skipped, 1);
+});
+
 test("goal deposits, templates and recurring progress are restored", () => {
   const out = parseBackup({
     categories: [{ id: "c1", name: "Food" }],

@@ -1,8 +1,11 @@
 // Quick Templates feature module. Reads/writes the form via ctx.els.
-import { t as tr } from "../i18n.js?v=3"; // query must match app.js so both share one module instance
+import { t as tr } from "../i18n.js?v=4"; // query must match app.js so both share one module instance
+import { isRealDate, doubleTapGuard } from "../../utils.js?v=8";
+
 export function createTemplates(ctx) {
-  const { els, money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, setAppError, userCollections, firestore } = ctx;
-  const { addDoc, deleteDoc, doc, serverTimestamp } = firestore;
+  const { els, money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, categoryLabel, showFormError, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
+  const { setDoc, deleteDoc, doc, serverTimestamp } = firestore;
+  const tappedTwice = doubleTapGuard();
 
   function renderTemplates() {
     // Chips on the Add Record screen
@@ -27,7 +30,7 @@ export function createTemplates(ctx) {
           const typeLabel = t.type === "revenue" ? tr("Revenue") : tr("Expense");
           const amt = t.amount ? money(t.amount) : "";
           return `<div class="template-manage-item">
-            <span class="template-manage-info">${escapeHtml(t.label || t.note || tr("Template"))} — ${escapeHtml(t.categoryName || tr("(no category)"))} · ${typeLabel}${amt ? " · " + amt : ""}</span>
+            <span class="template-manage-info">${escapeHtml(t.label || t.note || tr("Template"))} — ${escapeHtml(categoryLabel(t))} · ${typeLabel}${amt ? " · " + amt : ""}</span>
             <button type="button" class="btn btn-danger btn-small" data-action="delete-template" data-id="${t.id}">${tr("Delete")}</button>
           </div>`;
         }).join("");
@@ -35,27 +38,30 @@ export function createTemplates(ctx) {
     }
   }
 
-  async function saveCurrentAsTemplate() {
-    const categoryId = els.txCategory.value;
-    const type = els.txType.value;
-    const amount = parsePositiveAmount(els.txAmount.value);
+  function saveCurrentAsTemplate() {
+    if (tappedTwice("save")) return;
+    const category = ctx.categories.find((c) => c.id === els.txCategory.value);
+    if (!category) return showFormError(tr("Pick a category before saving a template."));
+
+    const type = els.txType.value === "revenue" ? "revenue" : "expense";
+    const amount = parsePositiveAmount(els.txAmount.value) || 0;
     const note = normalizeText(els.txNote.value);
-    const category = ctx.categories.find((c) => c.id === categoryId);
-    if (!categoryId) {
-      setAppError(tr("Pick a category before saving a template."));
-      return;
+    if (ctx.templates.some((x) => x.categoryId === category.id && x.type === type && (x.amount || 0) === amount && (x.note || "") === note)) {
+      return showFormError(tr("You already have this template."));
     }
-    const label = (note || category?.name || tr("Template")).slice(0, 40);
-    const { templates: templatesCol } = userCollections(ctx.uid);
-    await addDoc(templatesCol, {
-      label,
-      categoryId,
-      categoryName: category ? category.name : "(Unknown)",
-      type: type === "revenue" ? "revenue" : "expense",
-      amount: amount || 0,
+    showFormError("");
+
+    const ref = doc(userCollections(ctx.uid).templates);
+    saveInBackground(setDoc(ref, {
+      label: (note || category.name).slice(0, 40),
+      categoryId: category.id,
+      categoryName: category.name,
+      type,
+      amount,
       note,
       createdAt: serverTimestamp(),
-    });
+    }));
+    showUndoToast({ message: tr("Template saved."), onUndo: () => saveInBackground(deleteDoc(ref)) });
   }
 
   // A template with an amount is recorded in one tap (the "Saved" toast offers
@@ -64,31 +70,31 @@ export function createTemplates(ctx) {
   function applyTemplate(id) {
     const t = ctx.templates.find((x) => x.id === id);
     if (!t) return;
-    const hasCategory = t.categoryId && ctx.categories.some((c) => c.id === t.categoryId);
+    const hasCategory = ctx.categories.some((c) => c.id === t.categoryId);
+    const dateISO = isRealDate(els.txDate.value) ? els.txDate.value : todayISO();
+    const type = t.type === "revenue" ? "revenue" : "expense";
     if (hasCategory && t.amount > 0) {
-      ctx.saveTransaction({
-        categoryId: t.categoryId,
-        type: t.type === "revenue" ? "revenue" : "expense",
-        amount: t.amount,
-        note: t.note || "",
-        dateISO: els.txDate.value || todayISO(),
-      });
+      if (tappedTwice(id)) return;
+      ctx.saveTransaction({ categoryId: t.categoryId, type, amount: t.amount, note: t.note || "", dateISO });
       return;
     }
-    if (hasCategory) {
-      els.txCategory.value = t.categoryId;
-    }
-    els.txType.value = t.type === "revenue" ? "revenue" : "expense";
-    if (els.txAmount._bankPrefill) els.txAmount._bankPrefill(t.amount || 0);
-    else els.txAmount.value = t.amount ? String(t.amount) : "";
+    // Its category was deleted: ask, rather than record it under whatever was selected.
+    els.txCategory.value = hasCategory ? t.categoryId : "";
+    showFormError(hasCategory ? "" : tr("This template's category was deleted. Pick a category."));
+    els.txType.value = type;
+    els.txAmount._bankPrefill(t.amount || 0);
     els.txNote.value = t.note || "";
-    if (!els.txDate.value) els.txDate.value = todayISO();
-    els.txAmount.focus();
+    els.txDate.value = dateISO;
+    (hasCategory ? els.txAmount : els.txCategory).focus();
   }
 
-  async function deleteTemplate(id) {
-    const { templates: templatesCol } = userCollections(ctx.uid);
-    await deleteDoc(doc(templatesCol, id));
+  function deleteTemplate(id) {
+    return deleteWithUndo({
+      ref: doc(userCollections(ctx.uid).templates, id),
+      find: () => ctx.templates.find((x) => x.id === id),
+      question: tr("Delete this template?"),
+      done: tr("Template deleted. Undo?"),
+    });
   }
 
   return { renderTemplates, saveCurrentAsTemplate, applyTemplate, deleteTemplate };

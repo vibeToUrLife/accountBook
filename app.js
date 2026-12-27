@@ -7,7 +7,7 @@ import {
   signInWithGoogle,
   userCollections,
   firestoreApi,
-} from "./firebase.js?v=7";
+} from "./firebase.js?v=8";
 
 import {
   todayISO,
@@ -26,38 +26,33 @@ import {
   icon,
   roundMoney,
   monthlyBudgetFor,
-} from "./utils.js?v=7";
+  isRealDate,
+  addAmountKey,
+  amountKeysToCents,
+  centsText,
+  pastedAmountCents,
+  csvCell,
+  isComposingKey,
+} from "./utils.js?v=8";
 
-import { createDebts } from "./js/features/debts.js?v=3";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=3";
-import { createGoals } from "./js/features/goals.js?v=4";
-import { createTargets } from "./js/features/targets.js?v=3";
-import { createTemplates } from "./js/features/templates.js?v=4";
-import { createReceipts } from "./js/features/receipts.js?v=4";
-import { createRecurring } from "./js/features/recurring.js?v=3";
-import { createUpcoming } from "./js/features/upcoming.js?v=3";
-import { t, initLang, getLang, setLang, translateDom, locale } from "./js/i18n.js?v=3";
-import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=1";
+import { createDebts } from "./js/features/debts.js?v=4";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=4";
+import { createGoals } from "./js/features/goals.js?v=5";
+import { createTargets } from "./js/features/targets.js?v=4";
+import { createTemplates } from "./js/features/templates.js?v=5";
+import { createReceipts } from "./js/features/receipts.js?v=5";
+import { createRecurring } from "./js/features/recurring.js?v=4";
+import { createUpcoming } from "./js/features/upcoming.js?v=4";
+import { t, initLang, getLang, setLang, translateDom, locale } from "./js/i18n.js?v=4";
+import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=2";
 
-const {
-  collection,
-  addDoc,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  setDoc,
-  onSnapshot,
-  orderBy,
-  query,
-  serverTimestamp,
-  batch,
-  runTransaction,
-} = firestoreApi();
+const firestore = firestoreApi();
+const { deleteDoc, doc, getDoc, setDoc, updateDoc, onSnapshot, orderBy, query, serverTimestamp, batch } = firestore;
 
 const els = {
   authStatus: document.getElementById("authStatus"),
   txFormError: document.getElementById("txFormError"),
+  editTxError: document.getElementById("editTxError"),
   sidebarAccount: document.getElementById("sidebarAccount"),
   themeToggleBtn: document.getElementById("themeToggleBtn"),
   signOutBtn: document.getElementById("signOutBtn"),
@@ -75,9 +70,11 @@ const els = {
 
   appContent: document.getElementById("appContent"),
   appError: document.getElementById("appError"),
+  appErrorText: document.getElementById("appErrorText"),
   undoToast: document.getElementById("undoToast"),
   undoText: document.getElementById("undoText"),
   undoBtn: document.getElementById("undoBtn"),
+  confirmBackdrop: document.getElementById("confirmBackdrop"),
   confirmToast: document.getElementById("confirmToast"),
   confirmText: document.getElementById("confirmText"),
   confirmYesBtn: document.getElementById("confirmYesBtn"),
@@ -104,7 +101,6 @@ const els = {
   txDate: document.getElementById("txDate"),
   txTbody: document.getElementById("txTbody"),
   txSubmitBtn: document.getElementById("txSubmitBtn"),
-  cancelTxEdit: document.getElementById("cancelTxEdit"),
   saveTemplateBtn: document.getElementById("saveTemplateBtn"),
   templateChipsWrap: document.getElementById("templateChipsWrap"),
   templateChips: document.getElementById("templateChips"),
@@ -808,16 +804,23 @@ const ctx = {
   setAppError,
   friendlyDbError,
   showUndoToast,
+  showConfirmToast,
+  saveInBackground,
+  deleteWithUndo,
   saveTransaction,
+  showFormError,
+  categoryLabel,
+  fillCategorySelect,
   userCollections,
-  firestore: { collection, addDoc, deleteDoc, doc, getDoc, getDocs, setDoc, onSnapshot, orderBy, query, serverTimestamp, batch, runTransaction },
+  firestore,
   get refresh() { return renderAll; },
 };
 
 // Feature modules (extracted from this file incrementally)
-const { renderDebts, addDebt, settleDebt, deleteDebt } = createDebts(ctx);
-const { renderSubscriptions, addSubscription, paySubscription, cancelSubscription, deleteSubscription } = createSubscriptions(ctx);
-const { renderSavingsGoals, addSavingsGoal, deleteSavingsGoal, openContribute, cancelContribute, toggleHistory, captureDraft, submitContribution, deleteContribution } = createGoals(ctx);
+const { renderDebts, addDebt, settleDebt, reopenDebt, deleteDebt } = createDebts(ctx);
+const { renderSubscriptions, addSubscription, paySubscription, cancelSubscription, reactivateSubscription, deleteSubscription } = createSubscriptions(ctx);
+const goals = createGoals(ctx);
+const { renderSavingsGoals, addSavingsGoal, deleteSavingsGoal, openContribute, cancelContribute, toggleHistory, captureDraft, submitContribution, deleteContribution } = goals;
 const { renderTargets, addTarget, toggleTarget, deleteTarget, editTarget, cancelEditTarget, saveTarget, setCurrentAge, getCurrentAge } = createTargets(ctx);
 const { renderTemplates, saveCurrentAsTemplate, applyTemplate, deleteTemplate } = createTemplates(ctx);
 const receipts = createReceipts(ctx);
@@ -858,117 +861,153 @@ function setAuthStatus(text) {
 }
 
 function setAppError(text) {
-  if (!els.appError) return;
   const msg = String(text || "").trim();
-  els.appError.textContent = msg;
+  els.appErrorText.textContent = msg;
   els.appError.hidden = !msg;
 }
 
-let pendingUndo = null;
-let pendingConfirm = null;
+// ─── Undo toast ───
+// One at a time, for five seconds. While a form is open the toast would lie over its
+// buttons, so it hides with its clock stopped, and comes back when the form closes.
+const UNDO_MS = 5000;
+const FORM_DIALOGS = ["editTxModal", "receiptModal", "receiptViewerModal"];
+let undoToast = null; // { message, onUndo, onExpire, left, since, timer }
+const undoQueue = []; // toasts the app raised by itself, waiting for their turn
 
 // Closes the Undo toast. Unless the change was just undone, the toast's
 // `onExpire` runs: the change is now final (used to remove a deleted record's
 // photos only once Undo is no longer possible).
 function clearUndoToast({ undone = false } = {}) {
-  const onExpire = undone ? null : pendingUndo?.onExpire;
-  if (pendingUndo?.timer) {
-    clearTimeout(pendingUndo.timer);
-  }
-  pendingUndo = null;
+  const toast = undoToast;
+  undoToast = null;
   if (els.undoToast) els.undoToast.hidden = true;
-  if (els.undoText) els.undoText.textContent = "";
-  if (onExpire) Promise.resolve().then(onExpire).catch(() => {});
+  if (!toast) return;
+  clearTimeout(toast.timer);
+  if (!undone && toast.onExpire) Promise.resolve().then(toast.onExpire).catch(() => {});
+  // Not at once: a tap meant for this toast's Undo mustn't land on the next one's.
+  if (undoQueue.length) setTimeout(() => { if (!undoToast && undoQueue.length) openUndoToast(undoQueue.shift()); }, 700);
 }
 
-function showUndoToast({ message, onUndo, onExpire }) {
-  if (!els.undoToast || !els.undoText || !els.undoBtn) {
-    if (onExpire) Promise.resolve().then(onExpire).catch(() => {});
-    return;
-  }
-
-  // Only allow one pending undo at a time.
+function openUndoToast(toast) {
   clearUndoToast();
+  undoToast = { ...toast, left: UNDO_MS, since: 0, timer: null };
+  els.undoText.textContent = toast.message;
+  syncUndoToast();
+}
 
-  els.undoText.textContent = message;
-  els.undoToast.hidden = false;
+// Shows the toast, or hides it and stops its clock while a form is open.
+function syncUndoToast() {
+  if (!undoToast) return;
+  const covered = FORM_DIALOGS.some((id) => document.getElementById(id)?.hidden === false);
+  if (covered === !undoToast.timer) return;
+  els.undoToast.hidden = covered;
+  if (covered) {
+    clearTimeout(undoToast.timer);
+    undoToast.timer = null;
+    undoToast.left = Math.max(2000, undoToast.left - (performance.now() - undoToast.since));
+  } else {
+    undoToast.since = performance.now();
+    undoToast.timer = setTimeout(clearUndoToast, undoToast.left);
+  }
+}
 
-  const undoHandler = async () => {
-    // Prevent double-clicking undo.
-    els.undoBtn.disabled = true;
-    try {
-      await onUndo();
-      clearUndoToast({ undone: true });
-    } catch (e) {
-      setAppError(friendlyDbError(e));
-      clearUndoToast();
-    } finally {
-      els.undoBtn.disabled = false;
-    }
-  };
+function undoLastChange() {
+  const toast = undoToast;
+  if (!toast) return;
+  clearUndoToast({ undone: true });
+  try {
+    toast.onUndo();
+  } catch (err) {
+    setAppError(friendlyDbError(err));
+  }
+}
 
-  pendingUndo = {
-    onUndo: undoHandler,
-    onExpire,
-    timer: setTimeout(() => {
-      clearUndoToast();
-    }, 5000),
-  };
+/**
+ * Offers Undo for a change just made. `background`: the app made it by itself (recurring
+ * records), so it waits its turn instead of taking the place of the Undo the user may be
+ * about to tap.
+ */
+function showUndoToast({ message, onUndo, onExpire, background = false }) {
+  const toast = { message, onUndo, onExpire };
+  if (background && undoToast) undoQueue.push(toast);
+  else openUndoToast(toast);
+}
 
-  // Replace handler each time toast is shown.
-  els.undoBtn.onclick = undoHandler;
+// ─── "Are you sure?" prompt ───
+let answerConfirm = null; // answers the prompt that is open
+
+function closeConfirm(answer) {
+  const resolve = answerConfirm;
+  answerConfirm = null;
+  els.confirmBackdrop.hidden = true;
+  els.confirmToast.hidden = true;
+  resolve?.(answer);
 }
 
 function clearConfirmToast() {
-  if (pendingConfirm?.resolver) {
-    pendingConfirm.resolver(false);
-  }
-  pendingConfirm = null;
-  if (els.confirmToast) els.confirmToast.hidden = true;
-  if (els.confirmText) els.confirmText.textContent = "";
+  closeConfirm(false);
 }
 
-// `confirmLabel` names the confirm button (default "Delete"); `danger: false`
-// makes it a normal button for actions that don't remove anything.
+/**
+ * Asks before something is deleted or replaced; resolves to the answer. Nothing behind
+ * the prompt can be tapped meanwhile. `confirmLabel` names the confirm button (default
+ * "Delete"); `danger: false` makes it a normal button for actions that don't remove
+ * anything.
+ */
 function showConfirmToast(message, { confirmLabel, danger = true } = {}) {
-  if (!els.confirmToast || !els.confirmText || !els.confirmYesBtn || !els.confirmNoBtn) {
-    return Promise.resolve(typeof window === "undefined" ? true : window.confirm(message));
-  }
-
   clearConfirmToast();
-
   els.confirmText.textContent = message;
   els.confirmYesBtn.textContent = confirmLabel || t("Delete");
   els.confirmYesBtn.classList.toggle("btn-danger", danger);
+  els.confirmBackdrop.hidden = false;
   els.confirmToast.hidden = false;
-  els.confirmYesBtn.disabled = false;
-  els.confirmNoBtn.disabled = false;
+  els.confirmNoBtn.focus();
+  return new Promise((resolve) => { answerConfirm = resolve; });
+}
 
-  return new Promise((resolve) => {
-    pendingConfirm = { resolver: resolve };
+// ─── Saving ───
 
-    const cleanup = () => {
-      if (pendingConfirm?.resolver === resolve) {
-        pendingConfirm = null;
-      }
-      els.confirmToast.hidden = true;
-      els.confirmText.textContent = "";
-    };
+/**
+ * Lets a write finish by itself. Offline it only does once the server has it, which may
+ * be hours later, while the screen shows the change at once from the local copy: a form
+ * must close or clear without waiting, or its button looks dead and a second tap saves
+ * twice. A write the server refuses is undone on screen, and the reason shown.
+ */
+function saveInBackground(write) {
+  write.catch((err) => setAppError(friendlyDbError(err)));
+}
 
-    els.confirmYesBtn.onclick = () => {
-      els.confirmYesBtn.disabled = true;
-      els.confirmNoBtn.disabled = true;
-      cleanup();
-      resolve(true);
-    };
+// An item from a listener as a document to write back. One added while offline has no
+// server time yet; stored like that, it would drop out of every list sorted by time.
+function restorable({ id, ...item }) {
+  const data = stripUndefined(item);
+  for (const key of ["createdAt", "updatedAt", "settledAt", "cancelledAt"]) {
+    if (data[key] === null) data[key] = serverTimestamp();
+  }
+  return data;
+}
 
-    els.confirmNoBtn.onclick = () => {
-      els.confirmYesBtn.disabled = true;
-      els.confirmNoBtn.disabled = true;
-      cleanup();
-      resolve(false);
-    };
+/**
+ * Asks `question`, deletes the document `ref` and offers Undo, which writes it back.
+ * `find` returns the item as the screen has it. Resolves to whether it was deleted.
+ */
+async function deleteWithUndo({ ref, find, question, done, onDelete, onUndo, onExpire }) {
+  setAppError("");
+  if (!(await showConfirmToast(question))) return false;
+  const item = find();
+  if (!item) return false; // deleted on another device meanwhile
+  const data = restorable(item);
+  onDelete?.();
+  saveInBackground(deleteDoc(ref));
+  showUndoToast({
+    message: done,
+    onUndo: () => {
+      onUndo?.();
+      saveInBackground(setDoc(ref, data));
+    },
+    onExpire,
   });
+  return true;
 }
 
 function stripUndefined(value) {
@@ -1008,22 +1047,6 @@ function friendlyDbError(err) {
   return err?.message || t("Operation failed.");
 }
 
-async function withDisabled(elements, fn) {
-  const list = Array.isArray(elements) ? elements : [elements];
-  const toggled = [];
-  for (const el of list) {
-    if (el && typeof el === "object" && "disabled" in el) {
-      toggled.push(el);
-      el.disabled = true;
-    }
-  }
-  try {
-    await fn();
-  } finally {
-    for (const el of toggled) el.disabled = false;
-  }
-}
-
 function computeCategoryTotals(categoryId, budgetPeriod, referenceDate) {
   let spent = 0;
   let income = 0;
@@ -1051,32 +1074,25 @@ function budgetUsed(spent, income) {
   return Math.max(0, roundMoney(spent - income));
 }
 
+/**
+ * Fills a form's category list, keeping what is chosen (else `preferredId`, else the
+ * first). An unchanged list is left alone: replacing its options disturbs a picker that
+ * is open on an iPhone.
+ */
+function fillCategorySelect(select, preferredId) {
+  if (!select) return;
+  const options = categories.length ? categories.map((c) => [c.name, c.id]) : [[t("Add a category first"), ""]];
+  const filledWith = JSON.stringify(options);
+  if (select.dataset.filledWith === filledWith) return;
+  select.dataset.filledWith = filledWith;
+  const chosen = [select.value, preferredId].find((id) => categories.some((c) => c.id === id));
+  select.replaceChildren(...options.map(([name, id]) => new Option(name, id)));
+  select.disabled = !categories.length;
+  if (chosen) select.value = chosen;
+}
+
 function renderCategorySelect() {
-  const prev = els.txCategory.value;
-  els.txCategory.innerHTML = "";
-
-  if (categories.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = t("Add a category first");
-    els.txCategory.appendChild(opt);
-    els.txCategory.disabled = true;
-    return;
-  }
-
-  els.txCategory.disabled = false;
-  for (const c of categories) {
-    const opt = document.createElement("option");
-    opt.value = c.id;
-    opt.textContent = c.name;
-    els.txCategory.appendChild(opt);
-  }
-
-  if (prev && categories.some((c) => c.id === prev)) {
-    els.txCategory.value = prev;
-  } else if (lastUsedCategoryId && categories.some((c) => c.id === lastUsedCategoryId)) {
-    els.txCategory.value = lastUsedCategoryId;
-  }
+  fillCategorySelect(els.txCategory, lastUsedCategoryId);
 }
 
 function renderCategoriesTable() {
@@ -1243,6 +1259,23 @@ function renderFilterCategoryOptions() {
   }
 }
 
+// The records the Record List shows, all its pages, newest first (also what CSV export
+// writes).
+function listedTransactions() {
+  const term = searchTerm.trim().toLowerCase();
+  let list = transactions;
+  if (term) {
+    list = list.filter((t) =>
+      (t.note || "").toLowerCase().includes(term) ||
+      categoryLabel(t).toLowerCase().includes(term) ||
+      (Array.isArray(t.tags) && t.tags.some((x) => x.includes(term)))
+    );
+  }
+  if (activeCategoryId) list = list.filter((t) => t.categoryId === activeCategoryId);
+  const day = (tx) => tx.dateISO || "";
+  return applyAdvancedFilters(list).sort((a, b) => (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0));
+}
+
 function renderTransactionsTable() {
   /* Preserve min-height to prevent scroll jump when content changes */
   const tableWrap = els.txTbody.closest(".table-wrap");
@@ -1252,28 +1285,8 @@ function renderTransactionsTable() {
   els.txTbody.innerHTML = "";
 
   const term = searchTerm.trim().toLowerCase();
-  let filtered = term
-    ? transactions.filter((t) =>
-        (t.note || "").toLowerCase().includes(term) ||
-        (t.categoryName || "").toLowerCase().includes(term) ||
-        (Array.isArray(t.tags) && t.tags.some((x) => x.includes(term)))
-      )
-    : transactions;
-
-  if (activeCategoryId) {
-    filtered = filtered.filter((t) => t.categoryId === activeCategoryId);
-  }
-
-  filtered = applyAdvancedFilters(filtered);
+  const filtered = listedTransactions();
   updateFilterSummary();
-
-  // Sort transactions by date (newest first). Work on a copy to avoid mutating the
-  // original `transactions` array in-place.
-  filtered = filtered.slice().sort((a, b) => {
-    const ta = a && a.dateISO ? new Date(a.dateISO).getTime() : 0;
-    const tb = b && b.dateISO ? new Date(b.dateISO).getTime() : 0;
-    return tb - ta;
-  });
 
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / TX_PAGE_SIZE));
@@ -1318,7 +1331,7 @@ function renderTransactionsTable() {
       : "";
     tr.innerHTML = `
       <td data-label="${escapeHtml(t("Date"))}">${escapeHtml(tx.dateISO)}</td>
-      <td data-label="${escapeHtml(t("Category"))}">${escapeHtml(tx.categoryName || "")}</td>
+      <td data-label="${escapeHtml(t("Category"))}">${escapeHtml(categoryLabel(tx))}</td>
       <td data-label="${escapeHtml(t("Type"))}">${escapeHtml(typeLabel)}</td>
       <td class="right" data-label="${escapeHtml(t("Amount"))}">${money(tx.amount)}</td>
       <td data-label="${escapeHtml(t("Note"))}">${escapeHtml(tx.note || "")}${tagsHtml}</td>
@@ -1360,7 +1373,7 @@ function renderStats() {
 
     const entry = byCategory.get(tx.categoryId) || {
       categoryId: tx.categoryId || "uncategorized",
-      categoryName: tx.categoryName || "(Unknown)",
+      categoryName: categoryLabel(tx),
       expense: 0,
       revenue: 0,
     };
@@ -1446,6 +1459,24 @@ function renderAll() {
   });
 }
 
+// The lists renderAll leaves out: they change only with their own data, the language, the
+// day ("Renews today") and the categories' names.
+function renderLists() {
+  renderDebts();
+  renderSubscriptions();
+  renderTemplates();
+  renderUpcoming();
+}
+
+/**
+ * The name of an item's category: the one it has now, or, once deleted, the one the item
+ * was saved under. (Older versions stored "(Unknown)" itself as a name.)
+ */
+function categoryLabel({ categoryId, categoryName }) {
+  const current = categories.find((c) => c.id === categoryId);
+  return current?.name || (categoryName !== "(Unknown)" && categoryName) || t("(Unknown)");
+}
+
 async function startListenersForUser(userId) {
   const { categories: categoriesCol, transactions: txCol, settings: settingsCol, savingsGoals: goalsCol, targets: targetsCol, recurring: recurringCol, debts: debtsCol, subscriptions: subsCol } = userCollections(userId);
 
@@ -1466,6 +1497,7 @@ async function startListenersForUser(userId) {
       if (els.currencySymbolInput) els.currencySymbolInput.value = currencySymbol;
     }
     renderAll();
+    renderLists();
   });
 
   // Listen to savings goals
@@ -1514,22 +1546,26 @@ async function startListenersForUser(userId) {
   unsubCategories = onSnapshot(query(categoriesCol, orderBy("createdAt", "asc")), (snap) => {
     categories = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
+    // The category being edited was deleted on another device.
+    if (editingCategoryId && !categories.some((c) => c.id === editingCategoryId)) cancelCategoryEdit();
+
     if (activeCategoryId && !categories.some((c) => c.id === activeCategoryId)) {
       activeCategoryId = "";
       txPage = 1;
     }
 
     renderAll();
+    renderLists();
   });
 
   unsubTransactions = onSnapshot(query(txCol, orderBy("createdAt", "desc")), (snap) => {
     transactions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
-    const nameById = new Map(categories.map((c) => [c.id, c.name]));
-    transactions = transactions.map((t) => ({
-      ...t,
-      categoryName: nameById.get(t.categoryId) || t.categoryName || "(Unknown)",
-    }));
+    // The record in the edit form was deleted on another device.
+    if (editingTransactionId && !transactions.some((tx) => tx.id === editingTransactionId)) {
+      closeEditModal();
+      setAppError(t("This record was deleted on another device."));
+    }
 
     ensureStatsYearOptions();
     renderBudgetScopeLabel();
@@ -1578,8 +1614,12 @@ function setSignedOutUi() {
   activeCategoryId = "";
   txPage = 1;
   setAppError("");
+  undoQueue.length = 0;
   clearUndoToast();
-  clearConfirmToast();
+  closeEditModal(); // and any open prompt
+  closeReceiptModal();
+  receipts.reset();
+  goals.reset();
   ensureStatsYearOptions();
   renderBudgetScopeLabel();
   els.appContent.hidden = true;
@@ -1657,7 +1697,7 @@ async function withAuthButtonsDisabled(fn) {
   }
 }
 
-async function addCategory() {
+function addCategory() {
   const name = normalizeText(els.categoryName.value);
   const budget = Number(els.categoryBudget.value);
   const budgetPeriod = els.categoryPeriod.value;
@@ -1681,15 +1721,14 @@ async function addCategory() {
     const monthValue = els.budgetMonth.value || currentMonthValue();
     docData.monthlyBudgets = { [monthValue]: roundedBudget };
   }
-  await addDoc(categoriesCol, docData);
+  saveInBackground(setDoc(doc(categoriesCol), docData));
 
   els.categoryName.value = "";
   els.categoryBudget.value = "";
   els.categoryName.focus();
 }
 
-async function updateCategory() {
-  if (!editingCategoryId) return;
+function updateCategory() {
   const name = normalizeText(els.categoryName.value);
   const budget = Number(els.categoryBudget.value);
   const budgetPeriod = els.categoryPeriod.value;
@@ -1705,13 +1744,13 @@ async function updateCategory() {
     budgetPeriod,
     updatedAt: serverTimestamp(),
   };
-  // Store the amount as this month's entry. `merge: true` deep-merges the map,
-  // so other months keep theirs, and later months without their own entry carry
-  // this one forward (see effectiveBudgetFor). The base `budget` only changes
-  // when the category wasn't monthly before, so earlier months stay as they were.
+  // Store the amount as this month's entry: other months keep theirs, and later months
+  // without their own entry carry this one forward (see effectiveBudgetFor). The base
+  // `budget` only changes when the category wasn't monthly before, so earlier months
+  // stay as they were.
   if (budgetPeriod === "month") {
     const monthValue = els.budgetMonth.value || currentMonthValue();
-    patch.monthlyBudgets = { [monthValue]: roundedBudget };
+    patch[`monthlyBudgets.${monthValue}`] = roundedBudget;
     const before = categories.find((x) => x.id === editingCategoryId);
     if (before && (before.budgetPeriod || "month") === "month") {
       delete patch.budget;
@@ -1720,13 +1759,12 @@ async function updateCategory() {
       const hasMonths = budgetStartMonthValue(before) !== null;
       const createdMonth = before.createdAt?.toDate ? currentMonthValue(before.createdAt.toDate()) : null;
       if (!hasMonths && createdMonth && createdMonth < monthValue) {
-        patch.monthlyBudgets[createdMonth] = Number(before.budget) || 0;
+        patch[`monthlyBudgets.${createdMonth}`] = Number(before.budget) || 0;
       }
     }
   }
-  await setDoc(doc(categoriesCol, editingCategoryId), patch, { merge: true });
-
-  // Reset edit state
+  // An update, unlike a set, can't bring back a category deleted on another device.
+  saveInBackground(updateDoc(doc(categoriesCol, editingCategoryId), patch));
   cancelCategoryEdit();
 }
 
@@ -1738,8 +1776,7 @@ function startCategoryEdit(id) {
   els.categoryName.value = c.name || "";
   // Prefill with the budget effective for the currently-selected month, so
   // editing a monthly category reflects that specific month's amount.
-  const eff = effectiveBudgetFor(c, period, budgetReferenceDateForPeriod(period));
-  els.categoryBudget.value = eff ? String(eff) : "";
+  els.categoryBudget.value = String(effectiveBudgetFor(c, period, budgetReferenceDateForPeriod(period)));
   els.categoryPeriod.value = period;
   if (els.categorySubmitBtn) els.categorySubmitBtn.textContent = t("Save");
   if (els.cancelCategoryEdit) els.cancelCategoryEdit.hidden = false;
@@ -1776,14 +1813,24 @@ function refreshEditingBudgetField() {
   if (!els.categoryPeriod || els.categoryPeriod.value !== "month") return;
   const c = categories.find((x) => x.id === editingCategoryId);
   if (!c) return;
-  const eff = effectiveBudgetFor(c, "month", budgetMonthRefDate());
-  els.categoryBudget.value = eff ? String(eff) : "";
+  els.categoryBudget.value = String(effectiveBudgetFor(c, "month", budgetMonthRefDate()));
 }
 
-async function deleteCategoryById(categoryId) {
-  // Only delete the category doc (does not delete old transactions).
-  const { categories: categoriesCol } = userCollections(uid);
-  await deleteDoc(doc(categoriesCol, categoryId));
+// Deletes the category only: its records stay, under its name.
+function deleteCategory(id) {
+  const users = [...recurringRules, ...subscriptions.filter((s) => s.status !== "cancelled")]
+    .filter((x) => x.categoryId === id)
+    .map((x) => x.name || x.note || money(x.amount));
+  const question = users.length
+    ? t("Delete this category? {items} still use it: they will keep adding records under its name, but no budget will count them.", { items: users.slice(0, 3).join(", ") + (users.length > 3 ? "…" : "") })
+    : t("Delete this category? (Transactions in this category are not deleted.)");
+  return deleteWithUndo({
+    ref: doc(userCollections(uid).categories, id),
+    find: () => categories.find((c) => c.id === id),
+    question,
+    done: t("Category deleted. Undo?"),
+    onDelete: () => { if (editingCategoryId === id) cancelCategoryEdit(); },
+  });
 }
 
 // Remembered across launches so the form opens on the category used last.
@@ -1793,42 +1840,31 @@ function rememberCategory(categoryId) {
   try { localStorage.setItem(LAST_CATEGORY_KEY, categoryId); } catch { /* storage blocked */ }
 }
 
-// Problems with the Add Record form show next to its buttons, where the user
-// is looking (the page-level error line is off-screen on a phone).
-function showFormError(message) {
-  if (!els.txFormError) {
-    if (message) setAppError(message);
-    return;
-  }
-  els.txFormError.textContent = message || "";
-  els.txFormError.hidden = !message;
+// Problems with a form show next to its buttons, where the user is looking (the
+// page-level error line is off-screen on a phone).
+function showFormError(message, el = els.txFormError) {
+  el.textContent = message || "";
+  el.hidden = !message;
 }
 
 // Remove records just added (Undo on the "Saved" toast).
 function undoNewRecords(refs) {
   const writes = batch();
   for (const ref of refs) writes.delete(ref);
-  writes.commit().catch((err) => setAppError(friendlyDbError(err)));
+  saveInBackground(writes.commit());
 }
 
 /**
- * Write a new record (and its photos) without waiting for the server. Offline,
- * the write is queued and the app shows the record from its local copy right
- * away, so the form is ready for the next one. Unless `toast: false`, shows
+ * Write a new record (and its photos, see receipts.takePending) without waiting for the
+ * server. Offline, the write is queued and the app shows the record from its local copy
+ * right away, so the form is ready for the next one. Unless `toast: false`, shows
  * "Saved … · Undo". Returns the new record's document reference.
  */
 function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateISO, photos = [], toast = true }) {
-  const category = categories.find((c) => c.id === categoryId);
-  const categoryName = category ? category.name : "(Unknown)";
+  const categoryName = categories.find((c) => c.id === categoryId)?.name || "";
   const { transactions: txCol } = userCollections(uid);
   const ref = doc(txCol);
-  const photoRefs = photos.map(() => doc(receipts.receiptsCol(ref.id)));
-
-  // Photos go 8 per commit (each is a compressed JPEG of at most a few hundred
-  // KB), keeping every commit well under Firestore's request size limit.
-  const commits = [];
-  let writes = batch();
-  writes.set(ref, {
+  saveInBackground(setDoc(ref, {
     categoryId,
     categoryName,
     type,
@@ -1837,121 +1873,115 @@ function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateI
     noteLower: note.toLowerCase(),
     tags,
     dateISO,
-    receiptCount: photos.length,
+    receiptCount: 0, // goes up with each photo
     createdAt: serverTimestamp(),
-  });
-  photos.forEach((dataUrl, i) => {
-    if (i > 0 && i % 8 === 0) {
-      commits.push(writes.commit());
-      writes = batch();
-    }
-    writes.set(photoRefs[i], { dataUrl, createdAt: serverTimestamp() });
-  });
-  commits.push(writes.commit());
-  Promise.all(commits).catch((err) => setAppError(friendlyDbError(err)));
+  }));
+
+  // Photos still being made smaller follow when they are ready.
+  const owner = uid;
+  let undone = false;
+  const photoRefs = receipts.addPhotos(ref, photos.filter((p) => typeof p === "string"));
+  for (const photo of photos.filter((p) => typeof p !== "string")) {
+    photo.then((dataUrl) => {
+      if (dataUrl && !undone && uid === owner) photoRefs.push(...receipts.addPhotos(ref, [dataUrl]));
+    });
+  }
 
   rememberCategory(categoryId);
   if (toast) {
     showUndoToast({
       message: t("Saved {amount} · {category}", { amount: money(amount), category: categoryName }),
-      onUndo: async () => undoNewRecords([...photoRefs, ref]),
+      onUndo: () => {
+        undone = true;
+        undoNewRecords([...photoRefs, ref]);
+      },
     });
   }
   return ref;
 }
+
+let recordedAt = -Infinity;
 
 function addTransaction() {
   const categoryId = els.txCategory.value;
   const type = els.txType.value;
   const amount = parsePositiveAmount(els.txAmount.value);
   const note = normalizeText(els.txNote.value);
-  const tags = parseTags(els.txTags ? els.txTags.value : "");
+  const tags = parseTags(els.txTags.value);
   const dateISO = els.txDate.value;
 
-  if (!categoryId) return showFormError(t("Add a category first"));
+  // The second half of a double tap: the first one saved the record and emptied the form.
+  if (amount == null && performance.now() - recordedAt < 600) return;
+
+  if (!categoryId) return showFormError(categories.length ? t("Pick a category.") : t("Add a category first"));
   if (type !== "expense" && type !== "revenue") return;
   if (amount == null) {
     showFormError(t("Enter an amount greater than 0."));
     els.txAmount.focus();
     return;
   }
-  if (!dateISO) return showFormError(t("Pick a date."));
+  if (!isRealDate(dateISO)) return showFormError(t("Pick a date."));
 
   saveTransaction({ categoryId, type, amount, note, tags, dateISO, photos: receipts.takePending() });
+  recordedAt = performance.now();
 
-  if (els.txAmount._bankPrefill) els.txAmount._bankPrefill(0);
-  else els.txAmount.value = "";
+  els.txAmount._bankPrefill(0);
   els.txNote.value = "";
-  if (els.txTags) els.txTags.value = "";
+  els.txTags.value = "";
   if (els.duplicateWarning) els.duplicateWarning.hidden = true;
   els.txAmount.focus();
 }
 
-async function updateTransaction() {
-  if (!editingTransactionId) return;
-  const categoryId = els.txCategory.value;
-  const type = els.txType.value;
-  const amount = parsePositiveAmount(els.txAmount.value);
-  const note = normalizeText(els.txNote.value);
-  const tags = parseTags(els.txTags ? els.txTags.value : "");
-  const dateISO = els.txDate.value;
+// The record in the edit form, and the form's values when it opened. Only what was
+// changed is saved, so the same record edited on another device meanwhile keeps that edit.
+let editedRecord = null;
+let editFormStart = null;
 
-  if (!categoryId) return;
-  if (type !== "expense" && type !== "revenue") return;
-  if (amount == null) return;
-  if (!dateISO) return;
-
-  const category = categories.find((c) => c.id === categoryId);
-  const categoryName = category ? category.name : "(Unknown)";
-  const { transactions: txCol } = userCollections(uid);
-
-  // Not awaited: offline, a write only settles once the server has it.
-  setDoc(doc(txCol, editingTransactionId), {
-    categoryId,
-    categoryName,
-    type,
-    amount,
-    note,
-    noteLower: note.toLowerCase(),
-    tags,
-    dateISO,
-    updatedAt: serverTimestamp(),
-  }, { merge: true }).catch((err) => setAppError(friendlyDbError(err)));
-
-  cancelTxEdit();
-  txPage = 1;
+function readEditForm() {
+  return {
+    categoryId: els.editTxCategory.value,
+    type: els.editTxType.value,
+    amount: parsePositiveAmount(els.editTxAmount.value),
+    note: normalizeText(els.editTxNote.value),
+    tags: parseTags(els.editTxTags.value),
+    dateISO: els.editTxDate.value,
+  };
 }
 
 function openEditModal(id) {
   const tx = transactions.find((t) => t.id === id);
   if (!tx) return;
+  clearConfirmToast();
   editingTransactionId = id;
+  editedRecord = tx;
 
-  // Populate modal category dropdown
-  els.editTxCategory.innerHTML = "";
-  for (const c of categories) {
-    const opt = document.createElement("option");
-    opt.value = c.id;
-    opt.textContent = c.name;
-    els.editTxCategory.appendChild(opt);
+  const options = categories.map((c) => new Option(c.name, c.id));
+  // Its category was deleted: it stays in the list, so the rest can be edited without
+  // moving the record to another budget.
+  if (!categories.some((c) => c.id === tx.categoryId)) {
+    options.unshift(new Option(t("{name} (deleted)", { name: categoryLabel(tx) }), tx.categoryId || ""));
   }
+  els.editTxCategory.replaceChildren(...options);
 
   els.editTxCategory.value = tx.categoryId || "";
-  els.editTxType.value = tx.type || "expense";
-  if (els.editTxAmount._bankPrefill) els.editTxAmount._bankPrefill(tx.amount);
-  else els.editTxAmount.value = tx.amount != null ? String(tx.amount) : "";
+  els.editTxType.value = tx.type === "expense" ? "expense" : "revenue";
+  els.editTxAmount._bankPrefill(tx.amount);
   els.editTxNote.value = tx.note || "";
-  if (els.editTxTags) els.editTxTags.value = Array.isArray(tx.tags) ? tx.tags.join(", ") : "";
+  els.editTxTags.value = Array.isArray(tx.tags) ? tx.tags.join(", ") : "";
   els.editTxDate.value = tx.dateISO || todayISO();
+  editFormStart = readEditForm();
+  showFormError("", els.editTxError);
 
   els.editTxModal.hidden = false;
-  els.editTxAmount.focus();
+  // On a touch screen the keyboard would open over Save and Delete.
+  if (!matchMedia("(pointer: coarse)").matches) els.editTxAmount.focus();
 }
 
 function closeEditModal() {
   els.editTxModal.hidden = true;
   editingTransactionId = null;
-  els.editTxForm.reset();
+  editedRecord = null;
+  clearConfirmToast();
 }
 
 function renderBudgetRecordsModal(category) {
@@ -2122,44 +2152,30 @@ function syncBudgetRecordsModal() {
   renderBudgetRecordsModal(category);
 }
 
-async function saveEditModal() {
+function saveEditModal() {
   if (!editingTransactionId) return;
-  const categoryId = els.editTxCategory.value;
-  const type = els.editTxType.value;
-  const amount = parsePositiveAmount(els.editTxAmount.value);
-  const note = normalizeText(els.editTxNote.value);
-  const tags = parseTags(els.editTxTags ? els.editTxTags.value : "");
-  const dateISO = els.editTxDate.value;
+  const values = readEditForm();
+  if (values.amount == null) {
+    showFormError(t("Enter an amount greater than 0."), els.editTxError);
+    els.editTxAmount.focus();
+    return;
+  }
+  if (!isRealDate(values.dateISO)) return showFormError(t("Pick a date."), els.editTxError);
 
-  if (!categoryId || !dateISO || amount == null) return;
-  if (type !== "expense" && type !== "revenue") return;
-
-  const category = categories.find((c) => c.id === categoryId);
-  const categoryName = category ? category.name : "(Unknown)";
-  const { transactions: txCol } = userCollections(uid);
-
-  // Not awaited: offline, a write only settles once the server has it, and the form
-  // stayed open until then. The lists show the change at once from the local copy.
-  setDoc(doc(txCol, editingTransactionId), {
-    categoryId,
-    categoryName,
-    type,
-    amount,
-    note,
-    noteLower: note.toLowerCase(),
-    tags,
-    dateISO,
-    updatedAt: serverTimestamp(),
-  }, { merge: true }).catch((err) => setAppError(friendlyDbError(err)));
-
+  // What the user changed, and anything stored differently from what the form showed.
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const changes = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (!same(value, editFormStart[key]) || !same(value, editedRecord[key])) changes[key] = value;
+  }
+  if (Object.keys(changes).length) {
+    if ("categoryId" in changes) changes.categoryName = categories.find((c) => c.id === values.categoryId)?.name || editedRecord.categoryName || "";
+    if ("note" in changes) changes.noteLower = values.note.toLowerCase();
+    const { transactions: txCol } = userCollections(uid);
+    // An update, unlike a set, can't bring back a record deleted on another device.
+    saveInBackground(updateDoc(doc(txCol, editingTransactionId), { ...changes, updatedAt: serverTimestamp() }));
+  }
   closeEditModal();
-}
-
-function cancelTxEdit() {
-  editingTransactionId = null;
-  els.txForm.reset();
-  if (els.txSubmitBtn) els.txSubmitBtn.textContent = t("Record");
-  if (els.cancelTxEdit) els.cancelTxEdit.hidden = true;
 }
 
 // ─── Photos of deleted records ───
@@ -2212,57 +2228,23 @@ async function flushReceiptPurges() {
   }
 }
 
-// Deletes the record now; its photos follow when purgeReceipts runs after the
-// Undo window (or flushReceiptPurges at the next start).
-function deleteTransactionById(txId) {
-  const { transactions: txCol } = userCollections(uid);
-  const queue = readReceiptPurges().filter((e) => !(e.uid === uid && e.txId === txId));
-  queue.push({ uid, txId });
-  writeReceiptPurges(queue);
-  // Not awaited: offline, a write only settles once the server has it.
-  deleteDoc(doc(txCol, txId)).catch((err) => setAppError(friendlyDbError(err)));
-}
-
-// Delete a record once the user confirms, with Undo for a few seconds; its photos go
-// when Undo expires. Used by the record list and by the edit form.
-async function deleteRecordWithUndo(id, btn, { onConfirm } = {}) {
-  setAppError("");
-  const ok = await showConfirmToast(t("Delete this record?"));
-  if (!ok) return;
-  onConfirm?.();
-
-  await withDisabled(btn, async () => {
-    try {
-      const { transactions: txCol } = userCollections(uid);
-      const docRef = doc(txCol, id);
-
-      let backup = transactions.find((t) => t.id === id) || null;
-      if (!backup) {
-        const snap = await getDoc(docRef);
-        backup = snap.exists() ? { id: snap.id, ...snap.data() } : null;
-      }
-
-      deleteTransactionById(id);
-
-      const ownerUid = uid;
-      if (backup) {
-        const dataToRestore = stripUndefined({ ...backup });
-        delete dataToRestore.id;
-        showUndoToast({
-          message: t("Record deleted. Undo?"),
-          onUndo: async () => {
-            // Same id, so the photos (not deleted yet) belong to it again.
-            forgetReceiptPurge(ownerUid, id);
-            setDoc(docRef, dataToRestore).catch((err) => setAppError(friendlyDbError(err)));
-          },
-          onExpire: () => purgeReceipts(ownerUid, id),
-        });
-      } else {
-        purgeReceipts(ownerUid, id);
-      }
-    } catch (err) {
-      setAppError(friendlyDbError(err));
-    }
+// Deletes a record once the user confirms, with Undo for a few seconds; its photos go
+// when Undo expires (or at the next start, see flushReceiptPurges).
+function deleteRecord(id) {
+  const owner = uid;
+  return deleteWithUndo({
+    ref: doc(userCollections(owner).transactions, id),
+    find: () => transactions.find((t) => t.id === id),
+    question: t("Delete this record?"),
+    done: t("Record deleted. Undo?"),
+    onDelete: () => {
+      if (editingTransactionId === id) closeEditModal();
+      forgetReceiptPurge(owner, id);
+      writeReceiptPurges([...readReceiptPurges(), { uid: owner, txId: id }]);
+    },
+    // Same id, so the photos (not deleted yet) belong to it again.
+    onUndo: () => forgetReceiptPurge(owner, id),
+    onExpire: () => purgeReceipts(owner, id),
   });
 }
 
@@ -2763,7 +2745,7 @@ function queryTransactions(parsed) {
       // Try note matching as fallback
       filtered = filtered.filter((tx) =>
         (tx.note || "").toLowerCase().includes(catLower) ||
-        (tx.categoryName || "").toLowerCase().includes(catLower)
+        categoryLabel(tx).toLowerCase().includes(catLower)
       );
     }
   }
@@ -2777,7 +2759,7 @@ function queryTransactions(parsed) {
 
     filtered = filtered.filter((tx) => {
       const note = (tx.note || "").toLowerCase();
-      const cat = (tx.categoryName || "").toLowerCase();
+      const cat = categoryLabel(tx).toLowerCase();
       return note.includes(itemLower) || cat.includes(itemLower) ||
         originalKeys.some((k) => note.includes(k));
     });
@@ -2951,7 +2933,7 @@ function offerUndoForAssistant(results) {
     message: added.length === 1
       ? t("Saved {amount} · {category}", { amount: money(added[0].amount), category: added[0].categoryName })
       : t("Saved {n} records.", { n: added.length }),
-    onUndo: async () => undoNewRecords(added.map((r) => r.ref)),
+    onUndo: () => undoNewRecords(added.map((r) => r.ref)),
   });
 }
 
@@ -3133,7 +3115,7 @@ function wireAssistantEvents() {
   }
   if (els.assistantInput) {
     els.assistantInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && !isComposingKey(e)) {
         e.preventDefault();
         const val = els.assistantInput.value || "";
         if (val.trim()) {
@@ -3152,25 +3134,6 @@ function wireAssistantEvents() {
       }
     });
   }
-  // Escape closes the panel
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      // The edit form can sit over a budget's records: close just the form.
-      if (els.editTxModal && !els.editTxModal.hidden) {
-        closeEditModal();
-        return;
-      }
-      if (els.assistantPanel && !els.assistantPanel.hidden) {
-        toggleAssistantPanel(false);
-      }
-      if (els.budgetRecordsModal && !els.budgetRecordsModal.hidden) {
-        closeBudgetRecordsModal();
-      }
-      if (els.receiptModal && !els.receiptModal.hidden) {
-        closeReceiptModal();
-      }
-    }
-  });
 }
 
 function checkDuplicate() {
@@ -3183,7 +3146,7 @@ function checkDuplicate() {
     return;
   }
   const isDup = transactions.some(
-    (t) => t.categoryId === categoryId && t.amount === amount && t.dateISO === dateISO && t.id !== editingTransactionId
+    (t) => t.categoryId === categoryId && t.amount === amount && t.dateISO === dateISO
   );
   els.duplicateWarning.hidden = !isDup;
 }
@@ -3291,7 +3254,7 @@ function generateInsights() {
   for (const tx of curMonthTxs) {
     if (tx.type === "expense") {
       curExpense += tx.amount;
-      catSpend.set(tx.categoryName || "(Unknown)", (catSpend.get(tx.categoryName || "(Unknown)") || 0) + tx.amount);
+      catSpend.set(categoryLabel(tx), (catSpend.get(categoryLabel(tx)) || 0) + tx.amount);
     } else {
       curRevenue += tx.amount;
     }
@@ -3446,6 +3409,7 @@ function generateInsights() {
 
 /* ─── Receipt OCR Scan ─── */
 let receiptStream = null;
+let cameraStart = 0; // tells a camera that is still starting from the one wanted now
 let TesseractWorker = null;
 let receiptExtractedAmount = null;
 let receiptExtractedText = "";
@@ -3472,10 +3436,9 @@ async function ensureTesseract() {
 }
 
 function stopReceiptCamera() {
-  if (receiptStream) {
-    for (const track of receiptStream.getTracks()) track.stop();
-    receiptStream = null;
-  }
+  cameraStart++;
+  receiptStream?.getTracks().forEach((track) => track.stop());
+  receiptStream = null;
   if (els.receiptVideo) els.receiptVideo.hidden = true;
   if (els.receiptCaptureBtn) els.receiptCaptureBtn.hidden = true;
 }
@@ -3497,17 +3460,21 @@ function closeReceiptModal() {
 }
 
 async function startReceiptCamera() {
+  stopReceiptCamera();
+  const start = cameraStart;
   try {
-    stopReceiptCamera();
-    receiptStream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "environment" },
     });
+    // The dialog was closed, or the button tapped again, while the camera started.
+    if (start !== cameraStart) return stream.getTracks().forEach((track) => track.stop());
+    receiptStream = stream;
     els.receiptVideo.srcObject = receiptStream;
     els.receiptVideo.hidden = false;
     els.receiptCaptureBtn.hidden = false;
     if (els.receiptStatus) els.receiptStatus.textContent = t("Point camera at receipt and tap Capture.");
-  } catch (err) {
-    if (els.receiptStatus) els.receiptStatus.textContent = t("Camera not available. Try uploading an image instead.");
+  } catch {
+    if (start === cameraStart && els.receiptStatus) els.receiptStatus.textContent = t("Camera not available. Try uploading an image instead.");
   }
 }
 
@@ -3656,7 +3623,7 @@ function renderDashboard() {
         const sign = tx.type === "expense" ? "-" : "+";
         return `<div class="dash-recent-item">
           <span>${escapeHtml(tx.dateISO)}</span>
-          <span class="dash-tx-note">${escapeHtml(tx.categoryName || "")} ${escapeHtml(tx.note || "")}</span>
+          <span class="dash-tx-note">${escapeHtml(categoryLabel(tx))} ${escapeHtml(tx.note || "")}</span>
           <span class="dash-tx-amount ${cls}">${sign}${money(tx.amount)}</span>
         </div>`;
       }).join("");
@@ -4126,7 +4093,7 @@ function openDayDetail(dateISO) {
       list.innerHTML = dayTxs.map((t) => {
         const exp = t.type === "expense";
         return `<div class="day-detail-item">
-          <span class="day-detail-cat">${escapeHtml(t.categoryName || "")}${t.note ? ` <span class="muted small">${escapeHtml(t.note)}</span>` : ""}</span>
+          <span class="day-detail-cat">${escapeHtml(categoryLabel(t))}${t.note ? ` <span class="muted small">${escapeHtml(t.note)}</span>` : ""}</span>
           <span class="mom-delta ${exp ? "expense" : "revenue"}">${exp ? "-" : "+"}${money(t.amount)}</span>
         </div>`;
       }).join("");
@@ -4201,14 +4168,11 @@ function updateBudgetAlertsUi() {
 /* ─── Recurring Transactions → extracted to js/features/recurring.js (createRecurring) ─── */
 
 /* ─── Settings: Currency ─── */
-async function saveCurrencySymbol() {
-  const input = document.getElementById("currencySymbolInput");
-  if (!input) return;
-  const symbol = cleanCurrencySymbol(input.value);
+// The settings listener then shows it before every amount.
+function saveCurrencySymbol() {
+  const symbol = cleanCurrencySymbol(els.currencySymbolInput.value);
   const { settings: settingsCol } = userCollections(uid);
-  await setDoc(doc(settingsCol, "preferences"), { currencySymbol: symbol }, { merge: true });
-  currencySymbol = symbol;
-  renderAll();
+  saveInBackground(setDoc(doc(settingsCol, "preferences"), { currencySymbol: symbol }, { merge: true }));
 }
 
 /* ─── Data Export/Import ─── */
@@ -4327,7 +4291,7 @@ async function generatePdfReport() {
 
   // Generate printable HTML
   const rows = monthTxs.map((tx) =>
-    `<tr><td>${escapeHtml(tx.dateISO)}</td><td>${escapeHtml(tx.categoryName || "")}</td><td>${tx.type === "expense" ? t("Expense") : t("Revenue")}</td><td style="text-align:right">${money(tx.amount)}</td><td>${escapeHtml(tx.note || "")}</td></tr>`
+    `<tr><td>${escapeHtml(tx.dateISO)}</td><td>${escapeHtml(categoryLabel(tx))}</td><td>${tx.type === "expense" ? t("Expense") : t("Revenue")}</td><td style="text-align:right">${money(tx.amount)}</td><td>${escapeHtml(tx.note || "")}</td></tr>`
   ).join("");
 
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${t("Report {month}", { month })}</title>
@@ -4371,42 +4335,60 @@ function scrollToRecordList() {
 }
 
 /**
- * Bank / TNG-style amount input.
- * Digits shift right through the decimal: typing "1001" shows "10.01".
+ * An amount field typed like a bank app's: "1001" shows 10.01, "15.5" shows 15.50 (see
+ * addAmountKey). `_bankPrefill(amount)` fills it from a stored amount.
  */
 function initBankAmountInput(el) {
-  let cents = 0;
+  let keys = ""; // what was typed
+  let typed = true; // false for a stored or pasted amount: a point after it means nothing
+  let shown = "";
 
-  function fmt(c) {
-    const s = String(c).padStart(3, "0");
-    return s.slice(0, -2) + "." + s.slice(-2);
+  function show() {
+    shown = keys ? centsText(amountKeysToCents(keys)) : "";
+    if (!keys) typed = true;
+    if (el.value === shown) return;
+    el.value = shown;
+    // The caret stays at the end, where the next digit goes.
+    try { el.setSelectionRange(shown.length, shown.length); } catch { /* not in the page */ }
   }
 
-  // Single source of truth: rebuild cents from whatever digits are in the
-  // field. This works identically on desktop and mobile. We intentionally do
-  // NOT manipulate the value in keydown, because on mobile virtual keyboards
-  // preventDefault() does not stop character insertion, which caused each
-  // digit to be counted twice (e.g. typing "1" produced "0.11" not "0.01").
-  el.addEventListener("input", () => {
-    const raw = el.value.replace(/[^0-9]/g, "");
-    if (!raw) { cents = 0; el.value = ""; return; }
-    cents = Math.min(Number(raw), 9_999_999);
-    const formatted = fmt(cents);
-    if (el.value !== formatted) {
-      el.value = formatted;
-      // Keep the caret at the end so the next typed digit is always appended,
-      // not inserted mid-string (which would corrupt the value on some mobile
-      // keyboards).
-      try { el.setSelectionRange(formatted.length, formatted.length); } catch (_) {}
+  function setCents(cents) {
+    keys = cents > 0 ? String(cents) : "";
+    typed = false;
+    show();
+  }
+
+  // Works from what the input event says was typed rather than from keydown, which phone
+  // keyboards don't report (and whose digits can't be held back there).
+  el.addEventListener("input", (e) => {
+    const added = String(e.inputType || "").startsWith("insert") && e.data ? e.data : "";
+    if (added && (el.value === shown + added || el.value === added)) {
+      if (el.value === added) { keys = ""; typed = true; } // typed over the old amount
+      for (const key of added) {
+        if (typed || /\p{Nd}/u.test(key)) keys = addAmountKey(keys, key);
+      }
+    } else if (e.inputType === "deleteContentBackward" && el.value === shown.slice(0, -1)) {
+      keys = keys.slice(0, -1);
+    } else if (el.value !== shown) {
+      // Changed somewhere in the middle: take the digits that are left, as if typed.
+      const digits = el.value.replace(/\D/g, "").replace(/^0+/, "");
+      keys = [...digits].reduce(addAmountKey, "");
+      typed = false;
     }
+    show();
   });
 
-  // Pre-fill from a stored float (e.g. 10.01 → shows "10.01")
-  el._bankPrefill = (val) => {
-    const n = parseFloat(val);
-    cents = isNaN(n) || n <= 0 ? 0 : Math.round(n * 100);
-    el.value = cents === 0 ? "" : fmt(cents);
+  const paste = (e, text) => {
+    e.preventDefault();
+    const cents = pastedAmountCents(text);
+    if (cents == null) return;
+    setCents(cents);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
   };
+  el.addEventListener("paste", (e) => paste(e, e.clipboardData?.getData("text")));
+  el.addEventListener("drop", (e) => paste(e, e.dataTransfer?.getData("text")));
+
+  el._bankPrefill = (amount) => setCents(Math.round(Number(amount) * 100) || 0);
 }
 
 function wireEvents() {
@@ -4440,6 +4422,8 @@ function wireEvents() {
   }
 
   function switchView(viewName) {
+    clearConfirmToast(); // a prompt belongs to the screen that asked
+    recurring.showRunStatus("");
     // Lets CSS adapt to the screen (e.g. no "+" button on Add Record itself).
     document.body.dataset.view = viewName;
     viewSections.forEach((s) => {
@@ -4512,6 +4496,8 @@ function wireEvents() {
   }
   syncFabLayout();
   document.addEventListener("keydown", (e) => {
+    // Not from behind an open dialog or prompt.
+    if (answerConfirm || document.querySelector(".edit-modal-overlay:not([hidden]), .receipt-lightbox:not([hidden])")) return;
     // Ignore when typing in an input/textarea/select or a modifier is held.
     const tag = (e.target && e.target.tagName) || "";
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || e.target?.isContentEditable;
@@ -4675,20 +4661,11 @@ function wireEvents() {
     });
   });
 
-  els.categoryForm.addEventListener("submit", async (e) => {
+  els.categoryForm.addEventListener("submit", (e) => {
     e.preventDefault();
     setAppError("");
-    await withDisabled([els.categorySubmitBtn, els.cancelCategoryEdit], async () => {
-      try {
-        if (editingCategoryId) {
-          await updateCategory();
-        } else {
-          await addCategory();
-        }
-      } catch (err) {
-        setAppError(friendlyDbError(err));
-      }
-    });
+    if (editingCategoryId) updateCategory();
+    else addCategory();
   });
 
   /* Track scrolling so we don't fire button clicks during scroll */
@@ -4696,44 +4673,14 @@ function wireEvents() {
   els.categoryTbody.addEventListener("touchstart", () => { _catScrolling = false; }, { passive: true });
   els.categoryTbody.addEventListener("touchmove", () => { _catScrolling = true; }, { passive: true });
 
-  els.categoryTbody.addEventListener("click", async (e) => {
+  els.categoryTbody.addEventListener("click", (e) => {
     if (_catScrolling) { _catScrolling = false; return; }
     const btn = e.target.closest("button");
     if (btn) {
       const action = btn.dataset.action;
       const id = btn.dataset.id;
       if (action === "delete-category") {
-        setAppError("");
-        const ok = await showConfirmToast(t("Delete this category? (Transactions in this category are not deleted.)"));
-        if (!ok) return;
-
-        await withDisabled(btn, async () => {
-          try {
-            const { categories: categoriesCol } = userCollections(uid);
-            const docRef = doc(categoriesCol, id);
-
-            let backup = categories.find((c) => c.id === id) || null;
-            if (!backup) {
-              const snap = await getDoc(docRef);
-              backup = snap.exists() ? { id: snap.id, ...snap.data() } : null;
-            }
-
-            await deleteCategoryById(id);
-
-            if (backup) {
-              const dataToRestore = stripUndefined({ ...backup });
-              delete dataToRestore.id;
-              showUndoToast({
-                message: t("Category deleted. Undo?"),
-                onUndo: async () => {
-                  await setDoc(docRef, dataToRestore);
-                },
-              });
-            }
-          } catch (err) {
-            setAppError(friendlyDbError(err));
-          }
-        });
+        deleteCategory(id);
         return;
       }
       if (action === "edit-category") {
@@ -4761,30 +4708,20 @@ function wireEvents() {
     openBudgetRecordsModal(id);
   });
 
-  els.txForm.addEventListener("submit", async (e) => {
+  els.txForm.addEventListener("submit", (e) => {
     e.preventDefault();
     setAppError("");
     showFormError("");
-    await withDisabled([els.txSubmitBtn, els.cancelTxEdit], async () => {
-      try {
-        if (editingTransactionId) {
-          await updateTransaction();
-        } else {
-          await addTransaction();
-        }
-      } catch (err) {
-        setAppError(friendlyDbError(err));
-      }
-    });
+    addTransaction();
   });
 
-  els.txTbody.addEventListener("click", async (e) => {
+  els.txTbody.addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (!btn) return;
     const action = btn.dataset.action;
     const id = btn.dataset.id;
     if (action === "delete-tx") {
-      await deleteRecordWithUndo(id, btn);
+      deleteRecord(id);
       return;
     }
     if (action === "edit-tx") {
@@ -4853,20 +4790,9 @@ function wireEvents() {
     });
   }
 
-  if (els.cancelTxEdit) {
-    els.cancelTxEdit.addEventListener("click", () => {
-      cancelTxEdit();
-    });
-  }
-
   // Quick templates: save current form, apply chip, delete from settings
   if (els.saveTemplateBtn) {
-    els.saveTemplateBtn.addEventListener("click", async () => {
-      els.saveTemplateBtn.disabled = true;
-      try { await saveCurrentAsTemplate(); }
-      catch (e) { setAppError(friendlyDbError(e)); }
-      finally { els.saveTemplateBtn.disabled = false; }
-    });
+    els.saveTemplateBtn.addEventListener("click", saveCurrentAsTemplate);
   }
   if (els.templateChips) {
     els.templateChips.addEventListener("click", (e) => {
@@ -4875,12 +4801,9 @@ function wireEvents() {
     });
   }
   if (els.templateManageList) {
-    els.templateManageList.addEventListener("click", async (e) => {
+    els.templateManageList.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-action='delete-template']");
-      if (btn) {
-        try { await deleteTemplate(btn.dataset.id); }
-        catch (err) { setAppError(friendlyDbError(err)); }
-      }
+      if (btn) deleteTemplate(btn.dataset.id);
     });
   }
 
@@ -4924,8 +4847,7 @@ function wireEvents() {
   // goes and Undo is offered, as in the record list.
   if (els.editTxDeleteBtn) {
     els.editTxDeleteBtn.addEventListener("click", () => {
-      const id = editingTransactionId;
-      if (id) deleteRecordWithUndo(id, els.editTxDeleteBtn, { onConfirm: closeEditModal });
+      if (editingTransactionId) deleteRecord(editingTransactionId);
     });
   }
 
@@ -4975,13 +4897,10 @@ function wireEvents() {
     });
   }
   if (els.editTxForm) {
-    els.editTxForm.addEventListener("submit", async (e) => {
+    els.editTxForm.addEventListener("submit", (e) => {
       e.preventDefault();
-      try {
-        await saveEditModal();
-      } catch (err) {
-        setAppError(friendlyDbError(err));
-      }
+      setAppError("");
+      saveEditModal();
     });
   }
 
@@ -5116,28 +5035,23 @@ function wireEvents() {
   // Export CSV
   if (els.exportCsvBtn) {
     els.exportCsvBtn.addEventListener("click", () => {
-      const term = searchTerm.trim().toLowerCase();
-      let data = term
-        ? transactions.filter((t) =>
-            (t.note || "").toLowerCase().includes(term) ||
-            (t.categoryName || "").toLowerCase().includes(term)
-          )
-        : transactions;
-      if (activeCategoryId) {
-        data = data.filter((t) => t.categoryId === activeCategoryId);
-      }
-      data = applyAdvancedFilters(data);
+      const data = listedTransactions();
       if (data.length === 0) {
         setAppError(t("No records to export."));
         return;
       }
-      const header = [t("Date"), t("Category"), t("Type"), t("Amount"), t("Note")].join(",");
-      const csvRows = data.map((t) => {
-        const note = String(t.note || "").replace(/"/g, '""');
-        const cat = String(t.categoryName || "").replace(/"/g, '""');
-        return `${t.dateISO},"${cat}",${t.type},${t.amount},"${note}"`;
-      });
-      const csv = [header, ...csvRows].join("\n");
+      setAppError("");
+      const csv = [
+        [t("Date"), t("Category"), t("Type"), t("Amount"), t("Note"), t("Tags")].join(","),
+        ...data.map((tx) => [
+          csvCell(tx.dateISO),
+          csvCell(categoryLabel(tx)),
+          csvCell(tx.type === "expense" ? t("Expense") : t("Revenue")),
+          roundMoney(tx.amount).toFixed(2),
+          csvCell(tx.note),
+          csvCell(Array.isArray(tx.tags) ? tx.tags.join(", ") : ""),
+        ].join(",")),
+      ].join("\n");
       const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -5158,32 +5072,21 @@ function wireEvents() {
   }
   const goalsContainer = document.getElementById("goalsContainer");
   if (goalsContainer) {
-    goalsContainer.addEventListener("click", async (e) => {
+    goalsContainer.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-action]");
       if (!btn) return;
       const { action, id, goalId } = btn.dataset;
-      try {
-        if (action === "delete-goal" && id) {
-          const ok = await showConfirmToast(t("Delete this goal and its deposit history?"));
-          if (ok) await deleteSavingsGoal(id);
-        } else if (action === "open-contribute" && id) {
-          openContribute(id);
-        } else if (action === "cancel-contribute") {
-          cancelContribute();
-        } else if (action === "toggle-history" && id) {
-          toggleHistory(id);
-        } else if (action === "delete-contribution" && id && goalId) {
-          await deleteContribution(goalId, id);
-        }
-      } catch (err) {
-        setAppError(friendlyDbError(err));
-      }
+      if (action === "delete-goal") deleteSavingsGoal(id);
+      else if (action === "open-contribute") openContribute(id);
+      else if (action === "cancel-contribute") cancelContribute();
+      else if (action === "toggle-history") toggleHistory(id);
+      else if (action === "delete-contribution") deleteContribution(goalId, id);
     });
     goalsContainer.addEventListener("submit", (e) => {
       const form = e.target.closest(".goal-contrib-form");
       if (!form) return;
       e.preventDefault();
-      submitContribution(form).catch((err) => setAppError(friendlyDbError(err)));
+      submitContribution(form);
     });
     goalsContainer.addEventListener("input", (e) => {
       const form = e.target.closest(".goal-contrib-form");
@@ -5267,7 +5170,7 @@ function wireEvents() {
     // Enter saves the edit, Escape cancels it.
     targetsContainer.addEventListener("keydown", (e) => {
       const input = e.target.closest("[data-edit-text], [data-edit-age]");
-      if (!input) return;
+      if (!input || isComposingKey(e)) return;
       if (e.key === "Enter") {
         e.preventDefault();
         const saveBtn = targetsContainer.querySelector("[data-action='save-target']");
@@ -5296,10 +5199,12 @@ function wireEvents() {
   const debtsContainer = document.getElementById("debtsContainer");
   if (debtsContainer) {
     debtsContainer.addEventListener("click", (e) => {
-      const settleBtn = e.target.closest("[data-action='settle-debt']");
-      if (settleBtn && settleBtn.dataset.id) { settleDebt(settleBtn.dataset.id); return; }
-      const delBtn = e.target.closest("[data-action='delete-debt']");
-      if (delBtn && delBtn.dataset.id) deleteDebt(delBtn.dataset.id);
+      const btn = e.target.closest("[data-action]");
+      if (!btn) return;
+      const { action, id } = btn.dataset;
+      if (action === "settle-debt") settleDebt(id);
+      else if (action === "reopen-debt") reopenDebt(id);
+      else if (action === "delete-debt") deleteDebt(id);
     });
   }
   const debtShowSettled = document.getElementById("debtShowSettled");
@@ -5318,12 +5223,13 @@ function wireEvents() {
   const subsContainer = document.getElementById("subsContainer");
   if (subsContainer) {
     subsContainer.addEventListener("click", (e) => {
-      const payBtn = e.target.closest("[data-action='pay-sub']");
-      if (payBtn && payBtn.dataset.id) { paySubscription(payBtn.dataset.id); return; }
-      const cancelBtn = e.target.closest("[data-action='cancel-sub']");
-      if (cancelBtn && cancelBtn.dataset.id) { cancelSubscription(cancelBtn.dataset.id); return; }
-      const delBtn = e.target.closest("[data-action='delete-sub']");
-      if (delBtn && delBtn.dataset.id) deleteSubscription(delBtn.dataset.id);
+      const btn = e.target.closest("[data-action]");
+      if (!btn) return;
+      const { action, id } = btn.dataset;
+      if (action === "pay-sub") paySubscription(id);
+      else if (action === "cancel-sub") cancelSubscription(id);
+      else if (action === "reactivate-sub") reactivateSubscription(id);
+      else if (action === "delete-sub") deleteSubscription(id);
     });
   }
   const subShowCancelled = document.getElementById("subShowCancelled");
@@ -5450,13 +5356,47 @@ function wireEvents() {
     exportPdfBtn.addEventListener("click", generatePdfReport);
   }
 
-  // Escape key cancels editing
+  // The on-screen keyboard covers the bottom of the page: tells CSS how much of it, so
+  // the Undo toast can sit above it.
+  const visible = window.visualViewport;
+  if (visible) {
+    const measure = () => {
+      const zoomed = Math.abs(visible.scale - 1) > 0.01;
+      const covered = zoomed ? 0 : Math.max(0, window.innerHeight - visible.height - visible.offsetTop);
+      document.documentElement.style.setProperty("--keyboard", `${Math.round(covered)}px`);
+    };
+    visible.addEventListener("resize", measure);
+    visible.addEventListener("scroll", measure);
+  }
+
+  // ── Errors, Undo toast and "Are you sure?" prompt ──
+  document.getElementById("closeAppError").addEventListener("click", () => setAppError(""));
+  els.undoBtn.addEventListener("click", undoLastChange);
+  const formDialogs = new MutationObserver(syncUndoToast);
+  for (const id of FORM_DIALOGS) formDialogs.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
+
+  els.confirmYesBtn.addEventListener("click", () => closeConfirm(true));
+  els.confirmNoBtn.addEventListener("click", clearConfirmToast);
+  els.confirmBackdrop.addEventListener("click", clearConfirmToast);
+
+  // Escape closes what is on top, one thing at a time. (While a Chinese keyboard's word
+  // list is open, Escape only closes that.)
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      if (editingCategoryId) { cancelCategoryEdit(); }
-      if (editingTransactionId) { cancelTxEdit(); }
-    }
+    if (e.key === "Escape" && !isComposingKey(e) && !e.defaultPrevented) closeTopmost();
   });
+}
+
+function closeTopmost() {
+  const open = (id) => document.getElementById(id)?.hidden === false;
+  if (answerConfirm) clearConfirmToast();
+  else if (open("receiptLightbox")) closeLightbox();
+  else if (open("editTxModal")) closeEditModal(); // it can sit over a budget's records
+  else if (open("receiptViewerModal")) closeReceiptViewer();
+  else if (open("receiptModal")) closeReceiptModal();
+  else if (open("dayDetailModal")) closeDayDetail();
+  else if (open("budgetRecordsModal")) closeBudgetRecordsModal();
+  else if (open("assistantPanel")) toggleAssistantPanel(false);
+  else if (editingCategoryId) cancelCategoryEdit();
 }
 
 /* ─── Language (EN / 中文) ─── */
@@ -5486,10 +5426,7 @@ function applyLanguage(lang) {
   if (uid) {
     setAuthStatus(t("Signed in: {label}", { label: authUserLabel || t("Signed in") }));
     renderAll();
-    renderDebts();
-    renderSubscriptions();
-    renderTemplates();
-    renderUpcoming();
+    renderLists();
     generateInsights();
     renderTrendChart();
     renderCashflowChart();
@@ -5547,7 +5484,10 @@ async function main() {
     if (fillDefaultDates()) {
       renderBudgetScopeLabel();
       updateCategoryBudgetHint();
-      if (uid) renderAll();
+      if (uid) {
+        renderAll();
+        renderLists();
+      }
     }
     recurring.autoRun({ force: true });
   });

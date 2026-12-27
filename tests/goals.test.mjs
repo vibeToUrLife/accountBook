@@ -4,8 +4,7 @@ import {
   goalSaved,
   goalProgress,
   monthlyNeeded,
-  withContribution,
-  withoutContribution,
+  percentLabel,
   sortedContributions,
   validateContribution,
   goalCardHtml,
@@ -22,9 +21,16 @@ test("goalSaved sums deposits and subtracts withdrawals", () => {
   assert.equal(goalSaved(goal), 600);
 });
 
-test("goalSaved is 0 for a goal without contributions and never negative", () => {
+test("goalSaved is 0 for a goal without contributions, and below 0 when more was taken out than put in", () => {
   assert.equal(goalSaved({}), 0);
-  assert.equal(goalSaved({ contributions: [{ id: "a", amount: 50, kind: "withdraw" }] }), 0);
+  // Two devices can each withdraw the whole balance. Shown as 0, the next RM300 deposit
+  // would seem to vanish.
+  const goal = { target: 1000, contributions: [
+    { id: "a", amount: 500, kind: "deposit" }, { id: "b", amount: 500, kind: "withdraw" }, { id: "c", amount: 500, kind: "withdraw" },
+  ] };
+  assert.equal(goalSaved(goal), -500);
+  assert.equal(goalProgress(goal).pct, 0, "the bar still starts at 0");
+  assert.equal(validateContribution(goal, { amount: 1, kind: "withdraw" }), "You can only withdraw up to 0.");
 });
 
 test("goalProgress reports saved, target, a capped percentage and completion", () => {
@@ -46,13 +52,12 @@ test("monthlyNeeded is null without a deadline, 0 when reached, and the full rem
   assert.equal(monthlyNeeded({ target: 100, deadline: "2026-01-01" }, TODAY), 100);
 });
 
-test("withContribution appends without mutating, withoutContribution removes by id", () => {
-  const original = [{ id: "a", amount: 1, kind: "deposit" }];
-  const added = withContribution(original, { id: "b", amount: 2, kind: "deposit" });
-  assert.equal(original.length, 1);
-  assert.deepEqual(added.map((c) => c.id), ["a", "b"]);
-  assert.deepEqual(withoutContribution(added, "a").map((c) => c.id), ["b"]);
-  assert.deepEqual(withContribution(undefined, { id: "x", amount: 1, kind: "deposit" }).length, 1);
+test("percentLabel says 100% only once the target is reached", () => {
+  const label = (saved, target) => percentLabel(goalProgress({ target, contributions: [{ id: "a", amount: saved, kind: "deposit" }] }));
+  assert.equal(label(4998, 5000), "99.9%");
+  assert.equal(label(4999.99, 5000), "99.9%");
+  assert.equal(label(5000, 5000), "100.0%");
+  assert.equal(label(1250, 5000), "25.0%");
 });
 
 test("sortedContributions lists newest date first, then newest entry first", () => {
@@ -112,6 +117,17 @@ test("goalCardHtml shows the monthly amount needed and the open form with draft 
   assert.match(html, /<span>Note<\/span>/);
   assert.match(html, /Deposit adds money to this goal\. Withdraw takes money out\./);
   assert.match(html, /Save RM100\.00 per month/);
+});
+
+test("goalCardHtml: on and after the deadline it says what is left, not an amount per month", () => {
+  const goal = { id: "g1", name: "Trip", target: 8000, contributions: [{ id: "c1", amount: 2500, kind: "deposit", dateISO: "2026-01-01" }] };
+  const past = goalCardHtml({ ...goal, deadline: "2026-06-30" }, {}, helpers, TODAY);
+  assert.match(past, /The deadline has passed — RM5500\.00 still to go/);
+  assert.doesNotMatch(past, /per month/);
+  const today = goalCardHtml({ ...goal, deadline: TODAY }, {}, helpers, TODAY);
+  assert.match(today, /Due today — RM5500\.00 still to go/);
+  assert.match(goalCardHtml({ ...goal, deadline: "2026-09-13" }, {}, helpers, TODAY), /RM5500\.00 per month.*1 month left/);
+  assert.doesNotMatch(goalCardHtml({ ...goal, target: 2500, deadline: "2026-06-30" }, {}, helpers, TODAY), /still to go/);
 });
 
 test("goalCardHtml form defaults the date to today when there is no draft", () => {

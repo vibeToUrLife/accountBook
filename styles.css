@@ -540,6 +540,8 @@ input, select, textarea {
 }
 
 /* Windows native <select> menu uses a light surface; force readable options. */
+input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin: 0; padding: 0; box-shadow: none; accent-color: var(--accent); }
+
 select option { color: #000; background: #fff; }
 select option:checked { color: #000; }
 
@@ -695,55 +697,55 @@ input:focus, select:focus, textarea:focus {
 /* ============================================================
    TOASTS
    ============================================================ */
-#undoToast {
+#undoToast, #confirmToast {
   position: fixed;
   left: 50%;
-  bottom: 16px;
+  box-shadow: var(--shadow-lg);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--radius);
+  animation: toast-in 0.25s ease-out;
+}
+/* Ends at the toast's own place, wherever that is. */
+@keyframes toast-in { from { opacity: 0; translate: 0 20px; } }
+#undoToast {
+  --rest: 16px; /* above the bottom of the screen, or just above the on-screen keyboard */
+  bottom: max(var(--rest), var(--keyboard, 0px) + 12px);
   transform: translateX(-50%);
   width: min(440px, calc(100% - 32px));
   z-index: 55; /* above the floating buttons (50) while it's showing, below the assistant panel (60) */
-  box-shadow: var(--shadow-lg);
-  background: var(--surface);
   border-color: var(--warning-border);
-  color: var(--text);
-  border-radius: var(--radius);
 }
-#confirmToast {
-  position: fixed;
-  left: 50%;
-  bottom: 300px;
-  transform: translateX(-50%);
-  width: min(460px, calc(100% - 32px));
-  z-index: 21;
-  box-shadow: var(--shadow-lg);
-  background: var(--surface);
-  border-color: var(--accent);
-  color: var(--text);
-  border-radius: var(--radius);
-}
-@media (max-width: 700px) {
-  #confirmToast {
-    top: 50%;
-    left: 50%;
-    bottom: auto;
-    transform: translate(-50%, -50%);
-    width: min(520px, calc(100% - 24px));
-  }
-}
-@keyframes toast-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(20px); }
-  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
-}
-@keyframes toast-out {
-  from { opacity: 1; transform: translateX(-50%) translateY(0); }
-  to   { opacity: 0; transform: translateX(-50%) translateY(20px); }
-}
-#undoToast:not([hidden]),
-#confirmToast:not([hidden]) { animation: toast-in 0.25s ease-out; }
-/* Over an open dialog (deleting from a budget's records), the confirm and Undo
-   toasts sit above it, not behind its dimmed backdrop. */
-body:has(.edit-modal-overlay:not([hidden])) #confirmToast,
+/* Above an open list of records (after deleting one of them), not behind it. */
 body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
+
+/* "Are you sure?": in the middle, above everything, and nothing else can be tapped. */
+#confirmBackdrop { position: fixed; inset: 0; z-index: 10001; background: rgba(0, 0, 0, 0.45); animation: fadeIn 0.2s ease-out; }
+#confirmToast {
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, calc(100% - 24px));
+  z-index: 10002;
+  border-color: var(--accent);
+}
+
+/* What went wrong stays in sight, below the header, while the page scrolls: it may be
+   about something further down. Tapping × closes it. */
+#appError {
+  position: sticky;
+  top: calc(env(safe-area-inset-top, 0px) + 76px);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  /* The warning colour is see-through: text scrolling by underneath must not show. */
+  background: linear-gradient(var(--warning-bg), var(--warning-bg)) var(--bg);
+  box-shadow: var(--shadow-lg);
+}
+#appErrorText { min-width: 0; overflow-wrap: anywhere; }
+#recurringStatus { font-weight: 600; scroll-margin: 90px; }
+#appError .btn { flex: none; }
 
 /* ============================================================
    GENERIC STAT TILE
@@ -931,7 +933,7 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
   .table td.muted { grid-column: 1 / -1; }
   .table td.muted::before { display: none; }
 
-  #undoToast { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+  #undoToast { --rest: calc(80px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* ============================================================
@@ -1337,6 +1339,8 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
 .receipt-preview-strip, .receipt-viewer-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .receipt-viewer-grid { margin-top: 0; }
 .receipt-thumb { position: relative; width: 84px; height: 84px; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--border); background: var(--surface-2); }
+.receipt-thumb.is-loading { animation: photo-loading 0.9s ease-in-out infinite alternate; }
+@keyframes photo-loading { to { opacity: 0.5; } }
 .receipt-thumb img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; display: block; }
 .receipt-thumb-remove {
   position: absolute; top: 2px; right: 2px;
@@ -1731,6 +1735,9 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
   a, button, .btn, .sidebar-item, .clickable-row, .quick-chip, [data-action] {
     touch-action: manipulation;
   }
+  /* Small round buttons stay round (and the one on a photo off the photo). */
+  .receipt-thumb-remove, .target-check { min-height: 0; }
+
   .btn:active { transform: scale(0.97); }
   .sidebar-item:active { background: var(--surface-2); transform: scale(0.98); }
   .quick-chip:active { transform: scale(0.95); }

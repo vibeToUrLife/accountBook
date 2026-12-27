@@ -2,10 +2,10 @@
 // A checklist timeline of things you want to achieve (not just money) by a
 // certain age. Items are sorted into a timeline by their target age; each can
 // be ticked off when achieved, edited in place, or removed.
-import { t as tr } from "../i18n.js?v=3"; // query must match app.js so both share one module instance
+import { t as tr } from "../i18n.js?v=4"; // query must match app.js so both share one module instance
 export function createTargets(ctx) {
-  const { icon, escapeHtml, normalizeText, userCollections, firestore } = ctx;
-  const { addDoc, deleteDoc, setDoc, doc, serverTimestamp } = firestore;
+  const { icon, escapeHtml, normalizeText, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
+  const { setDoc, updateDoc, doc, serverTimestamp } = firestore;
 
   const CURRENT_AGE_KEY = "accountBook.currentAge";
 
@@ -17,9 +17,11 @@ export function createTargets(ctx) {
   // Id of the target the draft above belongs to. Without this a draft captured
   // from one row could be replayed into a different row's edit form.
   let editDraftId = null;
+  let shown = null; // what the list was last drawn from
 
   function getCurrentAge() {
-    const raw = localStorage.getItem(CURRENT_AGE_KEY);
+    let raw = null;
+    try { raw = localStorage.getItem(CURRENT_AGE_KEY); } catch { /* storage blocked */ }
     if (raw == null || raw === "") return null;
     const n = Number(raw);
     return Number.isFinite(n) && n >= 0 ? n : null;
@@ -27,10 +29,11 @@ export function createTargets(ctx) {
 
   function setCurrentAge(value) {
     const n = Number(value);
-    if (value === "" || !Number.isFinite(n) || n < 0) {
-      localStorage.removeItem(CURRENT_AGE_KEY);
-    } else {
-      localStorage.setItem(CURRENT_AGE_KEY, String(Math.floor(n)));
+    try {
+      if (value === "" || !Number.isFinite(n) || n < 0) localStorage.removeItem(CURRENT_AGE_KEY);
+      else localStorage.setItem(CURRENT_AGE_KEY, String(Math.floor(n)));
+    } catch {
+      // storage blocked: the age isn't remembered
     }
     renderTargets();
   }
@@ -66,6 +69,7 @@ export function createTargets(ctx) {
     if (list.length === 0) {
       editingId = null;
       clearDraft();
+      shown = null;
       container.innerHTML =
         `<div class="muted small">${tr("No targets yet. Add something you want to achieve above!")}</div>`;
       if (summaryEl) summaryEl.textContent = "";
@@ -84,13 +88,28 @@ export function createTargets(ctx) {
 
     const currentAge = getCurrentAge();
     const doneCount = list.filter((t) => t.done).length;
-
-    container.innerHTML = list
-      .map((t) => (t.id === editingId ? renderEditRow(t) : renderRow(t, currentAge)))
-      .join("");
+    const rows = (draft) => list.map((t) => (t.id === editingId ? renderEditRow(t, draft) : renderRow(t, currentAge))).join("");
 
     if (summaryEl) {
       summaryEl.textContent = tr("{done} of {total} achieved", { done: doneCount, total: list.length });
+    }
+
+    // This runs whenever anything in the app changes. If the targets themselves didn't,
+    // leave the list alone: a row drawn again loses the keyboard and what is being typed.
+    const next = rows(null);
+    if (next === shown) return;
+    shown = next;
+
+    // Only reuse a draft that belongs to the target being edited; anything else would
+    // show another row's unsaved text.
+    const active = container.contains(document.activeElement) ? document.activeElement : null;
+    const field = ["data-edit-text", "data-edit-age"].find((name) => active?.hasAttribute(name));
+    const caret = field && active.selectionStart != null ? [active.selectionStart, active.selectionEnd] : null;
+    container.innerHTML = rows(editDraftId === editingId ? editDraft : null);
+    const again = field && liveId === editingId && container.querySelector(`[${field}]`);
+    if (again) {
+      again.focus();
+      if (caret) again.setSelectionRange(...caret);
     }
   }
 
@@ -131,11 +150,8 @@ export function createTargets(ctx) {
     </div>`;
   }
 
-  function renderEditRow(t) {
-    // Only reuse a draft that belongs to this target; anything else would show
-    // another row's unsaved text.
-    const draft =
-      editDraft && editDraftId === t.id ? editDraft : { text: t.text || "", age: t.age || "" };
+  function renderEditRow(t, savedDraft) {
+    const draft = savedDraft || { text: t.text || "", age: t.age || "" };
     return `<div class="target-item editing">
       <div class="target-node">${t.age || 0}</div>
       <div class="target-body target-edit-body">
@@ -155,7 +171,7 @@ export function createTargets(ctx) {
     </div>`;
   }
 
-  async function addTarget() {
+  function addTarget() {
     const textInput = document.getElementById("targetText");
     const ageInput = document.getElementById("targetAge");
     if (!textInput || !ageInput) return;
@@ -166,7 +182,7 @@ export function createTargets(ctx) {
     if (!text || !Number.isFinite(age) || age < 1) return;
 
     const { targets: targetsCol } = userCollections(ctx.uid);
-    await addDoc(targetsCol, { text, age, done: false, createdAt: serverTimestamp() });
+    saveInBackground(setDoc(doc(targetsCol), { text, age, done: false, createdAt: serverTimestamp() }));
 
     textInput.value = "";
     ageInput.value = "";
@@ -195,15 +211,13 @@ export function createTargets(ctx) {
     focusEditInput();
   }
 
-  // Always re-render: the edit row can still be on screen after editingId was
-  // cleared, and a Cancel that did nothing would leave it stuck there.
   function cancelEditTarget() {
     editingId = null;
     clearDraft();
     renderTargets();
   }
 
-  async function saveTarget(targetId) {
+  function saveTarget(targetId) {
     const container = document.getElementById("targetsContainer");
     if (!container) return;
     const textInput = container.querySelector("[data-edit-text]");
@@ -216,32 +230,31 @@ export function createTargets(ctx) {
     // Invalid input: keep editing so the user can fix it.
     if (!text || !Number.isFinite(age) || age < 1) return;
 
-    editingId = null;
-    clearDraft();
-
-    // Apply the change locally and redraw straight away rather than waiting for
-    // the Firestore snapshot: saving without having changed anything is a no-op
-    // write that raises no snapshot at all, which used to leave the row stuck in
-    // edit mode with Save and Cancel looking dead.
+    // Back to a plain row straight away, whatever the snapshot does: saving without
+    // having changed anything is a no-op write that raises none at all.
     const local = ctx.targets.find((t) => t.id === targetId);
     if (local) { local.text = text; local.age = age; }
-    renderTargets();
+    cancelEditTarget();
 
     const { targets: targetsCol } = userCollections(ctx.uid);
-    await setDoc(doc(targetsCol, targetId), { text, age }, { merge: true });
+    saveInBackground(updateDoc(doc(targetsCol, targetId), { text, age }));
   }
 
-  async function toggleTarget(targetId) {
+  function toggleTarget(targetId) {
     const target = ctx.targets.find((t) => t.id === targetId);
     if (!target) return;
     const { targets: targetsCol } = userCollections(ctx.uid);
-    await setDoc(doc(targetsCol, targetId), { done: !target.done }, { merge: true });
+    saveInBackground(updateDoc(doc(targetsCol, targetId), { done: !target.done }));
   }
 
-  async function deleteTarget(targetId) {
-    if (editingId === targetId) { editingId = null; clearDraft(); }
+  function deleteTarget(targetId) {
     const { targets: targetsCol } = userCollections(ctx.uid);
-    await deleteDoc(doc(targetsCol, targetId));
+    return deleteWithUndo({
+      ref: doc(targetsCol, targetId),
+      find: () => ctx.targets.find((t) => t.id === targetId),
+      question: tr("Delete this target?"),
+      done: tr("Target deleted. Undo?"),
+    });
   }
 
   return {

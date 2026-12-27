@@ -160,6 +160,16 @@ test("a recurring rule already recorded today rolls to next month", () => {
   assert.equal(result.items.length, 0);
 });
 
+test("the second of two identical rules is still due after the first one was recorded", () => {
+  const line = { categoryId: "c1", type: "expense", amount: 38, note: "Phone", dayOfMonth: 12 };
+  const result = computeUpcoming({
+    recurringRules: [{ id: "a", ...line, lastPostedMonth: "2026-09" }, { id: "b", ...line }],
+    transactions: [{ id: "rec_a_2026-09", recurringRuleId: "a", dateISO: TODAY, categoryId: "c1", amount: 38, note: "Phone" }],
+    today: TODAY,
+  });
+  assert.deepEqual(result.items.map((i) => [i.id, i.dateISO]), [["b", TODAY]]);
+});
+
 test("items from all sources are ordered by date with overdue first", () => {
   const result = computeUpcoming({
     subscriptions: [{ id: "s1", name: "Spotify", amount: 20, nextRenewal: "2026-09-13", status: "active" }],

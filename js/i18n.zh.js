@@ -295,7 +295,7 @@ export const zh = {
   "Add the service with its amount, whether it bills monthly or yearly, and the next renewal date.": "添加服务：金额、按月还是按年计费，以及下次续费日期。",
   "The summary shows what all subscriptions cost per month and per year.": "汇总显示全部订阅每月和每年的花费。",
   "When a renewal is due, tap <strong>Pay &amp; Record</strong>: an expense is logged and the renewal date moves forward one cycle.": "到期时点<strong>付款并记录</strong>：会记一笔支出，并把续费日期往后推一个周期。",
-  "Cancel a subscription you stopped so it no longer counts.": "停用的订阅记得点「取消」，就不再计入。",
+  "Cancel a subscription you stopped so it no longer counts. Reactivate brings it back.": "停用的订阅记得点「取消订阅」，就不再计入；点「恢复订阅」可以重新启用。",
   "Open Subscriptions": "打开「订阅」",
   "Preferences, alerts, templates and your data.": "偏好设置、提醒、模板和你的数据。",
   "Set the currency symbol shown in front of amounts.": "设置显示在金额前面的货币符号。",
@@ -307,7 +307,7 @@ export const zh = {
   "<strong>Quick add:</strong> the purple <strong>+</strong> button (or the N key) jumps to Add Record. Press <strong>/</strong> to search records.": "<strong>快速记一笔：</strong>紫色的 <strong>+</strong> 按钮（或 N 键）直接跳到「记一笔」。按 <strong>/</strong> 键搜索记录。",
   "<strong>Assistant:</strong> the microphone button opens a chat. Type or speak, for example \"spent 50 on fuel\" or \"今天吃鸡饭18块\", to add records or ask what you spent.": "<strong>助手：</strong>麦克风按钮会打开对话框。用打字或说话，例如“今天吃鸡饭18块”或“spent 50 on fuel”，就能记账或查询花费。",
   "<strong>Receipts:</strong> attach photos when adding a record; the paperclip on a record opens them.": "<strong>收据：</strong>记账时可以附上照片；点记录上的回形针即可查看。",
-  "<strong>Undo:</strong> after deleting a record, or adding money to a goal, an Undo button appears for a few seconds.": "<strong>撤销：</strong>删除记录或往目标存钱后，会出现几秒钟的「撤销」按钮。",
+  "<strong>Undo:</strong> after you save a record or delete something, an Undo button appears for a few seconds.": "<strong>撤销：</strong>保存记录或删除东西后，会出现几秒钟的「撤销」按钮。",
   "<strong>Offline:</strong> an Offline badge appears in the header when there is no connection. Keep using the app; changes sync when you are back online.": "<strong>离线：</strong>没有网络时顶部会显示「离线」标记。可以照常使用，联网后会自动同步。",
   "<strong>Dark mode:</strong> the moon or sun button in the header switches the theme.": "<strong>深色模式：</strong>顶部的月亮或太阳按钮可以切换主题。",
   "<strong>Language:</strong> the <strong>EN / 中文</strong> button in the header switches between English and Chinese. Your choice is remembered on this device.": "<strong>语言：</strong>顶部的 <strong>EN / 中文</strong> 按钮可以在英文和中文之间切换。你的选择会保存在这台设备上。",
@@ -432,6 +432,7 @@ export const zh = {
   "Filter": "筛选",
   "No records in this budget range yet.": "这个预算区间还没有记录。",
   "Delete this category? (Transactions in this category are not deleted.)": "删除这个分类？（该分类下的记录不会被删除。）",
+  "Delete this category? {items} still use it: they will keep adding records under its name, but no budget will count them.": "删除这个分类？{items} 还在用它：之后仍会用这个名称自动记录，但不会算进任何预算。",
   "Category deleted. Undo?": "分类已删除。撤销？",
 
   // ── Record list ──
@@ -444,6 +445,9 @@ export const zh = {
   "No records found.": "没有找到记录。",
   "Delete this record?": "删除这条记录？",
   "Record deleted. Undo?": "记录已删除。撤销？",
+  "This record was deleted on another device.": "这条记录已在另一台设备上删除。",
+  "Pick a category.": "请选择分类。",
+  "{name} (deleted)": "{name}（已删除）",
   "No records to export.": "没有可导出的记录。",
 
   // ── Assistant ──
@@ -507,6 +511,12 @@ export const zh = {
   "Photo": "照片",
   "Adding…": "正在添加…",
 
+  // ── Photos ──
+  "A photo couldn't be read. Try another one.": "有一张照片无法读取，请换一张。",
+  "Photos couldn't be loaded. Close this and try again.": "照片加载失败，请关闭后重试。",
+  "Not all photos can be loaded offline. Try again when you're online.": "离线时无法加载全部照片，联网后再试。",
+  "Delete this photo?": "删除这张照片？",
+
   // ── Dashboard ──
   "No income recorded this month yet.": "这个月还没有记录收入。",
   "Over-allocated by {amount} — your monthly budgets exceed this month's income.": "超额分配 {amount}：你的每月预算总和超过了本月收入。",
@@ -565,6 +575,10 @@ export const zh = {
   // ── Savings goals ──
   "No savings goals yet. Add one above!": "还没有储蓄目标，在上方添加一个吧！",
   "Delete this goal and its deposit history?": "删除这个目标和它的存款历史？",
+  "Goal deleted. Undo?": "目标已删除。撤销？",
+  "Part of this deposit was already withdrawn. Remove that withdrawal first.": "这笔存款有一部分已经取出，请先删除那笔取款。",
+  "The deadline has passed — {amount} still to go.": "已过截止日期，还差 {amount}。",
+  "Due today — {amount} still to go.": "今天截止，还差 {amount}。",
   "Pick a date.": "请选择日期。",
   "goal": "目标",
   "Removed {amount} entry from {goal}.": "已从「{goal}」移除 {amount} 的记录。",
@@ -611,14 +625,17 @@ export const zh = {
   "Target description": "目标描述",
   "Age": "年龄",
   "Target age": "目标年龄",
+  "Delete this target?": "删除这个目标？",
+  "Target deleted. Undo?": "目标已删除。撤销？",
 
   // ── Recurring ──
   "Day {day} each month": "每月 {day} 号",
   "Auto-added {n} recurring transaction(s).": "已自动添加 {n} 笔定期交易。",
-  "No recurring transactions due today (day {day}).": "今天（{day} 号）没有到期的定期交易。",
   "Added {n} recurring transaction(s).": "已添加 {n} 笔定期交易。",
-  "All due recurring transactions already recorded today.": "今天到期的定期交易都已记录。",
   "All recurring transactions are recorded up to today.": "所有定期交易都已记录到今天。",
+  "Working…": "正在处理…",
+  "Delete this recurring rule? Records it already added stay.": "删除这条定期规则？它已经记下的记录会保留。",
+  "Recurring rule deleted. Undo?": "定期规则已删除。撤销？",
 
   // ── Debts ──
   "Owed to me": "别人欠我",
@@ -629,6 +646,10 @@ export const zh = {
   "overdue": "已逾期",
   "Settled": "已结清",
   "Mark paid": "标记已付",
+  "Marked as paid. Undo?": "已标记为已付。撤销？",
+  "Mark unpaid": "改回未付",
+  "Delete this debt?": "删除这笔借贷？",
+  "Debt deleted. Undo?": "借贷已删除。撤销？",
 
   // ── Subscriptions ──
   "Per month": "每月",
@@ -641,11 +662,20 @@ export const zh = {
   "Renews {date}": "{date} 续费",
   "Already paid — next renewal {date}": "已付款，下次续费 {date}",
   "Cancelled": "已取消",
+  "Cancel subscription": "取消订阅",
+  "Subscription cancelled. Undo?": "订阅已取消。撤销？",
+  "Reactivate": "恢复订阅",
+  "Delete this subscription? Payments already recorded stay.": "删除这个订阅？已经记录的付款会保留。",
+  "Subscription deleted. Undo?": "订阅已删除。撤销？",
   "Pay & Record": "付款并记录",
   "{name} subscription": "{name} 订阅",
 
   // ── Templates ──
   "Template": "模板",
-  "(no category)": "（无分类）",
+  "Template saved.": "模板已保存。",
+  "You already have this template.": "已经有一样的模板了。",
+  "This template's category was deleted. Pick a category.": "这个模板的分类已被删除，请重新选择分类。",
+  "Delete this template?": "删除这个模板？",
+  "Template deleted. Undo?": "模板已删除。撤销？",
   "Pick a category before saving a template.": "保存模板前请先选择分类。",
 };

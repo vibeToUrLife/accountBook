@@ -1,7 +1,8 @@
 // Subscriptions feature module. Awareness tracker + "Pay & Record" (logs an
 // expense and rolls the renewal date forward one cycle). Receives the shared
 // `ctx` from the core; reads live state via ctx.* and writes through Firestore.
-import { t } from "../i18n.js?v=3"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=4"; // query must match app.js so both share one module instance
+import { isRealDate, doubleTapGuard } from "../../utils.js?v=8";
 
 /**
  * The renewal one cycle after `dateISO` (YYYY-MM-DD, local time). The day of
@@ -24,8 +25,11 @@ export function subscriptionPaymentId(subId, renewalISO) {
 }
 
 export function createSubscriptions(ctx) {
-  const { money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, userCollections, firestore, setAppError, friendlyDbError } = ctx;
-  const { addDoc, setDoc, deleteDoc, doc, serverTimestamp, batch } = firestore;
+  const { money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, categoryLabel, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
+  const { setDoc, updateDoc, doc, serverTimestamp, deleteField, batch } = firestore;
+  const paidTwice = doubleTapGuard();
+
+  const subRef = (subId) => doc(userCollections(ctx.uid).subscriptions, subId);
 
   function daysBetween(fromISO, toISO) {
     const a = new Date(fromISO + "T00:00:00");
@@ -36,21 +40,8 @@ export function createSubscriptions(ctx) {
   function renderSubscriptions() {
     const container = document.getElementById("subsContainer");
     const summary = document.getElementById("subSummary");
-    const catSel = document.getElementById("subCategory");
     if (!container) return;
-
-    // Populate category select, preserving current selection
-    if (catSel) {
-      const prev = catSel.value;
-      catSel.innerHTML = "";
-      for (const c of ctx.categories) {
-        const opt = document.createElement("option");
-        opt.value = c.id;
-        opt.textContent = c.name;
-        catSel.appendChild(opt);
-      }
-      if (prev && ctx.categories.some((c) => c.id === prev)) catSel.value = prev;
-    }
+    ctx.fillCategorySelect(document.getElementById("subCategory"));
 
     const showCancelled = !!document.getElementById("subShowCancelled")?.checked;
     const active = ctx.subscriptions.filter((s) => s.status !== "cancelled");
@@ -86,9 +77,6 @@ export function createSubscriptions(ctx) {
         else if (days <= 3) { dueClass = "soon"; dueText = days === 1 ? t("Renews in 1 day") : t("Renews in {n} days", { n: days }); }
         else { dueText = t("Renews {date}", { date: s.nextRenewal }); }
       }
-      const cat = ctx.categories.find((c) => c.id === s.categoryId);
-      const catName = cat ? cat.name : (s.categoryName || "");
-
       const payAttrs = isDue
         ? `class="btn btn-small ${isOverdue ? "btn-danger" : ""}"`
         : `class="btn btn-small" disabled title="${t("Already paid — next renewal {date}", { date: escapeHtml(s.nextRenewal || "") })}"`;
@@ -96,20 +84,21 @@ export function createSubscriptions(ctx) {
       return `<div class="debt-card ${cancelled ? "settled" : ""}">
         <div class="debt-info">
           <div class="debt-name">${escapeHtml(s.name || "?")} <span class="debt-amount expense">${money(s.amount || 0)}</span> <span class="debt-dir">/ ${cycleLabel}</span></div>
-          <div class="debt-meta">${escapeHtml(catName)} <span class="debt-due ${dueClass}">${escapeHtml(dueText)}</span></div>
+          <div class="debt-meta">${escapeHtml(categoryLabel(s))} <span class="debt-due ${dueClass}">${escapeHtml(dueText)}</span></div>
         </div>
         <div class="debt-actions">
           ${cancelled
-            ? `<span class="debt-settled-tag">${t("Cancelled")}</span>`
+            ? `<span class="debt-settled-tag">${t("Cancelled")}</span>
+               <button class="btn btn-secondary btn-small" type="button" data-action="reactivate-sub" data-id="${s.id}">${t("Reactivate")}</button>`
             : `<button ${payAttrs} type="button" data-action="pay-sub" data-id="${s.id}">${escapeHtml(t("Pay & Record"))}</button>
-               <button class="btn btn-secondary btn-small" type="button" data-action="cancel-sub" data-id="${s.id}">${t("Cancel")}</button>`}
+               <button class="btn btn-secondary btn-small" type="button" data-action="cancel-sub" data-id="${s.id}">${t("Cancel subscription")}</button>`}
           <button class="btn btn-danger btn-small" type="button" data-action="delete-sub" data-id="${s.id}">${t("Delete")}</button>
         </div>
       </div>`;
     }).join("");
   }
 
-  async function addSubscription() {
+  function addSubscription() {
     const nameInput = document.getElementById("subName");
     const catInput = document.getElementById("subCategory");
     const amountInput = document.getElementById("subAmount");
@@ -123,17 +112,15 @@ export function createSubscriptions(ctx) {
     const cycle = cycleInput && cycleInput.value === "year" ? "year" : "month";
     const nextRenewal = renewalInput ? renewalInput.value : "";
 
-    if (!name || amount == null || !categoryId || !nextRenewal) return;
-
     const category = ctx.categories.find((c) => c.id === categoryId);
-    const categoryName = category ? category.name : "";
+    if (!name || amount == null || !category || !isRealDate(nextRenewal)) return;
 
     const { subscriptions: subsCol } = userCollections(ctx.uid);
-    await addDoc(subsCol, {
-      name, categoryId, categoryName, amount, cycle, nextRenewal,
-      renewalDay: Number(nextRenewal.slice(8, 10)) || 1, // keeps Jan 31 → Feb 28 → Mar 31
+    saveInBackground(setDoc(doc(subsCol), {
+      name, categoryId, categoryName: category.name, amount, cycle, nextRenewal,
+      renewalDay: Number(nextRenewal.slice(8, 10)), // keeps Jan 31 → Feb 28 → Mar 31
       status: "active", createdAt: serverTimestamp(),
-    });
+    }));
 
     nameInput.value = "";
     amountInput.value = "";
@@ -141,14 +128,15 @@ export function createSubscriptions(ctx) {
     nameInput.focus();
   }
 
-  async function paySubscription(subId) {
+  function paySubscription(subId) {
     const sub = ctx.subscriptions.find((s) => s.id === subId);
-    if (!sub || !sub.categoryId || sub.status === "cancelled") return;
+    if (!sub || sub.status === "cancelled") return;
     // Guard: only payable when due (renewal date is today or past)
     if (sub.nextRenewal && daysBetween(todayISO(), sub.nextRenewal) > 0) return;
+    // Several renewals behind, a double tap would pay two of them.
+    if (paidTwice(subId)) return;
 
     const category = ctx.categories.find((c) => c.id === sub.categoryId);
-    const categoryName = category ? category.name : (sub.categoryName || "(Unknown)");
     const note = t("{name} subscription", { name: sub.name });
     const today = todayISO();
     const renewal = sub.nextRenewal || today;
@@ -157,11 +145,12 @@ export function createSubscriptions(ctx) {
     // The expense and the new renewal date are written together. The expense id
     // comes from the renewal being paid, so a second tap (before the screen
     // updates) rewrites the same record instead of adding another one.
-    const { transactions: txCol, subscriptions: subsCol } = userCollections(ctx.uid);
+    const { transactions: txCol } = userCollections(ctx.uid);
+    const payment = doc(txCol, subscriptionPaymentId(subId, renewal));
     const writes = batch();
-    writes.set(doc(txCol, subscriptionPaymentId(subId, renewal)), {
-      categoryId: sub.categoryId,
-      categoryName,
+    writes.set(payment, {
+      categoryId: sub.categoryId || "",
+      categoryName: category ? category.name : (sub.categoryName || ""),
       type: "expense",
       amount: sub.amount || 0,
       note,
@@ -170,25 +159,52 @@ export function createSubscriptions(ctx) {
       dateISO: today,
       createdAt: serverTimestamp(),
     });
-    writes.set(doc(subsCol, subId), {
+    writes.update(subRef(subId), {
       nextRenewal: nextRenewalDate(renewal, sub.cycle, renewalDay),
       renewalDay,
       lastPaidISO: today,
-    }, { merge: true });
-    // Not awaited: offline, the commit only settles once the server has it, but
-    // the screen updates right away from the local copy.
-    writes.commit().catch((err) => setAppError(friendlyDbError(err)));
+    });
+    saveInBackground(writes.commit());
+
+    const before = Object.fromEntries(["nextRenewal", "renewalDay", "lastPaidISO"].map((key) => [key, sub[key] ?? deleteField()]));
+    showUndoToast({
+      message: t("Saved {amount} · {category}", { amount: money(sub.amount || 0), category: sub.name || "?" }),
+      onUndo: () => {
+        const undo = batch();
+        undo.delete(payment);
+        undo.update(subRef(subId), before);
+        saveInBackground(undo.commit());
+      },
+    });
   }
 
-  async function cancelSubscription(subId) {
-    const { subscriptions: subsCol } = userCollections(ctx.uid);
-    await setDoc(doc(subsCol, subId), { status: "cancelled", cancelledAt: serverTimestamp() }, { merge: true });
+  function cancelSubscription(subId) {
+    saveInBackground(updateDoc(subRef(subId), { status: "cancelled", cancelledAt: serverTimestamp() }));
+    showUndoToast({
+      message: t("Subscription cancelled. Undo?"),
+      onUndo: () => saveInBackground(updateDoc(subRef(subId), { status: "active", cancelledAt: deleteField() })),
+    });
   }
 
-  async function deleteSubscription(subId) {
-    const { subscriptions: subsCol } = userCollections(ctx.uid);
-    await deleteDoc(doc(subsCol, subId));
+  // Back to active from the next renewal on: nothing is owed for the time it was cancelled.
+  function reactivateSubscription(subId) {
+    const sub = ctx.subscriptions.find((s) => s.id === subId);
+    if (!sub) return;
+    const today = todayISO();
+    let nextRenewal = isRealDate(sub.nextRenewal) ? sub.nextRenewal : today;
+    const renewalDay = Number(sub.renewalDay) || Number(nextRenewal.slice(8, 10));
+    while (nextRenewal < today) nextRenewal = nextRenewalDate(nextRenewal, sub.cycle, renewalDay);
+    saveInBackground(updateDoc(subRef(subId), { status: "active", cancelledAt: deleteField(), nextRenewal, renewalDay }));
   }
 
-  return { renderSubscriptions, addSubscription, paySubscription, cancelSubscription, deleteSubscription };
+  function deleteSubscription(subId) {
+    return deleteWithUndo({
+      ref: subRef(subId),
+      find: () => ctx.subscriptions.find((s) => s.id === subId),
+      question: t("Delete this subscription? Payments already recorded stay."),
+      done: t("Subscription deleted. Undo?"),
+    });
+  }
+
+  return { renderSubscriptions, addSubscription, paySubscription, cancelSubscription, reactivateSubscription, deleteSubscription };
 }
