@@ -65,7 +65,7 @@ export function createReceipts(ctx) {
         writes.set(ref, { dataUrl, createdAt: serverTimestamp() });
         refs.push(ref);
       }
-      writes.update(txRef, { receiptCount: increment(part.length) });
+      writes.update(txRef, { receiptCount: increment(part.length), updatedAt: serverTimestamp() });
       saveInBackground(writes.commit(), refs[first]);
     }
     return refs;
@@ -154,7 +154,7 @@ export function createReceipts(ctx) {
         // Earlier versions could leave a wrong number on the paperclip.
         counted = true;
         const record = ctx.transactions.find((x) => x.id === txId);
-        if (record && (record.receiptCount || 0) !== snap.size) updateDoc(opened.tx, { receiptCount: snap.size }).catch(() => {});
+        if (record && (record.receiptCount || 0) !== snap.size) updateDoc(opened.tx, { receiptCount: snap.size, updatedAt: serverTimestamp() }).catch(() => {});
       },
       () => {
         opened.problem = t("Photos couldn't be loaded. Close this and try again.");
@@ -216,7 +216,7 @@ export function createReceipts(ctx) {
     target.photos = target.photos.filter((p) => p.id !== photoId);
     renderViewer();
     const writes = deletion(doc(photosOf(target.tx), photoId));
-    writes.update(target.tx, { receiptCount: increment(-1) });
+    writes.update(target.tx, { receiptCount: increment(-1), updatedAt: serverTimestamp() });
     saveInBackground(writes.commit());
   }
 

@@ -9,7 +9,7 @@ import {
   signInWithGoogle,
   userCollections,
   firestoreApi,
-} from "./firebase.js?v=10";
+} from "./firebase.js?v=11";
 
 import {
   todayISO,
@@ -44,7 +44,7 @@ import { createSubscriptions } from "./js/features/subscriptions.js?v=12";
 import { createGoals } from "./js/features/goals.js?v=13";
 import { createTargets } from "./js/features/targets.js?v=12";
 import { createTemplates } from "./js/features/templates.js?v=13";
-import { createReceipts } from "./js/features/receipts.js?v=13";
+import { createReceipts } from "./js/features/receipts.js?v=14";
 import { createDraft } from "./js/features/draft.js?v=1";
 import { createRecurring } from "./js/features/recurring.js?v=12";
 import { createUpcoming } from "./js/features/upcoming.js?v=12";
@@ -54,6 +54,7 @@ import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpendi
 import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=12";
 import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=8";
 import { readReceipt } from "./js/receipt-text.js?v=2";
+import { createFollowRecords } from "./js/follow-records.js?v=1";
 import { isIosHomeScreenApp } from "./js/google-signin.js?v=1";
 
 const firestore = firestoreApi();
@@ -638,6 +639,7 @@ const ctx = {
   noneText,
   stillLoading,
   userCollections,
+  allChangesSent,
   firestore,
   get refresh() { return renderAll; },
 };
@@ -657,6 +659,7 @@ const { renderRecurringRules, addRecurringRule, deleteRecurringRule, runDueRecur
 const { renderUpcoming } = createUpcoming(ctx);
 const assistant = createAssistant(ctx);
 const report = createReport(ctx);
+const followRecords = createFollowRecords(ctx);
 
 // Advanced Record List filters
 let filters = {
@@ -906,7 +909,7 @@ async function deleteWithUndo({ ref, find, question, done, onDelete, onUndo, onE
     onUndo: () => {
       onUndo?.();
       const writes = batch();
-      writes.set(ref, data);
+      writes.set(ref, { ...data, updatedAt: serverTimestamp() });
       writes.delete(deletionNote(ref));
       saveInBackground(writes.commit());
     },
@@ -1317,9 +1320,9 @@ function stillLoading() {
  * Firestore reconnects by itself, but drops a listener that fails outright: that is
  * reported, and tried again later unless the server refused it.
  */
-function listen(list, target, onData) {
+function listen(list, target, onData, follow = onSnapshot) {
   notArrived.add(list);
-  onSnapshot(target, { includeMetadataChanges: true }, (snap) => {
+  follow(target, { includeMetadataChanges: true }, (snap) => {
     const waiting = !arrived(list);
     const any = snap.docs ? !snap.empty : snap.exists();
     const seen = listsSeen[list];
@@ -1335,7 +1338,7 @@ function listen(list, target, onData) {
     setAppError(() => friendlyDbError(err));
     signalAppReady(); // nothing more to wait for behind the launch screen
     if (err.code === "permission-denied") refused = err;
-    else setTimeout(listen, LISTEN_AGAIN_MS, list, target, onData);
+    else setTimeout(listen, LISTEN_AGAIN_MS, list, target, onData, follow);
   });
 }
 
@@ -1444,7 +1447,7 @@ function startListenersForUser(userId) {
     checkForm();
     renderAll();
     recurring.autoRun();
-  });
+  }, followRecords);
 
   // "Loading…", where the lists will be.
   renderAll();
@@ -3016,8 +3019,10 @@ async function importDataFromJson(file) {
     }
   };
   for (const [col, records] of groups) {
-    // Not the server's time, which is for new items: see addItem().
-    for (const r of records) put(doc(col, r.id), { ...r.data, createdAt: r.createdAt || new Date() });
+    // Not the server's time, which is for new items: see addItem(). So it is `updatedAt` that
+    // tells other phones of a restored record: see js/follow-records.js.
+    const changed = col === cols.transactions ? { updatedAt: serverTimestamp() } : {};
+    for (const r of records) put(doc(col, r.id), { ...r.data, createdAt: r.createdAt || new Date(), ...changed });
   }
   if (parsed.currencySymbol != null) put(doc(cols.settings, "preferences"), { currencySymbol: parsed.currencySymbol });
   if (pending) commits.push(writes.commit());

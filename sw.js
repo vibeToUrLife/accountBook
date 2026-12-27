@@ -1,4 +1,4 @@
-const CACHE_NAME = "accountbook-v43";
+const CACHE_NAME = "accountbook-v44";
 const CDN_CACHE = "accountbook-cdn-v16";
 // The app shell is cached as "./", never "./index.html": Vercel (cleanUrls) answers
 // /index.html with a 308 to /, and a page load can't be answered with a cached
@@ -14,13 +14,14 @@ const NAV_TIMEOUT_MS = 800;
 const PRECACHE = [
   SHELL,
   "./styles.css?v=25",
-  "./app.js?v=34",
+  "./app.js?v=35",
   "./js/boot.js?v=11",
   "./utils.js?v=13",
-  "./firebase.js?v=10",
+  "./firebase.js?v=11",
   "./firebase-config.js?v=3",
   "./js/google-signin.js?v=1",
   "./js/totals.js?v=4",
+  "./js/follow-records.js?v=1",
   "./js/report-pdf.js?v=1",
   "./js/i18n.js?v=12",
   "./js/i18n.zh.js?v=13",
@@ -32,7 +33,7 @@ const PRECACHE = [
   "./js/features/debts.js?v=12",
   "./js/features/draft.js?v=1",
   "./js/features/goals.js?v=13",
-  "./js/features/receipts.js?v=13",
+  "./js/features/receipts.js?v=14",
   "./js/features/recurring.js?v=12",
   "./js/features/subscriptions.js?v=12",
   "./js/features/targets.js?v=12",
