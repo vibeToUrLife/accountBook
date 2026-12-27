@@ -1,7 +1,7 @@
 // Scanning a receipt: what is filled in, what the dialog says meanwhile, and what
 // happens when something doesn't work. The text recognition is a stand-in; how receipts
 // are read is tested in tests/receipt-text.test.mjs.
-import { appTests, settle, PNG } from "./lib.mjs";
+import { appTests, settle, PNG, U, cat, ts } from "./lib.mjs";
 
 const app = appTests();
 
@@ -47,6 +47,15 @@ app("scan: the total goes into the form (not the cash), with a note that reads w
   check("amount", (await page.inputValue("#txAmount")).includes("28.60"), await page.inputValue("#txAmount"));
   const note = await page.inputValue("#txNote");
   check("no rows of = or * in the note", note === "KEDAI RUNCIT AH HOCK MILO 1KG 23.90 MAGGI KARI 4.70", note);
+});
+
+app("scan: a receipt that was recorded already is noticed at once", {
+  init: OCR(),
+  seed: [cat("c1", "Food"), [U + "transactions/t1", { categoryId: "c1", type: "expense", amount: 28.6, note: "", dateISO: "2026-10-31", createdAt: ts("2026-10-31T01:00:00Z") }]],
+}, async (page, check) => {
+  await page.click("#scanReceiptBtn"); await pick(page); await ended(page);
+  await page.click("#receiptApplyBtn");
+  check("a similar record exists", await page.isVisible("#duplicateWarning"));
 });
 
 app("scan: the dialog says what it is doing, in Chinese, also for the first photo", { lang: "zh", init: OCR() }, async (page, check) => {

@@ -1,7 +1,7 @@
 // Savings Goals feature module. Progress comes from the goal's own
 // contributions (deposits minus withdrawals), stored on the goal document.
-import { t } from "../i18n.js?v=10"; // query must match app.js so both share one module instance
-import { dateFromISO, isRealDate } from "../../utils.js?v=12";
+import { t } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { dateFromISO, isRealDate } from "../../utils.js?v=13";
 
 export function createGoals(ctx) {
   const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
@@ -35,7 +35,7 @@ export function createGoals(ctx) {
 
     const today = todayISO();
     const cards = (state) => ctx.savingsGoals.length === 0
-      ? `<div class="muted small">${t("No savings goals yet. Add one above!")}</div>`
+      ? `<div class="muted small">${ctx.noneText("savingsGoals", t("No savings goals yet. Add one above!"))}</div>`
       : ctx.savingsGoals.map((g) => goalCardHtml(g, state(g.id), helpers, today)).join("");
 
     // This runs whenever anything in the app changes. If the goals themselves didn't,

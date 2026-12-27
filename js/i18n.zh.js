@@ -381,7 +381,7 @@ export const zh = {
   "You’re signed out. Please sign in again.": "你已退出登录，请重新登录。",
   "Firestore is temporarily unavailable (network/offline). Check your connection and try again.": "Firestore 暂时不可用（网络或离线问题）。请检查网络后重试。",
   "Quota exceeded (resource exhausted). Try again later or check Firebase usage/quota.": "已超出配额。请稍后再试，或检查 Firebase 用量。",
-  "Item not found (it may have been deleted in another tab).": "找不到该项目（可能已在其他标签页删除）。",
+  "Item not found (it may have been deleted on another device).": "找不到该项目（可能已在其他设备上删除）。",
   "Operation failed.": "操作失败。",
   "Wrong email or password. If you signed up with Google, use “Continue with Google”.": "邮箱或密码错误。如果是用 Google 注册的，请点“使用 Google 继续”。",
   "This is not a valid email address.": "邮箱地址格式不对。",

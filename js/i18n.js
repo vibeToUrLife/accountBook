@@ -5,7 +5,7 @@
 // - setText(el, say) → a text from the code that a language switch changes too
 // Anything without a translation falls back to the English key, so a missing
 // entry can never blank out the UI.
-import { zh } from "./i18n.zh.js?v=11";
+import { zh } from "./i18n.zh.js?v=12";
 
 export { zh };
 

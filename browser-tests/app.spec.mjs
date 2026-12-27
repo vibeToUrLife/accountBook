@@ -82,12 +82,13 @@ test("recurring: offline at launch, recorded once back online", async () => {
   const { ctx, page } = await openApp(browser, base, {
     seed: [cat("c1", "Rent"), [U + "recurring/r1", { categoryId: "c1", type: "expense", amount: 50, note: "phone", dayOfMonth: 10, startISO: "2026-09-01", lastPostedMonth: "2026-09", createdAt: ts("2026-09-01T00:00:00Z") }]],
     init: () => { window.__OFFLINE = true; },
+    local: { "accountBook.listsSeen.u1": JSON.stringify({ recurring: true, transactions: false }) },
   });
   try {
     await settle(page, 700);
     const err = (await page.textContent("#appError").catch(() => "")) || "";
     check("offline: nothing recorded, no error shown", Object.keys(await docs(page, U + "transactions/")).length === 0 && !err.trim(), err);
-    await page.evaluate(() => { window.__OFFLINE = false; window.dispatchEvent(new Event("online")); });
+    await page.evaluate(() => window.__goOnline());
     await settle(page, 700);
     const txs = await docs(page, U + "transactions/");
     check("back online: October is recorded", txs["rec_r1_2026-10"]?.dateISO === "2026-10-10", JSON.stringify(Object.keys(txs)));
@@ -390,6 +391,29 @@ test("resumed after midnight: the default date moves to the new day", async () =
     await ctx.clock.setFixedTime(new Date("2026-11-02T08:00:00+08:00"));
     await resume(page); await settle(page, 200);
     check("a date the user picked is left alone", (await page.inputValue("#txDate")) === "2026-10-20");
+  } finally {
+    await ctx.close();
+  }
+  check.done();
+});
+
+test("midnight with the app on the screen: today's date and the new month's budgets, also in a form left open", async () => {
+  const check = checks();
+  const { ctx, page } = await openApp(browser, base, {
+    seed: [cat("c1", "Food", { budget: 500, monthlyBudgets: { "2026-08": 500, "2026-11": 700, "2026-12": 800 } })], now: "2026-10-31T23:59:59+08:00",
+  });
+  const at = async (time) => { await ctx.clock.setFixedTime(new Date(time)); await settle(page, 1300); };
+  const form = async () => `${await page.inputValue("#categoryBudget")} ${/2026-\d\d/.exec(await page.textContent("#categoryBudgetHint"))}`;
+  try {
+    await view(page, "budget"); await page.click('[data-action="edit-category"]');
+    check("October's amount is being edited", (await form()) === "500 2026-10", await form());
+    await at("2026-11-01T00:00:59+08:00");
+    check("the date of a new record", (await page.inputValue("#txDate")) === "2026-11-01", await page.inputValue("#txDate"));
+    check("the Budget page", (await page.inputValue("#budgetMonth")) === "2026-11" && /700\.00/.test(await page.textContent("#categoryTbody")), await page.textContent("#categoryTbody"));
+    check("the form has November's amount, so saving another name doesn't change it", (await form()) === "700 2026-11", await form());
+    await page.fill("#categoryBudget", "650");
+    await at("2026-12-01T00:00:59+08:00");
+    check("an amount that was typed stays", (await form()) === "650 2026-12", await form());
   } finally {
     await ctx.close();
   }

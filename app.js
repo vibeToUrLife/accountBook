@@ -24,6 +24,7 @@ import {
   parseTags,
   icon,
   roundMoney,
+  percentOf,
   monthlyBudgetFor,
   isRealDate,
   addAmountKey,
@@ -35,21 +36,21 @@ import {
   readSetting,
   saveSetting,
   searchable,
-} from "./utils.js?v=12";
+} from "./utils.js?v=13";
 
-import { createDebts } from "./js/features/debts.js?v=10";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=10";
-import { createGoals } from "./js/features/goals.js?v=11";
-import { createTargets } from "./js/features/targets.js?v=10";
-import { createTemplates } from "./js/features/templates.js?v=11";
-import { createReceipts } from "./js/features/receipts.js?v=11";
-import { createRecurring } from "./js/features/recurring.js?v=10";
-import { createUpcoming } from "./js/features/upcoming.js?v=10";
-import { createAssistant } from "./js/features/assistant.js?v=7";
-import { createReport } from "./js/features/report.js?v=4";
-import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpending } from "./js/totals.js?v=3";
-import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=10";
-import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=7";
+import { createDebts } from "./js/features/debts.js?v=11";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=11";
+import { createGoals } from "./js/features/goals.js?v=12";
+import { createTargets } from "./js/features/targets.js?v=11";
+import { createTemplates } from "./js/features/templates.js?v=12";
+import { createReceipts } from "./js/features/receipts.js?v=12";
+import { createRecurring } from "./js/features/recurring.js?v=11";
+import { createUpcoming } from "./js/features/upcoming.js?v=11";
+import { createAssistant } from "./js/features/assistant.js?v=8";
+import { createReport } from "./js/features/report.js?v=5";
+import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpending } from "./js/totals.js?v=4";
+import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=11";
+import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=8";
 import { readReceipt } from "./js/receipt-text.js?v=2";
 import { isIosHomeScreenApp } from "./js/google-signin.js?v=1";
 
@@ -417,7 +418,7 @@ function budgetStatus(category, date) {
   const { expense: spent, revenue: income, net } = sumUp(records);
   const budget = effectiveBudgetFor(category, date);
   const used = Math.max(0, roundMoney(spent - income));
-  return { category, unit, period, records, spent, income, net, budget, used, pct: budget > 0 ? (used / budget) * 100 : 0, left: roundMoney(budget + net) };
+  return { category, unit, period, records, spent, income, net, budget, used, pct: percentOf(used, budget), left: roundMoney(budget + net) };
 }
 
 /** Every budget, as it stands now: this month's, this year's, or the lifetime one. */
@@ -498,7 +499,7 @@ async function renderStatsChart(spending, total) {
         callbacks: {
           label: (context) => {
             const val = context.parsed;
-            return `${context.label}: ${money(val)} (${Math.round((val / total) * 100)}%)`;
+            return `${context.label}: ${money(val)} (${Math.round(percentOf(val, total))}%)`;
           },
         },
       },
@@ -602,8 +603,6 @@ const ctx = {
   get targets() { return targets; },
   get recurringRules() { return recurringRules; },
   get templates() { return templates; },
-  get categoriesArrived() { return categoriesArrived; },
-  get recordsArrived() { return recordsArrived; },
   get uid() { return uid; },
   get currencySymbol() { return currencySymbol; },
   get lastUsedCategoryId() { return lastUsedCategoryId; },
@@ -628,6 +627,10 @@ const ctx = {
   showFormError,
   categoryLabel,
   fillCategorySelect,
+  checkForm,
+  arrived,
+  noneText,
+  stillLoading,
   userCollections,
   firestore,
   get refresh() { return renderAll; },
@@ -894,7 +897,7 @@ function friendlyDbError(err) {
     return t("Quota exceeded (resource exhausted). Try again later or check Firebase usage/quota.");
   }
   if (code === "not-found") {
-    return t("Item not found (it may have been deleted in another tab).");
+    return t("Item not found (it may have been deleted on another device).");
   }
   if (hasStopped(err)) return storageFailed();
   // Not the error's own text: that is English, and written for developers.
@@ -910,7 +913,7 @@ function friendlyDbError(err) {
 function fillCategorySelect(select, preferredId) {
   if (!select) return;
   const options = categories.length ? categories.map((c) => [c.name, c.id])
-    : [[categoriesArrived ? t("Add a category first") : t("Loading…"), ""]];
+    : [[noneText("categories", t("Add a category first")), ""]];
   const filledWith = JSON.stringify(options);
   if (select.dataset.filledWith === filledWith) return;
   select.dataset.filledWith = filledWith;
@@ -931,7 +934,7 @@ function renderCategoriesTable() {
 
   if (categories.length === 0) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td colspan="7" class="muted">${categoriesArrived ? t("No categories yet.") : t("Loading…")}</td>`;
+    tr.innerHTML = `<td colspan="7" class="muted">${noneText("categories", t("No categories yet."))}</td>`;
     els.categoryTbody.appendChild(tr);
     return;
   }
@@ -1104,7 +1107,7 @@ function renderTransactionsTable() {
 
   if (total === 0) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td colspan="6" class="muted">${recordsArrived ? t("No records found.") : t("Loading…")}</td>`;
+    tr.innerHTML = `<td colspan="6" class="muted">${noneText("transactions", t("No records found."))}</td>`;
     els.txTbody.appendChild(tr);
     if (tableWrap) requestAnimationFrame(() => { tableWrap.style.minHeight = ""; });
     return;
@@ -1232,25 +1235,57 @@ function categoryLabel({ categoryId, categoryName }) {
 }
 
 const LISTEN_AGAIN_MS = 30000;
-const notArrived = new Set(); // the listeners that haven't had an answer yet
-let categoriesArrived = false;
-let recordsArrived = false; // until then every total is 0
-const stillLoading = () => t("Your data is still loading. Try again in a moment.");
+const notArrived = new Set(); // the lists that may still have something that isn't here
+// Whether there was anything in each list when all of it was last here ({ categories: true,
+// debts: false }). Kept on the phone for the next launch: see listen().
+const LISTS_SEEN_KEY = "accountBook.listsSeen.";
+let listsSeen = {};
+let refused = null; // the error, if the server won't let the app read a list at all
+
+/** Whether a list is all here: as the server has it or, offline, as it last had it. */
+function arrived(list) {
+  return !notArrived.has(list);
+}
+
+/** What an empty list says: `text`, or "Loading…" while there may be something in it after all. */
+function noneText(list, text) {
+  return arrived(list) ? text : t("Loading…");
+}
+
+/** Why something that needs a whole list can't be done yet. */
+function stillLoading() {
+  return refused ? friendlyDbError(refused) : t("Your data is still loading. Try again in a moment.");
+}
 
 /**
- * Follows a query or a document for as long as the page is open (signing out starts a new
- * page). Firestore reconnects by itself, but drops a listener that fails outright: that is
+ * Follows a list (or the settings) for as long as the page is open; signing out starts a new
+ * page. Firestore answers from the phone's own copy first. While the server is slow or out of
+ * reach, a phone that has no copy yet gets "nothing" that way, or only what was just added on
+ * it. So such an answer counts as the whole list only if the server has sent this phone the
+ * list before; an empty one, only if the list was empty then.
+ *
+ * Firestore reconnects by itself, but drops a listener that fails outright: that is
  * reported, and tried again later unless the server refused it.
  */
-function listen(target, onData) {
-  notArrived.add(onData);
-  onSnapshot(target, (snap) => {
-    notArrived.delete(onData);
+function listen(list, target, onData) {
+  notArrived.add(list);
+  onSnapshot(target, { includeMetadataChanges: true }, (snap) => {
+    const waiting = !arrived(list);
+    const any = snap.docs ? !snap.empty : snap.exists();
+    const seen = listsSeen[list];
+    if (!snap.metadata.fromCache || (any ? seen !== undefined : seen === false)) notArrived.delete(list);
+    if (arrived(list) && seen !== any) {
+      listsSeen[list] = any;
+      saveSetting(LISTS_SEEN_KEY + uid, JSON.stringify(listsSeen));
+    }
+    // No news: still waiting for the server, or it only confirmed what is here already.
+    if (waiting ? !arrived(list) && !any : snap.docs && !snap.docChanges().length) return;
     onData(snap);
   }, (err) => {
     setAppError(() => friendlyDbError(err));
     signalAppReady(); // nothing more to wait for behind the launch screen
-    if (err.code !== "permission-denied") setTimeout(listen, LISTEN_AGAIN_MS, target, onData);
+    if (err.code === "permission-denied") refused = err;
+    else setTimeout(listen, LISTEN_AGAIN_MS, list, target, onData);
   });
 }
 
@@ -1269,62 +1304,64 @@ function lastAddedFirst(docs) {
 
 function startListenersForUser(userId) {
   const { categories: categoriesCol, transactions: txCol, settings: settingsCol, savingsGoals: goalsCol, targets: targetsCol, recurring: recurringCol, templates: templatesCol, debts: debtsCol, subscriptions: subsCol } = userCollections(userId);
+  try {
+    listsSeen = JSON.parse(readSetting(LISTS_SEEN_KEY + userId)) || {};
+  } catch {
+    listsSeen = {};
+  }
 
   // Listen to user settings (currency, etc.)
-  listen(doc(settingsCol, "preferences"), (snap) => {
-    if (snap.exists()) {
-      const data = snap.data();
-      currencySymbol = cleanCurrencySymbol(data.currencySymbol); // shown inside HTML by money()
-      if (els.currencySymbolInput) els.currencySymbolInput.value = currencySymbol;
-    }
+  listen("settings", doc(settingsCol, "preferences"), (snap) => {
+    const symbol = cleanCurrencySymbol(snap.data()?.currencySymbol); // shown inside HTML by money()
+    if (symbol === currencySymbol) return;
+    currencySymbol = symbol;
+    els.currencySymbolInput.value = symbol;
     renderAll();
     renderLists();
   });
 
   // Listen to savings goals
-  listen(query(goalsCol, orderBy("createdAt", "asc")), (snap) => {
+  listen("savingsGoals", query(goalsCol, orderBy("createdAt", "asc")), (snap) => {
     savingsGoals = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderSavingsGoals();
   });
 
   // Listen to life targets
-  listen(query(targetsCol, orderBy("createdAt", "asc")), (snap) => {
+  listen("targets", query(targetsCol, orderBy("createdAt", "asc")), (snap) => {
     targets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderTargets();
   });
 
   // Listen to debts / lending ledger
-  listen(query(debtsCol, orderBy("createdAt", "desc")), (snap) => {
+  listen("debts", query(debtsCol, orderBy("createdAt", "desc")), (snap) => {
     debts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderDebts();
     renderUpcoming();
   });
 
   // Listen to subscriptions
-  listen(query(subsCol, orderBy("createdAt", "desc")), (snap) => {
+  listen("subscriptions", query(subsCol, orderBy("createdAt", "desc")), (snap) => {
     subscriptions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderSubscriptions();
     renderUpcoming();
   });
 
   // Listen to recurring rules
-  listen(query(recurringCol, orderBy("createdAt", "asc")), (snap) => {
+  listen("recurring", query(recurringCol, orderBy("createdAt", "asc")), (snap) => {
     recurringRules = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    recurring.markRecurringLoaded();
     renderRecurringRules();
     renderUpcoming();
     recurring.autoRun();
   });
 
   // Listen to quick templates
-  listen(query(templatesCol, orderBy("createdAt", "asc")), (snap) => {
+  listen("templates", query(templatesCol, orderBy("createdAt", "asc")), (snap) => {
     templates = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderTemplates();
   });
 
-  listen(query(categoriesCol, orderBy("createdAt", "asc")), (snap) => {
+  listen("categories", query(categoriesCol, orderBy("createdAt", "asc")), (snap) => {
     categories = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    categoriesArrived = true;
 
     // The category being edited was deleted on another device.
     if (editingCategoryId && !categories.some((c) => c.id === editingCategoryId)) cancelCategoryEdit();
@@ -1343,10 +1380,9 @@ function startListenersForUser(userId) {
 
   // Sorted here rather than by Firestore (orderBy), which then reads the phone's own copy
   // about 8 times slower: 6 s instead of 0.7 s for 6,000 records.
-  listen(txCol, (snap) => {
+  listen("transactions", txCol, (snap) => {
     transactions = lastAddedFirst(snap.docs);
-    recordsArrived = true;
-    els.recordsLoading.hidden = true;
+    els.recordsLoading.hidden = arrived("transactions");
 
     // The record in the edit form was deleted on another device.
     if (editingTransactionId && !transactions.some((tx) => tx.id === editingTransactionId)) {
@@ -1355,9 +1391,14 @@ function startListenersForUser(userId) {
     }
 
     fillStatsYears();
+    checkForm();
     renderAll();
     recurring.autoRun();
   });
+
+  // "Loading…", where the lists will be.
+  renderAll();
+  renderLists();
 }
 
 function setSignedInUi(user) {
@@ -1642,7 +1683,7 @@ function addTransaction() {
   if (amount == null && performance.now() - recordedAt < 600) return;
 
   if (!categoryId) {
-    return showFormError(() => (categories.length ? t("Pick a category.") : categoriesArrived ? t("Add a category first") : stillLoading()));
+    return showFormError(() => (categories.length ? t("Pick a category.") : arrived("categories") ? t("Add a category first") : stillLoading()));
   }
   if (type !== "expense" && type !== "revenue") return;
   if (amount == null) {
@@ -1658,7 +1699,7 @@ function addTransaction() {
   els.txAmount._bankPrefill(0);
   els.txNote.value = "";
   els.txTags.value = "";
-  if (els.duplicateWarning) els.duplicateWarning.hidden = true;
+  checkForm();
   els.txAmount.focus();
 }
 
@@ -1981,7 +2022,7 @@ function updateNoteSuggestions() {
 
 /** "↑ 20% vs prev" next to a total: compared with the week, month or year before. */
 function renderTrend(el, now, before, { upIsGood }) {
-  const change = before ? Math.round(((now - before) / before) * 100) : Math.sign(now);
+  const change = before ? Math.round(percentOf(now - before, before)) : Math.sign(now);
   const arrow = change > 0 ? "↑" : change < 0 ? "↓" : "→";
   el.textContent = before ? t("{arrow} {pct}% vs prev", { arrow, pct: Math.abs(change) }) : now ? `${arrow} ${t("new")}` : "";
   el.className = `trend-label muted small ${!change ? "" : (change > 0) === upIsGood ? "trend-down" : "trend-up"}`;
@@ -2093,8 +2134,15 @@ function updateAutoCategorySuggestion() {
   els.autoCategorySuggestion.hidden = false;
   els.autoCategorySuggestion.onclick = () => {
     els.txCategory.value = suggestion.id;
-    els.autoCategorySuggestion.hidden = true;
+    checkForm();
   };
+}
+
+// What Add Record says about the record in it: that there is one like it already, and the
+// category its note usually goes with. The app calls this wherever it fills in the form.
+function checkForm() {
+  checkDuplicate();
+  updateAutoCategorySuggestion();
 }
 
 /* ─── Spending Insights ─── */
@@ -2157,7 +2205,7 @@ function renderInsights() {
   if (before.expense > 0 || before.revenue > 0) {
     const chip = (label, current, previous, higherIsBad) => {
       if (!current && !previous) return "";
-      const change = previous ? Math.round(((current - previous) / previous) * 100) : Math.sign(current);
+      const change = previous ? Math.round(percentOf(current - previous, previous)) : Math.sign(current);
       const arrow = change === 0 ? "→" : change > 0 ? "↑" : "↓";
       const cls = change === 0 ? "" : (change > 0) !== higherIsBad ? "insight-good" : "insight-warn";
       const word = !previous ? t("(none last month)") : change === 0 ? t("about the same") : t(change > 0 ? "{pct}% more" : "{pct}% less", { pct: Math.abs(change) });
@@ -2176,8 +2224,8 @@ function renderInsights() {
   const spending = spendingByCategory(records);
   if (spending.length > 0) {
     const bars = spending.slice(0, 5).map(({ name, amount }) => `<div class="insight-bar-row">
-        <div class="insight-bar-head"><span>${escapeHtml(name)}</span><span class="muted">${money(amount)} · ${Math.round((amount / expense) * 100)}%</span></div>
-        <div class="insight-bar-track"><div class="insight-bar-fill" style="width:${Math.round((amount / spending[0].amount) * 100)}%"></div></div>
+        <div class="insight-bar-head"><span>${escapeHtml(name)}</span><span class="muted">${money(amount)} · ${Math.round(percentOf(amount, expense))}%</span></div>
+        <div class="insight-bar-track"><div class="insight-bar-fill" style="width:${Math.round(percentOf(amount, spending[0].amount))}%"></div></div>
       </div>`).join("");
     cards.push(`<div class="insight-card">
       <h4>${icon("trophy", "icon-sm")} ${t("Where your money went")}</h4>
@@ -2340,10 +2388,8 @@ async function scanReceipt(photo) {
 function applyReceiptToForm() {
   const { amount, note } = receiptFound;
   if (amount != null) els.txAmount._bankPrefill(amount);
-  if (note) {
-    els.txNote.value = note;
-    updateAutoCategorySuggestion();
-  }
+  if (note) els.txNote.value = note;
+  checkForm();
   closeReceiptModal();
 }
 
@@ -2373,12 +2419,12 @@ function renderDashboard() {
   show("allocRemaining", remaining).style.color = balanceColor(remaining);
 
   const allocBar = document.getElementById("allocBar");
-  allocBar.style.width = `${revenue > 0 ? Math.min((budgeted / revenue) * 100, 100) : budgeted > 0 ? 100 : 0}%`;
+  allocBar.style.width = `${revenue > 0 ? Math.min(percentOf(budgeted, revenue), 100) : budgeted > 0 ? 100 : 0}%`;
   allocBar.classList.toggle("over", remaining < 0);
   document.getElementById("allocNote").textContent =
     revenue <= 0 ? t("No income recorded this month yet.")
     : remaining < 0 ? t("Over-allocated by {amount} — your monthly budgets exceed this month's income.", { amount: money(-remaining) })
-    : t("{pct}% of income budgeted — {amount} still unallocated.", { pct: Math.floor((budgeted / revenue) * 100), amount: money(remaining) });
+    : t("{pct}% of income budgeted — {amount} still unallocated.", { pct: Math.floor(percentOf(budgeted, revenue)), amount: money(remaining) });
 
   // Recent transactions (last 5)
   const dashRecent = document.getElementById("dashRecentTx");
@@ -2445,7 +2491,7 @@ function renderMonthComparison() {
   // higherIsBad: for expense, an increase is "bad" (red); for income it's "good" (green)
   const deltaRow = (label, curVal, prevVal, higherIsBad) => {
     const diff = roundMoney(curVal - prevVal);
-    const pct = prevVal > 0 ? Math.round((diff / prevVal) * 100) : (curVal > 0 ? 100 : 0);
+    const pct = prevVal > 0 ? Math.round(percentOf(diff, prevVal)) : (curVal > 0 ? 100 : 0);
     const flat = diff === 0;
     const up = diff > 0;
     const arrow = flat ? "→" : up ? "↑" : "↓";
@@ -2483,7 +2529,7 @@ function renderMonthComparison() {
         const arrow = up ? "↑" : "↓";
         const cls = up ? "expense" : "revenue";
         const sign = up ? "+" : "";
-        const pct = x.p > 0 ? ` (${sign}${Math.round((x.diff / x.p) * 100)}%)` : "";
+        const pct = x.p > 0 ? ` (${sign}${Math.round(percentOf(x.diff, x.p))}%)` : "";
         return `<div class="mom-cat-row">
           <span>${escapeHtml(x.name)}</span>
           <span class="mom-delta ${cls}">${arrow} ${sign}${money(x.diff)}${pct}</span>
@@ -2733,7 +2779,7 @@ let alertsSent = (readSetting(ALERTS_SENT_KEY) || "").split("\n");
  * on this device, also across launches.
  */
 function sendBudgetAlerts() {
-  if (!budgetAlertsEnabled || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  if (!alertsOn()) return;
   const now = new Date();
   const running = [periodOf("month", now).from, periodOf("year", now).from, "always"];
   for (const b of currentBudgets()) {
@@ -2764,35 +2810,30 @@ function notify(title, body, tag) {
     .catch(fallback);
 }
 
+/** Whether alerts are switched on, and the device lets the app show them. */
+function alertsOn() {
+  return budgetAlertsEnabled && typeof Notification !== "undefined" && Notification.permission === "granted";
+}
+
 async function toggleBudgetAlerts() {
-  if (typeof Notification === "undefined") {
-    if (els.budgetAlertsStatus) els.budgetAlertsStatus.textContent = t("Notifications not supported on this device.");
-    return;
-  }
-  if (!budgetAlertsEnabled) {
-    const perm = await Notification.requestPermission();
-    if (perm === "granted") {
-      budgetAlertsEnabled = true;
-      saveSetting("accountBook.budgetAlerts", "on");
-      sendBudgetAlerts();
-    } else {
-      if (els.budgetAlertsStatus) els.budgetAlertsStatus.textContent = t("Permission denied. Enable notifications in your browser settings.");
-      return;
-    }
-  } else {
+  if (alertsOn()) {
     budgetAlertsEnabled = false;
     saveSetting("accountBook.budgetAlerts", "off");
+  } else if (typeof Notification !== "undefined" && (await Notification.requestPermission()) === "granted") {
+    budgetAlertsEnabled = true;
+    saveSetting("accountBook.budgetAlerts", "on");
+    sendBudgetAlerts();
   }
   updateBudgetAlertsUi();
 }
 
 function updateBudgetAlertsUi() {
-  if (els.toggleBudgetAlertsBtn) {
-    els.toggleBudgetAlertsBtn.textContent = budgetAlertsEnabled ? t("Disable Budget Alerts") : t("Enable Budget Alerts");
-  }
-  if (els.budgetAlertsStatus) {
-    els.budgetAlertsStatus.textContent = budgetAlertsEnabled ? t("On — you'll be alerted at 80% and over budget.") : t("Off");
-  }
+  els.toggleBudgetAlertsBtn.textContent = alertsOn() ? t("Disable Budget Alerts") : t("Enable Budget Alerts");
+  els.budgetAlertsStatus.textContent =
+    alertsOn() ? t("On — you'll be alerted at 80% and over budget.")
+    : typeof Notification === "undefined" ? t("Notifications not supported on this device.")
+    : Notification.permission === "denied" ? t("Permission denied. Enable notifications in your browser settings.")
+    : t("Off");
 }
 
 /* ─── Savings Goals ─── */
@@ -2836,7 +2877,7 @@ async function saveFile(name, type, content) {
 }
 
 function exportDataAsJson() {
-  // A list that hasn't arrived yet would be missing from the file.
+  // What hasn't arrived yet would be missing from the file.
   const problem = notArrived.size ? stillLoading : undefined;
   showMessage(els.backupStatus);
   showMessage(els.backupError, problem);
@@ -3023,7 +3064,7 @@ function wireEvents() {
     }
     sidebar.classList.remove("open");
     sidebarOverlay.classList.remove("open");
-    setTimeout(() => { sidebarOverlay.hidden = true; }, 300);
+    setTimeout(() => { sidebarOverlay.hidden = !sidebar.classList.contains("open"); }, 300);
   }
 
   function switchView(viewName) {
@@ -3521,17 +3562,9 @@ function wireEvents() {
   if (els.txAmount) initBankAmountInput(els.txAmount);
   if (els.editTxAmount) initBankAmountInput(els.editTxAmount);
 
-  // Duplicate detection on form input changes
-  const dupFields = [els.txCategory, els.txType, els.txAmount, els.txDate];
-  for (const field of dupFields) {
-    if (field) field.addEventListener("change", checkDuplicate);
-  }
-  if (els.txAmount) els.txAmount.addEventListener("input", debounce(checkDuplicate, 300));
-
-  // Auto-categorization on note input
-  if (els.txNote) {
-    els.txNote.addEventListener("input", debounce(updateAutoCategorySuggestion, 300));
-  }
+  // Duplicate detection and auto-categorization
+  for (const field of [els.txCategory, els.txType, els.txAmount, els.txDate]) field.addEventListener("change", checkForm);
+  for (const field of [els.txAmount, els.txNote]) field.addEventListener("input", debounce(checkForm, 300));
 
   // Receipt scan
   els.scanReceiptBtn.addEventListener("click", openReceiptModal);
@@ -3559,6 +3592,7 @@ function wireEvents() {
   if (els.todayBtn) {
     els.todayBtn.addEventListener("click", () => {
       els.txDate.value = todayISO();
+      checkForm();
     });
   }
 
@@ -3566,11 +3600,9 @@ function wireEvents() {
   if (els.exportCsvBtn) {
     els.exportCsvBtn.addEventListener("click", () => {
       const data = listedTransactions();
-      if (data.length === 0) {
-        setAppError(recordsArrived ? () => t("No records to export.") : stillLoading);
-        return;
-      }
-      setAppError();
+      const problem = !arrived("transactions") ? stillLoading : data.length === 0 ? () => t("No records to export.") : undefined;
+      setAppError(problem);
+      if (problem) return;
       const csv = [
         [t("Date"), t("Category"), t("Type"), t("Amount"), t("Note"), t("Tags")].join(","),
         ...data.map((tx) => [
@@ -3969,10 +4001,10 @@ function applyLanguage(lang) {
   }
 }
 
-// Date fields start as "today" / "this month". Called again when the app
-// returns to the foreground: a field still holding the previous default moves
-// to the new day, while a date the user picked stays. Returns true when the
-// day changed since the last call.
+// Date fields start as "today" / "this month". Called again on a new day and when the app
+// returns to the foreground: a field still holding the previous default moves to the new
+// day, while a date the user picked stays. Returns true when the day changed since the
+// last call.
 let filledDay = "";
 let filledMonth = "";
 function fillDefaultDates() {
@@ -3990,6 +4022,29 @@ function fillDefaultDates() {
   filledDay = day;
   filledMonth = month;
   return changed;
+}
+
+/** On a new day, moves the default dates on and draws again what depends on the date. */
+function catchUpWithDay() {
+  // The amount in a category's open form, if it is still the one of the month so far.
+  const edited = categories.find((c) => c.id === editingCategoryId);
+  const untouched = edited && els.categoryBudget.value === String(effectiveBudgetFor(edited, budgetMonthDate()));
+  if (!fillDefaultDates()) return;
+  if (untouched) refreshEditingBudgetField();
+  renderBudgetScopeLabel();
+  updateCategoryBudgetHint();
+  checkForm();
+  if (!uid) return;
+  renderAll();
+  renderLists();
+  recurring.autoRun();
+}
+
+// Midnight can pass with the app on the screen. Looked at every minute, as the clock turns:
+// a timer set for midnight would be late by as long as the computer slept.
+function everyMinute() {
+  if (todayISO() !== filledDay) catchUpWithDay();
+  setTimeout(everyMinute, 60000 - (Date.now() % 60000));
 }
 
 // Where start-up has got to; the launch screen shows it if the app never comes up.
@@ -4012,21 +4067,15 @@ async function main() {
   assistant.wire();
   report.wire();
 
-  // An iPhone home-screen app is usually resumed rather than reloaded, so catch
-  // up when it comes back: move stale default dates to the new day and record
-  // recurring transactions that came due meanwhile.
+  // An iPhone home-screen app is usually resumed rather than reloaded, so catch up when it
+  // comes back: with the day, and with recurring transactions that came due meanwhile.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    if (fillDefaultDates()) {
-      renderBudgetScopeLabel();
-      updateCategoryBudgetHint();
-      if (uid) {
-        renderAll();
-        renderLists();
-      }
-    }
+    catchUpWithDay();
+    updateBudgetAlertsUi(); // allowed or not in the phone's settings meanwhile
     recurring.autoRun({ force: true });
   });
+  everyMinute();
   window.addEventListener("online", () => recurring.autoRun({ force: true }));
   window.addEventListener("error", onUncaught);
   window.addEventListener("unhandledrejection", onUncaught);

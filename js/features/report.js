@@ -2,11 +2,11 @@
 // print dialog, which can save it as a PDF. Not a window of its own: browsers block those,
 // and in an iPhone home-screen app one can't be filled in from here. That app has no print
 // dialog either (window.print() does nothing), so there a PDF file is made to be shared.
-import { t, locale } from "../i18n.js?v=10"; // query must match app.js so both share one module instance
-import { dateFromISO } from "../../utils.js?v=12";
+import { t, locale } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { dateFromISO } from "../../utils.js?v=13";
 import { isIosHomeScreenApp } from "../google-signin.js?v=1";
 import { reportPdf } from "../report-pdf.js?v=1";
-import { periodOf, recordsIn, sumUp } from "../totals.js?v=3";
+import { periodOf, recordsIn, sumUp } from "../totals.js?v=4";
 
 export function createReport(ctx) {
   const { money, escapeHtml, categoryLabel, showFormError } = ctx;
@@ -20,11 +20,12 @@ export function createReport(ctx) {
     // Oldest first, as on a bank statement. (The records come newest first.)
     const records = month ? recordsIn(periodOf("month", dateFromISO(`${month}-01`)), ctx.transactions).reverse() : [];
     records.sort((a, b) => (a.dateISO < b.dateISO ? -1 : a.dateISO > b.dateISO ? 1 : 0));
-    showFormError(() => (records.length ? ""
-      : !month ? t("Pick a month first.")
-      : ctx.recordsArrived ? t("No transactions found for {month}", { month })
-      : t("Your data is still loading. Try again in a moment.")), document.getElementById("reportError"));
-    if (!records.length) return;
+    const loading = !ctx.arrived("transactions");
+    showFormError(() => (!month ? t("Pick a month first.")
+      : loading ? ctx.stillLoading()
+      : !records.length ? t("No transactions found for {month}", { month })
+      : ""), document.getElementById("reportError"));
+    if (loading || !records.length) return;
 
     const { expense, revenue, net } = sumUp(records);
     shown = {

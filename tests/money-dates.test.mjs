@@ -5,7 +5,7 @@ process.env.TZ = "Asia/Kuala_Lumpur";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  roundMoney, monthlyBudgetFor, parsePositiveAmount, isRealDate, parseTags, csvCell, doubleTapGuard,
+  roundMoney, percentOf, monthlyBudgetFor, parsePositiveAmount, isRealDate, parseTags, csvCell, doubleTapGuard,
   searchable, addAmountKey, amountKeysToCents, centsText, pastedAmountCents, readSetting, saveSetting,
 } from "../utils.js";
 import { nextRenewalDate, subscriptionPaymentId } from "../js/features/subscriptions.js";
@@ -22,6 +22,19 @@ test("roundMoney never returns -0 (no \"-0.00\" on screen)", () => {
   assert.ok(Object.is(roundMoney(-0.001), 0));
   assert.ok(Object.is(roundMoney(0.1 + 0.2 - 0.3), 0));
   assert.equal(roundMoney(-0.001).toFixed(2), "0.00");
+});
+
+test("percentOf: whole percents come out whole, for every amount", () => {
+  for (let budget = 1; budget <= 500; budget++) {
+    for (let pct = 0; pct <= 200; pct++) {
+      const spent = (budget * pct) / 100;
+      const got = percentOf(spent, budget);
+      assert.ok(Math.floor(got) === pct && Math.ceil(got) === pct, `${spent} of ${budget}: ${got} instead of ${pct}`);
+    }
+  }
+  assert.ok(percentOf(99.99, 100) < 100 && percentOf(100.01, 100) > 100);
+  assert.equal(percentOf(999999999.98, 999999999.99) < 100, true);
+  assert.equal(percentOf(5, 0), 0);
 });
 
 test("parsePositiveAmount: whole cents, and nothing that rounds to 0", () => {

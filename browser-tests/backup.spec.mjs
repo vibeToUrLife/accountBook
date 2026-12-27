@@ -107,6 +107,12 @@ app("nothing is exported or restored while a list is still missing", { seed: EVE
   check("nor restored", /still loading/.test(await page.textContent("#backupError")) && !(await docs(page, U + "categories/")).c9, await page.textContent("#backupError"));
 });
 
+app("a list the server won't give: the export says that, not that it is still loading", { seed: EVERYTHING, init: `window.__LISTEN_ERRORS = { "${U}debts": "permission-denied" };` }, async (page, check) => {
+  await view(page, "settings");
+  await page.click("#exportJsonBtn");
+  check("why", /^Permission denied/.test(await page.textContent("#backupError")), await page.textContent("#backupError"));
+});
+
 // The share sheet of the iPhone's home-screen app: a file can be saved there.
 const HOME_SCREEN = `
   Object.defineProperty(navigator, "standalone", { value: true });

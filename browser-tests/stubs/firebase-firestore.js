@@ -6,6 +6,8 @@
 //  window.__OFFLINE = true → writes apply locally but don't settle until
 //                   window.__goOnline(); transactions throw; a server time that is
 //                   still to come reads as null, as in the real SDK.
+//  window.__NO_COPY = true → a device that hasn't had the account's data from the server
+//                   yet: offline, listeners only see what was written on it.
 //  window.__otherDevice(path, data | null) → a change made elsewhere (null deletes).
 //  window.__REFUSE = "code" → the server refuses every write with this error code.
 //  window.__STOPPED = true → every write throws: how Firebase is once the device's
@@ -123,6 +125,7 @@ export function doc(parent, ...segs) {
 export function query(col, ...cons) { return { ...col, cons }; }
 export function orderBy(field, dir = "asc") { return { field, dir }; }
 
+const onDevice = (path) => !(window.__OFFLINE && window.__NO_COPY) || window.__writes.some(([, written]) => written === path);
 function snapOf(path, data) {
   const r = mkref(path);
   return { id: r.id, ref: r, exists: () => data !== undefined, data: () => (data === undefined ? undefined : copy(data)), get: (field, options) => copy(data?.[field], options), metadata: { fromCache: !!window.__OFFLINE, hasPendingWrites: false } };
@@ -133,7 +136,7 @@ function colSnap(q) {
   if (stale) rows = stale.map(([id, d]) => [q.path + "/" + id, norm(d)]);
   else {
     const pre = q.path + "/";
-    rows = [...store].filter(([p]) => p.startsWith(pre) && !p.slice(pre.length).includes("/"));
+    rows = [...store].filter(([p]) => p.startsWith(pre) && !p.slice(pre.length).includes("/") && onDevice(p));
   }
   const ob = (q.cons || []).find((c) => c && c.field);
   if (ob) {
@@ -145,20 +148,26 @@ function colSnap(q) {
     rows.sort((a, b) => (a[0] < b[0] ? -1 : 1)); // by id
   }
   const docs = rows.map(([p, d]) => snapOf(p, d));
-  return { docs, size: docs.length, empty: !docs.length, forEach: (f) => docs.forEach(f), docChanges: () => [], metadata: { fromCache: !!window.__OFFLINE } };
+  return { docs, size: docs.length, empty: !docs.length, forEach: (f) => docs.forEach(f), metadata: { fromCache: !!window.__OFFLINE } };
 }
-// Like the real SDK, a listener only hears about its own query's documents.
+// Like the real SDK, a listener hears about its own query's documents, and about being in
+// step with the server (`fromCache`) only if it asks for that.
 export function onSnapshot(target, ...callbacks) {
-  const [cb, onError] = callbacks.filter((c) => typeof c === "function"); // options may come first
+  const { includeMetadataChanges = false } = typeof callbacks[0] === "function" ? {} : callbacks.shift();
+  const [cb, onError] = callbacks;
   const code = window.__LISTEN_ERRORS?.[target.path];
   if (code) { setTimeout(() => onError?.(failure(code)), 0); return () => {}; }
-  let last;
+  let before = null; // the last event's documents, { id: data }
+  let fromCache;
   const fire = () => {
     if (window.__HELD?.includes(target.path)) return;
-    const snap = target.kind === "doc" ? snapOf(target.path, store.get(target.path)) : colSnap(target);
-    const now = JSON.stringify([snap.metadata, target.kind === "doc" ? [snap.exists(), snap.data()] : snap.docs.map((d) => [d.id, d.data()])]);
-    if (now === last) return;
-    last = now;
+    const snap = target.kind === "doc" ? snapOf(target.path, onDevice(target.path) ? store.get(target.path) : undefined) : colSnap(target);
+    const now = Object.fromEntries((snap.docs ?? (snap.exists() ? [snap] : [])).map((d) => [d.id, JSON.stringify(d.data())]));
+    const changed = Object.keys({ ...before, ...now }).filter((id) => before?.[id] !== now[id]);
+    if (before && !changed.length && (!includeMetadataChanges || snap.metadata.fromCache === fromCache)) return;
+    before = now;
+    fromCache = snap.metadata.fromCache;
+    if (snap.docs) snap.docChanges = () => changed.map((id) => ({ doc: { id } }));
     cb(snap);
   };
   listeners.add(fire);
