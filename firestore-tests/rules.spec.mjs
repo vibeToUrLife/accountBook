@@ -108,11 +108,12 @@ test("the currency label is limited to 5 characters", async () => {
   await assertFails(setDoc(doc(db, "users/alice/settings/preferences"), { currencySymbol: 5 }));
 });
 
-test("receipt photos must be a data string", async () => {
+test("receipt photos must be JPEGs, as the app makes them", async () => {
   await seed("users/alice/transactions/t1", record());
   const db = as("alice");
-  await assertSucceeds(setDoc(doc(db, "users/alice/transactions/t1/receipts/p1"), { dataUrl: "data:image/jpeg;base64,AAAA" }));
-  await assertFails(setDoc(doc(db, "users/alice/transactions/t1/receipts/p2"), { dataUrl: 42 }));
+  const photo = (dataUrl) => setDoc(doc(collection(db, "users/alice/transactions/t1/receipts")), { dataUrl });
+  await assertSucceeds(photo(`data:image/jpeg;base64,${"A".repeat(600000)}`)); // a big one
+  for (const other of [42, "", "data:,", "https://example.com/x.jpg", "data:text/html;base64,AAAA"]) await assertFails(photo(other));
 });
 
 test("the other collections work for their owner", async () => {
@@ -128,6 +129,8 @@ test("anything else is denied", async () => {
   const db = as("alice");
   await assertFails(setDoc(doc(db, "users/alice/secrets/x"), { a: 1 }));
   await assertFails(getDocs(collection(db, "users/alice/secrets")));
+  await assertFails(setDoc(doc(db, "users/alice"), { a: 1 }));
+  await assertFails(setDoc(doc(db, "users/alice/settings/other"), { a: 1 }));
   await assertFails(setDoc(doc(db, "public/x"), { a: 1 }));
   await assertFails(getDocs(collection(db, "users")));
 });

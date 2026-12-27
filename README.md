@@ -144,7 +144,7 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - (plus collections for goals, recurring rules, debts, and subscriptions under `users/{uid}`)
 
 ## Firestore security rules
-The rules are in `firestore.rules`. Each signed-in user can read and write only their own `users/{uid}/...` data; a record must have a positive number amount, a known type and a `YYYY-MM-DD` date; the currency label is at most 5 characters; everything else is denied.
+The rules are in `firestore.rules`. Each signed-in user can read and write only their own `users/{uid}/...` data; a record must have a positive number amount, a known type and a `YYYY-MM-DD` date; a receipt photo must be a JPEG data URL; the currency label is at most 5 characters; everything else is denied.
 
 - **Tests:** `cd firestore-tests && npm ci && npm test` runs `rules.spec.mjs` against the Firestore emulator (needs Java 11+). It covers the app's own write patterns and checks that other users and signed-out visitors get nothing.
 - **Deploy:** `.github/workflows/firestore-rules.yml` runs those tests on every change to the rules and, on `master`, deploys the rules to Firebase once the tests pass.
