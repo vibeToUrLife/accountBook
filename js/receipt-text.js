@@ -8,9 +8,10 @@ const AMOUNT = /(^|[^\d.,])(\d{1,3}(?:[,.]\d{3})+|\d+)(?:\s?\.\s?|,)(\d{2})(?!\d
 const DATE_OR_TIME = /\d{1,4}([./-])\d{1,2}\1\d{2,4}(\s+([01]?\d|2[0-3])[.:][0-5]\d)?|\d{1,2}[.:]\d{2}\s*[ap]\.?m\b/gi;
 
 // Scanners often read O as 0, and L as 1, I or |.
-const TOTAL = /T[O0]TA[L1I|]|JUM[L1I|]AH|\bNETT?\b(?!\s*W)|(AMOUNT|AMT|BALANCE)\s+(DUE|PAYABLE)/i;
-const OTHER_TOTAL = /SUB|S\/T|QTY|QUANTITY|KUANTITI|SAVING|SAVED|DISC|DISKAUN|EXCL|KECIL|POINT|(T[O0]TA[L1I|]|JUM[L1I|]AH)\W*(SST|GST|TAX|CUKAI|SERVICE|CHANGE)|(SST|GST|TAX)\W*T[O0]TA[L1I|]/i;
-const PAYMENT = /\bCASH\b|TUNAI|TENDER|CHANGE|\bBAKI\b|\bPAID\b|VISA|MASTER|AMEX|DEBIT|CREDIT|\b(CARD|KAD|TNG|QR)\b|E-?WALLET|TOUCH\s*.?N|GRABPAY|DUITNOW/i;
+const TOTAL = /T[O0]TA[L1I|]|JUM[L1I|]AH|\bNETT?\b(?!\s*W)|(AMOUNT|AMT|BALANCE)\s+(DUE|PAYABLE|TO\s+PAY)/i;
+const OTHER_TOTAL = /SUB|S\/T|QTY|QUANTITY|KUANTITI|SAVING|SAVED|DISC|DISKAUN|EXCL|KECIL|POINT|(T[O0]TA[L1I|]|JUM[L1I|]AH)\W*(INCLUDES|SST|GST|TAX|CUKAI|SERVICE|CHANGE)|(SST|GST|TAX)\W*T[O0]TA[L1I|]/i;
+const PAYMENT = /\bCASH(LESS)?\b|TUNAI|TENDER|CHANGE|\bBAKI\b|\bPAID\b|(GRAB|SHOPEE|ALI|BIG|GOOGLE|APPLE|SAMSUNG)\s?PAY\b|VISA|MASTER|AMEX|DEBIT|CREDIT|\b(CARD|KAD|TNG|QR|BOOST|MAE)\b|E-?WALLET|TOUCH\s*.?N|DUITNOW|WECHAT/i;
+const ROUNDING = /ROUND|PELARASAN/i;
 const NOT_SPENT = /\bCASH\b|TUNAI|TENDER|CHANGE|\bBAKI\b|BALANCE|\bPAID\b|ROUND|PELARASAN|SAVING|SAVED|DISC|DISKAUN|TAX|SST|GST|CUKAI|POINT/i;
 
 function amountsIn(line) {
@@ -20,12 +21,14 @@ function amountsIn(line) {
 }
 
 const largest = (amounts) => (amounts.length ? Math.max(...amounts) : null);
+const near = (a, b) => Math.abs(a - b) < 0.05; // up to the rounding to 5 sen
 
 /** The last line that names the total: a rounded one comes after the exact one. */
 function totalIn(lines) {
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!TOTAL.test(lines[i]) || OTHER_TOTAL.test(lines[i])) continue;
     const own = largest(amountsIn(lines[i]));
+    if (own != null && own < 0.1 && ROUNDING.test(lines[i])) continue; // "TOTAL ROUNDING 0.02", not "TOTAL ROUNDED 28.60"
     if (own != null) return own;
     // Large print is often read as two lines: "TOTAL", then "RM 28.60".
     const next = lines[i + 1] || "";
@@ -38,12 +41,20 @@ function paidIn(lines) {
   // What follows the payment is about something else: change, points, a summary of taxes.
   const payment = lines.findIndex((line) => PAYMENT.test(line) && amountsIn(line).length);
   const total = totalIn(payment < 0 ? lines : lines.slice(0, payment));
-  if (total != null) return total;
-  // The total is there but can't be read: what was handed over, less the change.
-  const last = (words) => lines.filter((line) => words.test(line)).flatMap(amountsIn).pop();
-  const paid = last(/\bCASH\b|TUNAI|TENDER/i) - last(/CHANGE|\bBAKI\b/i);
-  if (paid > 0) return Math.round(paid * 100) / 100;
-  return totalIn(lines) ?? largest(lines.filter((line) => !NOT_SPENT.test(line)).flatMap(amountsIn));
+  const amountsWith = (words) => lines.filter((line) => words.test(line)).flatMap(amountsIn);
+  // What was handed over, less the change.
+  const cash = amountsWith(/\bCASH\b|TUNAI|TENDER/i).pop() - amountsWith(/CHANGE|\bBAKI\b/i).pop();
+  const paid = Math.round(cash * 100) / 100;
+  if (total != null) {
+    // "DEPOSIT PAID 200.00, BALANCE DUE 1,000.00": only a part of the total.
+    const owed = amountsWith(/BALANCE|OUTSTANDING|\bBAKI\b/i);
+    const part = amountsWith(/DEPOSIT|\bPAID\b/i).find((amount) => owed.some((rest) => near(amount + rest, total)));
+    // Often it is rounded only after the total: "TOTAL 28.62, CASH 30.00, CHANGE 1.40".
+    return part ?? [paid, ...amountsWith(PAYMENT)].find((amount) => near(amount, total)) ?? total;
+  }
+  if (paid > 0) return paid; // the total is there but can't be read
+  const spent = (line) => !NOT_SPENT.test(line) || (TOTAL.test(line) && /INC[L1I|]/i.test(line)); // "TOTAL SST INCL 28.60"
+  return totalIn(lines) ?? largest(lines.filter(spent).flatMap(amountsIn));
 }
 
 /** The first lines that say something: usually the shop. Not the rows of "=" or "*", nor the sums. */

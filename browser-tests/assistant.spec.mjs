@@ -72,6 +72,15 @@ app("without a category there is nothing to save in", { seed: [RM] }, async (pag
   check("it says what to do first", /add a category first/.test(await reply(page)) && (await box(page)) === "lunch 12" && (await records(page)).length === 0, await reply(page));
 });
 
+app("categories that haven't arrived aren't missing: it says that they are loading", { seed: [RM, ...CATEGORIES], init: `window.__LISTEN_ERRORS = { "${U}categories": "unavailable" };` }, async (page, check) => {
+  check("in the form", (await page.textContent("#txCategory")) === "Loading…", await page.textContent("#txCategory"));
+  await page.fill("#txAmount", "12"); await page.press("#txAmount", "Enter"); await settle(page);
+  check("and next to its button", /still loading/.test(await page.textContent("#txFormError")), await page.textContent("#txFormError"));
+  await open(page);
+  await say(page, "lunch 12");
+  check("in the chat", /^Your data is still loading/.test(await reply(page)) && (await box(page)) === "lunch 12" && (await records(page)).length === 0, await reply(page));
+});
+
 app("questions are answered for the time and the thing asked, in the interface's language", {
   lang: "zh",
   seed: [RM, ...CATEGORIES, tx("t1", "car", 50, "2026-10-02", "加油"), tx("t2", "car", 20, "2026-10-03", "停车"), tx("t3", "food", 18, "2026-10-31", "鸡饭"),

@@ -67,7 +67,28 @@ test("amounts in digits, in Chinese and in both", () => {
     "3百": 300, "3千": 3000, "4千": 4000, "1千5": 1500, "2万": 20000, "1.5万": 15000, "10万": 100000,
     "首付10万": 100000, "首付十万": 100000, "二十万 首付": 200000, "买车五十万": 500000, "房租一千二": 1200,
     "salary 3k": 3000, "1.5k bonus": 1500, "rent 1.2k": 1200, "买菜花了三十五": 35, "lunch 12,50": 12.5, "房租 1，200": 1200,
+    "早餐四块九十仙": 4.9, "停车一块五十仙": 1.5, "五令吉五十仙 早餐": 5.5, "四块九毛五 早餐": 4.95, "12块50仙": 12.5, "停车5块20分钟": 5, "吃面5块十分好吃": 5,
   }, (message) => only(message).amount);
+});
+
+test("so many at a price each are multiplied", () => {
+  each({
+    "kopi 2 x 2.50": [5, "kopi"],
+    "kopi 2x2.50": [5, "kopi"],
+    "kopi rm2.50 x 2": [5, "kopi"],
+    "movie tickets 2 x 18": [36, "movie tickets"],
+    "奶茶 8块 x 3": [24, "奶茶"],
+    "bought 3 shirts at 20 each": [60, "bought 3 shirts"],
+    "2 nasi lemak 5 each": [10, "2 nasi lemak"],
+    "买了3杯奶茶，每杯8块": [24, "买了3杯奶茶，每杯"],
+    // Not those
+    "2 shirts at 20": [20, "2 shirts"],
+    "一杯咖啡5块": [5, "一杯咖啡"],
+    "photo 4x6 2.50": [2.5, "photo 4x6"],
+    "4x4 tyre 300": [300, "4x4 tyre"],
+    "kopi 2x 5": [5, "kopi 2x"],
+    "petrol 50 (24.39L x 2.05)": [50, "petrol (24.39L x 2.05)"],
+  }, (message) => { const { amount, note } = only(message); return [amount, note]; });
 });
 
 test("a number that counts, names or tells the time is not the amount", () => {
@@ -107,7 +128,57 @@ test("a number that counts, names or tells the time is not the amount", () => {
     "10块三明治": [10, "三明治"],
     "10月水费 50": [50, "10月水费"],
     "2026年车险 1200": [1200, "2026年车险"],
+    "lunch 25 at 1 utama": [25, "lunch at 1 utama"],
+    "groceries 25 at 99 speedmart": [25, "groceries at 99 speedmart"],
+    "groceries 25 speedmart": [25, "groceries speedmart"],
+    "在99买菜 30": [30, "在99买菜"],
+    "snack 8 at 711": [8, "snack at 711"],
+    "100 plus 3": [3, "100 plus"],
+    "movie 18 hall 5": [18, "movie hall 5"],
+    "petrol 50 at pump 3": [50, "petrol at pump 3"],
+    "petrol 95 50": [50, "petrol 95"],
+    "petrol 95": [95, "petrol"],
+    "lunch 60 with 1 friend": [60, "lunch with 1 friend"],
+    "dinner 800 with 25 colleagues": [800, "dinner with 25 colleagues"],
+    "dinner 60 at 8": [60, "dinner at 8"],
+    "lunch 12 at 1230": [12, "lunch at 1230"],
+    "kfc 25 2 set": [25, "kfc 2 set"],
+    "kfc 25 set": [25, "kfc set"],
+    "size 38 shoes 120": [120, "size 38 shoes"],
+    "airmax 90 shoes 400": [400, "airmax 90 shoes"],
+    "iphone 4999": [4999, "iphone"],
+    "table 5 lunch 60": [60, "table 5 lunch"],
+    "usj 10 lunch 25": [25, "usj 10 lunch"],
+    "grab from 1 utama to ss2 15": [15, "grab from 1 utama to ss2"],
+    "shopee 10.10 sale 45.90": [45.9, "shopee 10.10 sale"],
+    "lunch 11.11": [11.11, "lunch"],
+    "24/7 gym 100": [100, "24/7 gym"],
+    "laptop instalment 3/12 250": [250, "laptop instalment 3/12"],
+    "分期 3/12 手机 250": [250, "分期 3/12 手机"],
+    "laptop for 2050": [2050, "laptop"],
+    "rent 2026": [2026, "rent"],
   }, (message) => { const { amount, note } = only(message); return [amount, note]; });
+});
+
+test("how many of a dish is not its price", () => {
+  each({
+    "lunch 2 chicken rice 17": [17, "lunch 2 chicken rice"],
+    "tapau 2 nasi lemak 7": [7, "tapau 2 nasi lemak"],
+    "打包 2 鸡饭 17": [17, "打包 2 鸡饭"],
+    "mamak 2 roti canai 5": [5, "mamak 2 roti canai"],
+    "dinner 3 dish 1 soup 45": [45, "dinner 3 dish 1 soup"],
+    "bought 10 nasi lemak 8.40": [8.4, "bought 10 nasi lemak"],
+    "2 chicken rice, 17": [17, "2 chicken rice"],
+    "2 burgers, coffee 15": [15, "2 burgers, coffee"],
+    "2 nasi lemak, 3 teh, total 15": [15, "2 nasi lemak, 3 teh"],
+  }, (message) => { const { amount, note } = only(message); return [amount, note]; });
+  each({
+    "kopi 2 roti 3": [[2, "kopi"], [3, "roti"]],
+    "lunch 8 snacks 5": [[8, "lunch"], [5, "snacks"]],
+    "lunch 4 coffee 2 parking 20": [[4, "lunch"], [2, "coffee"], [20, "parking"]],
+    "lunch 2 chicken rice 17 dinner 20": [[17, "lunch 2 chicken rice"], [20, "dinner"]],
+    "12 lunch, 5 drinks": [[12, "lunch"], [5, "drinks"]],
+  }, (message) => records(message).map(({ amount, note }) => [amount, note]));
 });
 
 test("several things in one message are several records", () => {
@@ -130,7 +201,33 @@ test("several things in one message are several records", () => {
     "吃面八块钱然后喝咖啡五块钱": [[8, "吃面"], [5, "喝咖啡"]],
     "1. 午餐 12 2. 晚餐 15": [[12, "午餐"], [15, "晚餐"]],
     "1.午餐12 2.晚餐15": [[12, "午餐"], [15, "晚餐"]],
+    // Without a comma, and with things it doesn't know
+    "nasi lemak 5.50 milo ais 2.20": [[5.5, "nasi lemak"], [2.2, "milo ais"]],
+    "lunch 12 coffee 5 lego 50": [[12, "lunch"], [5, "coffee"], [50, "lego"]],
+    "tnb 150 air selangor 30 unifi 129": [[150, "tnb"], [30, "air selangor"], [129, "unifi"]],
+    "aeon milk 6.50 bread 4.20 eggs 12": [[6.5, "aeon milk"], [4.2, "bread"], [12, "eggs"]],
+    "breakfast 8 groceries 120": [[8, "breakfast"], [120, "groceries"]],
+    "zus 12.90 tealive 10.90": [[12.9, "zus"], [10.9, "tealive"]],
+    "lunch 15 sst 1": [[15, "lunch"], [1, "sst"]],
+    "2份早餐 一份8块 一份10块": [[8, "2份早餐 一份"], [10, "一份"]],
   }, (message) => records(message).map(({ amount, note }) => [amount, note]));
+});
+
+test("a total is not one more thing; what it came to in the end counts", () => {
+  each({
+    "午餐12块咖啡5块一共17块": [12, 5],
+    "lunch rm12 coffee rm5 total rm17": [12, 5],
+    "lunch 12 dinner 20 total 32": [12, 20],
+    "一共17，午餐12，咖啡5": [12, 5],
+    "午餐12 咖啡5 = 17": [12, 5],
+    "午餐12，咖啡5，一共17，停车3": [12, 5, 3],
+    "subtotal 30 sst 1.80 total 31.80": [31.8],
+    "shoes 100 after discount 80": [80],
+    "鞋子原价100，折后80": [80],
+    "lunch rm25 now rm20": [20],
+    "salary 5000 after tax 4500": [4500],
+    "lunch 12, now dinner 20": [12, 20],
+  }, (message) => records(message).map(({ amount }) => amount));
 });
 
 test("one thing stays one record", () => {
@@ -156,6 +253,16 @@ test("what came in is income, what went out is an expense", () => {
     "income tax 500": -500, "car loan interest 300": -300, "贷款利息 500": -500, "hire freelance designer 500": -500, "给员工工资 1500": -1500,
     "paid salary to maid 1500": -1500, "给妈妈 200": -200, "还 Ali 50": -50, "给红包 50": -50, "发红包 50": -50, "外卖 25": -25, "won ton mee 8": -8,
     "买彩票 20": -20, "退烧药 15": -15, "got lunch from mcd 12": -12, "借给朋友 200": -200,
+    // To or for somebody, not to me
+    "给我妈500": -500, "转给我妈500": -500, "还我朋友 50": -50, "还钱给我爸 300": -300, "借给我朋友 200": -200, "给我孩子买奶粉 60": -60, "给我的猫买猫粮 50": -50,
+    "给我三哥 100": -100, "给我三百": 300, "妈妈给我的零用钱 50": 50, "我妈给我500": 500, "阿明还钱给我 50": 50, "还我的信用卡 500": -500,
+    "妈妈给我买菜钱 200": 200, "妈妈给我买了鞋 200": -200, "跟我妈借了200": 200, "阿明跟我借了200": -200, "朋友向我借了200": -200, "阿明借我200": 200,
+    "mum sent me 200": 200, "transfer to mum 500": -500, "ang pow from boss 50": 50, "ang pow for wedding 100": -100, "ang pow to niece 20": -20,
+    // A bill, wages for somebody, interest to pay
+    "收到水电费账单 120": -120, "received tnb bill 150": -150, "收到客户付款 500": 500, "maid salary 1500": -1500, "女佣工资 1500": -1500, "salary for maid 1500": -1500,
+    "credit card interest 50": -50, "信用卡利息 50": -50, "fd interest 200": 200, "payday 3000": 3000, "payday lunch 15": -15, "gaji 3000": 3000,
+    // 卖 in other words
+    "卖掉旧手机 300": 300, "卖车 20000": 20000, "早餐烧卖 6.5": -6.5, "小卖部 零食 5": -5, "专卖店 鞋 200": -200, "大卖场 买菜 80": -80, "贩卖机 3": -3,
   }, (message) => signed(only(message)));
 
   const income = (message) => records(message).map(signed);
@@ -199,7 +306,20 @@ test("dates: relative, with the day first, and in words", () => {
     "周五晚餐 50": ["2026-10-30"],
     "上周五晚餐 50": ["2026-10-23"],
     "monday lunch 12": ["2026-10-26"],
+    "3 days ago lunch 12": ["2026-10-28"],
+    "两天前 午餐 12": ["2026-10-29"],
+    "2个星期前 午餐 12": ["2026-10-17"],
+    "1个月前 鞋子 120": ["2026-09-30"],
+    "ytd lunch 12": ["2026-10-30"],
+    "yesterday's lunch 12": ["2026-10-30"],
+    "1号房租1200": ["2026-10-01"],
+    "5号房贷 1500": ["2026-10-05"],
+    "5号店租 1500": ["2026-10-05"],
+    "gift 100 3/12": ["2026-12-03"],
     // Not dates
+    "24/7 gym 100": ["2026-10-31"],
+    "laptop instalment 3/12 250": ["2026-10-31"],
+    "两年前买的手机 修理 200": ["2026-10-31"],
     "7-11 snacks 8": ["2026-10-31"],
     "3-4 pax 60": ["2026-10-31"],
     "1/2 chicken 15": ["2026-10-31"],
@@ -314,9 +434,50 @@ test("questions: the time they are about", () => {
     "how much in 2025": ["2025-01-01", "2025-12-31"],
     "去年花了多少": ["2025-01-01", "2025-12-31"],
     "all time total": ["0000-01-01", "9999-12-31"],
+    "report for 2024": ["2024-01-01", "2024-12-31"],
+    "2024 total": ["2024-01-01", "2024-12-31"],
+    "2 weeks ago how much": ["2026-10-12", "2026-10-18"],
+    "3个月前花了多少": ["2026-07-01", "2026-07-31"],
+    "3天前花了多少": ["2026-10-28", "2026-10-28"],
+    "how much in march last year": ["2025-03-01", "2025-03-31"],
+    "how much last march": ["2026-03-01", "2026-03-31"],
+    "how much last oct": ["2025-10-01", "2025-10-31"],
+    "这个月还剩多少钱": MONTH,
   }, asks());
   each({ "12月花了多少": ["2026-12-01", "2026-12-31"], "1月花了多少": ["2027-01-01", "2027-01-31"] }, asks({ today: "2027-01-02" }));
   assert.deepEqual(parse("这个季度花了多少"), { kind: "unclear", why: "period", text: "季度" });
+});
+
+test("questions: from one time to another, and up to now", () => {
+  each({
+    "8月到10月花了多少": ["2026-08-01", "2026-10-31"],
+    "how much from august to october": ["2026-08-01", "2026-10-31"],
+    "aug - oct total": ["2026-08-01", "2026-10-31"],
+    "11月到2月花了多少": ["2025-11-01", "2026-02-28"],
+    "10月到12月花了多少": ["2025-10-01", "2025-12-31"], // December is still to come this year
+    "2025年8月到10月花了多少": ["2025-08-01", "2025-10-31"],
+    "from august to october 2025": ["2025-08-01", "2025-10-31"],
+    "nov 2025 to jan 2026 total": ["2025-11-01", "2026-01-31"],
+    "2024到2025花了多少": ["2024-01-01", "2025-12-31"],
+    "10月5日到10日花了多少": ["2026-10-05", "2026-10-10"],
+    "9月1日到10日花了多少": ["2026-09-01", "2026-09-10"],
+    "how much 5-10 oct": ["2026-10-05", "2026-10-10"],
+    "how much from oct 5 to 10": ["2026-10-05", "2026-10-10"],
+    "5/10到10/10花了多少": ["2026-10-05", "2026-10-10"],
+    "周一到周五花了多少": ["2026-10-26", "2026-10-30"],
+    "8月和9月花了多少": ["2026-08-01", "2026-09-30"],
+    "昨天和今天花了多少": ["2026-10-30", "2026-10-31"],
+    "how much have I spent since august": ["2026-08-01", "2026-10-31"],
+    "从8月到现在花了多少": ["2026-08-01", "2026-10-31"],
+    "how much since 5 oct": ["2026-10-05", "2026-10-31"],
+    "从1号到今天花了多少": ["2026-10-01", "2026-10-31"],
+    "how much between august and october": ["2026-08-01", "2026-10-31"],
+  }, asks());
+  // On a Wednesday, Friday is still to come.
+  assert.deepEqual(asks({ today: "2026-10-28" })("周一到周五花了多少"), ["2026-10-26", "2026-10-28"]);
+  for (const message of ["how much in q3", "6月和8月花了多少", "8月之前花了多少", "how much before august", "最近几天花了多少", "last few days total"]) {
+    assert.deepEqual([parse(message).kind, parse(message).why], ["unclear", "period"], message);
+  }
 });
 
 test("questions: what they are about", () => {
@@ -343,6 +504,20 @@ test("questions: what they are about", () => {
   }, asks({ categories: CHINESE }));
   assert.deepEqual(asks({ categories: categories("Parents", "Rent") })("how much rent"), [...OCTOBER, "(Rent)"]);
   assert.deepEqual(asks({ categories: categories("Car", "Petrol") })("这个月加油花了多少"), [...OCTOBER, "(Petrol)"]);
+  each({
+    // Several categories are added up.
+    "how much on food and transport": [...OCTOBER, "(Food + Transport)"],
+    "how much on fish and chips": [...OCTOBER, "fish"],
+    // More than the name of a category
+    "phone bill this month": [...OCTOBER, "phone bill"],
+    "how much on dog food": [...OCTOBER, "dog food"],
+    "how much on bills": [...OCTOBER, "(Bills)"],
+    // Income, or not
+    "how much did I get paid this month": [...OCTOBER, "income"],
+    "how much did i spend on make up": [...OCTOBER, "make up"],
+    "how much income tax": [...OCTOBER, "income tax"],
+    "这个月收入和支出多少": OCTOBER,
+  }, asks({ categories: categories("Food", "Transport", "Bills") }));
 });
 
 test("an iPhone's ’ is read like '", () => {
@@ -377,6 +552,12 @@ test("answers count the days of the period, by date", () => {
   // No note mentions petrol: the category it belongs to, and that no note does.
   assert.deepEqual(answer("这个月加油花了多少"), { expense: 50, revenue: 0, net: -50, count: 1, by: "category", name: "Transport", unsaid: "加油" });
   assert.deepEqual(answer("这个月乐高花了多少"), { expense: 0, revenue: 0, net: 0, count: 0, by: "words", word: "乐高", all });
+  // Two categories together; and a note with more than the name of one.
+  assert.deepEqual(answer("how much on food and transport"), { expense: 73.3, revenue: 0, net: -73.3, count: 4, by: "category", name: "Food + Transport" });
+  const party = [{ type: "expense", amount: 90, dateISO: "2026-10-10", categoryId: "Food", note: "Birthday food" }, ...transactions];
+  const about = (message) => { const { expense, by } = answerQuestion(parse(message, { transactions: party }), { transactions: party }); return [expense, by]; };
+  assert.deepEqual(about("how much on birthday food"), [90, "words"]);
+  assert.deepEqual(about("how much on christmas food"), [113.3, "category"]); // no note says that
   // Income asked for: only that is counted.
   assert.deepEqual(answer("这个月收入多少"), { expense: 0, revenue: 3000, net: 3000, count: 1, by: "all" });
 });
@@ -392,5 +573,7 @@ test("a very long message is read quickly", () => {
   records("鸡饭 12，".repeat(5000));
   parse("9".repeat(5000));
   parse(`${"a ".repeat(5000)}?`);
+  parse(`how much ${"8月到10月,".repeat(500)}`);
+  parse(`how much ${"a and b, ".repeat(500)}`);
   assert.ok(performance.now() - start < 1500);
 });

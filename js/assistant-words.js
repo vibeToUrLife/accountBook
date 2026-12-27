@@ -11,15 +11,17 @@ const FRESH = [
   "meat, 猪肉, 鸡肉, 牛肉, 肉",
   "egg, 鸡蛋",
   "milk, 牛奶, 鲜奶",
+  "sauce, sambal, 辣椒酱, 老干妈",
 ];
 
 const list = (text) => text.split(",").map((word) => word.trim()).filter(Boolean);
 
 /**
  * One kind of category each. `names`: what a category for it may be called. `things`: one
- * line per thing, with the words that mean the same. `places` say less than a thing does
- * ("hospital parking" is parking), and `verbs` least. A word may be in two: the first
- * there is a category for counts (买菜: groceries, else food).
+ * line per thing, with the words that mean the same. `meals` are things too, made up of
+ * others. `places` say less than a thing does ("hospital parking" is parking), and `verbs`
+ * least. A word may be in two: the first there is a category for counts (买菜: groceries,
+ * else food).
  */
 const GROUPS = {
   groceries: {
@@ -32,30 +34,43 @@ const GROUPS = {
       "toothpaste, 牙膏, 牙刷",
       "shampoo, 洗发水, 沐浴露",
     ],
-    places: "supermarket, 超市, market, pasar, 巴刹, 菜市场, 菜市, aeon, lotus, 莲花, tesco, giant, mydin, speedmart, 便利店",
+    places: "supermarket, 超市, market, pasar, 巴刹, 菜市场, 菜市, aeon, lotus, 莲花, tesco, giant, mydin, speedmart, econsave, jaya grocer, village grocer, 便利店",
     verbs: "",
   },
   food: {
     names: "food, meal, dining, eating out, restaurant, f&b, makan, 餐饮, 饮食, 吃饭, 伙食, 食物, 食品, 美食, 三餐, 吃喝, 外食, 餐费, 饭钱",
-    things: [
+    meals: [
       "breakfast, 早餐, 早饭, 早点",
       "lunch, 午餐, 午饭, 中餐, 中饭",
       "dinner, 晚餐, 晚饭",
       "supper, 宵夜, 夜宵, 消夜",
-      "coffee, kopi, 咖啡",
-      "milk tea, bubble tea, boba, 奶茶",
+      "brunch, 早午餐",
+      "tea time, 下午茶",
+      "takeaway, takeout, tapau, 外卖, 打包",
+      "kfc, 肯德基",
+      "mcd, mcdonald, 麦当劳",
+      "starbucks, 星巴克",
+    ],
+    things: [
+      "coffee, kopi, zus, 咖啡",
+      "milk tea, bubble tea, boba, tealive, chagee, 奶茶",
       "tea, teh, 茶",
       "drink, beverage, 饮料",
       "snack, 零食, 小吃",
       "dim sum, 点心",
-      "takeaway, takeout, tapau, 外卖, 打包",
       "grab food, food panda",
       "chicken rice, nasi ayam, 鸡饭",
       "nasi lemak, 椰浆饭",
       "nasi goreng, fried rice, 炒饭",
       "nasi, rice, 饭",
       "noodle, mee, laksa, 面",
-      "米粉, 河粉, 粿条, 粉",
+      "米粉, 河粉, 粿条, kuey teow, 粉",
+      "pasta, spaghetti, 意大利面, 意面",
+      "ramen, udon, 拉面, 乌冬",
+      "curry, kari, 咖喱",
+      "steak, 牛排, 牛扒",
+      "taco, burrito, kebab, shawarma",
+      "tofu, tauhu, 豆腐, 豆花",
       "bread, roti, bakery, 面包",
       "cake, 蛋糕",
       "burger, 汉堡",
@@ -86,9 +101,6 @@ const GROUPS = {
       "套餐, 快餐, 餐",
       "买菜",
       ...FRESH,
-      "kfc, 肯德基",
-      "mcd, mcdonald, 麦当劳",
-      "starbucks, 星巴克",
     ],
     places: "餐厅, 餐馆, 饭店, cafe, kopitiam, 茶餐室, 食堂, canteen, mamak",
     verbs: "eat, ate, 吃, 喝",
@@ -111,7 +123,7 @@ const GROUPS = {
       "uber",
       "买车",
     ],
-    places: "petrol station, 油站, 加油站, 车站",
+    places: "petrol station, petronas, petron, caltex, shell, 油站, 加油站, 车站",
     verbs: "",
   },
   shopping: {
@@ -148,9 +160,10 @@ const GROUPS = {
     names: "bill, utility, subscription, 账单, 水电, 水电费, 缴费, 订阅, 月费",
     things: [
       "electricity, electric bill, tnb, 电费",
-      "water bill, 水费",
+      "water bill, air selangor, syabas, 水费",
       "internet, wifi, unifi, 网费, 宽带",
       "phone bill, maxis, celcom, digi, hotlink, u mobile, 电话费, 话费, 手机费",
+      "astro",
       "top up, reload, 充值",
       "netflix",
       "spotify",
@@ -234,7 +247,7 @@ const GROUPS = {
     names: "beauty, grooming, 美容, 美发, 护肤, 打扮",
     things: [
       "haircut, salon, barber, 剪发, 理发, 剪头发, 洗头",
-      "skincare, cosmetic, makeup, 护肤品, 化妆品, 面膜",
+      "skincare, cosmetic, make up, 护肤品, 化妆品, 面膜",
       "manicure, 美甲",
       "hair perm, 烫发, 染发",
     ],
@@ -245,8 +258,8 @@ const GROUPS = {
     names: "family, parents, kids, baby, 家庭, 家用, 父母, 孩子, 小孩, 宝宝",
     things: [
       "parents, 父母, 爸妈, 家用",
-      "mum, mom, 妈妈",
-      "dad, 爸爸",
+      "mum, mom, 妈妈, 老妈, 我妈, 妈",
+      "dad, 爸爸, 老爸, 我爸, 爸",
       "milk powder, 奶粉",
       "diaper, 尿片, 尿布",
       "babysitter, nursery, 保姆, 托儿",
@@ -284,23 +297,23 @@ const GROUPS = {
 
 const LEVELS = { things: 3, names: 3, places: 2, verbs: 1 };
 
-// Every word, longest first: { word, group, level, thing } where `thing` lists the words
-// that mean the same. A word that names both a category and a place ("school") says as
-// much as the place does.
+// Every word, longest first: { word, group, level, thing, meal } where `thing` lists the
+// words that mean the same. A word that names both a category and a place ("school") says
+// as much as the place does.
 const WORDS = [];
 // The names categories go by: { word, group }, longest first.
 const CATEGORY_NAMES = [];
 
-for (const [group, { names, things, places, verbs }] of Object.entries(GROUPS)) {
+for (const [group, { names, meals = [], things, places, verbs }] of Object.entries(GROUPS)) {
   const seen = new Set();
-  const add = (level, words, thing = null) => {
+  const add = (level, words, thing = null, meal = false) => {
     for (const word of words) {
       if (seen.has(word)) continue;
       seen.add(word);
-      WORDS.push({ word, group, level: LEVELS[level], thing: thing || [word] });
+      WORDS.push({ word, group, level: LEVELS[level], thing: thing || [word], meal });
     }
   };
-  for (const line of things) add("things", list(line), list(line));
+  for (const line of [...meals, ...things]) add("things", list(line), list(line), meals.includes(line));
   add("places", list(places));
   add("verbs", list(verbs));
   add("names", list(names));

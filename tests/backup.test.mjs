@@ -1,7 +1,7 @@
 // Restoring from a backup file: links survive, junk is dropped, nothing runs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseBackup, cleanCurrencySymbol, exportRecord } from "../js/backup.js";
+import { parseBackup, missingContributions, cleanCurrencySymbol, exportRecord } from "../js/backup.js";
 
 let counter = 0;
 const opts = { today: "2026-10-31", newId: () => `new${++counter}` };
@@ -119,6 +119,19 @@ test("goal deposits, templates and recurring progress are restored", () => {
   assert.equal(out.templates[0].data.label, "Car");
   assert.equal(out.recurringRules[0].data.lastPostedMonth, "2026-10");
   assert.equal(out.recurringRules[0].data.startISO, "2026-08-15");
+});
+
+test("a goal keeps the deposits made since the backup: only the missing ones are added", () => {
+  const deposit = (id, amount, dateISO) => ({ id, amount, kind: "deposit", dateISO, note: "", createdAtISO: `${dateISO}T04:00:00.000Z` });
+  const [old, since] = [deposit("k1", 300, "2026-09-01"), deposit("k2", 150, "2026-10-20")];
+  const fromFile = (contributions) => parseBackup({ categories: [], transactions: [], savingsGoals: [{ id: "g1", name: "Trip", contributions }] }, opts).savingsGoals[0].data.contributions;
+  assert.deepEqual(missingContributions(fromFile([old]), [old, since]), []);
+  assert.deepEqual(missingContributions(fromFile([old]), [since]), [old], "deleted since the backup");
+  assert.deepEqual(missingContributions(fromFile([old]), undefined), [old]);
+  // Without an id it gets a new one each time the file is read: still the same deposit.
+  const nameless = { ...old, id: undefined };
+  assert.deepEqual(missingContributions(fromFile([nameless]), [old]), []);
+  assert.deepEqual(missingContributions(fromFile([nameless]), fromFile([nameless])), []);
 });
 
 test("createdAt is read back from ISO strings and from Firestore's {seconds, nanoseconds}", () => {

@@ -2,7 +2,7 @@
 // questions about it. js/assistant-parser.js reads the messages.
 import { t, getLang, locale } from "../i18n.js?v=10"; // query must match app.js so both share one module instance
 import { isComposingKey } from "../../utils.js?v=12";
-import { answerQuestion, parseMessage } from "../assistant-parser.js?v=5";
+import { answerQuestion, parseMessage } from "../assistant-parser.js?v=6";
 
 export function createAssistant(ctx) {
   const { els, money, icon, todayISO, categoryLabel, saveTransaction, undoNewRecords, openEditModal, showUndoToast } = ctx;
@@ -54,7 +54,7 @@ export function createAssistant(ctx) {
     if (read.kind === "question" && ctx.recordsArrived) return answer(read);
 
     giveBack(message);
-    if (read.kind === "question") say(t("Your data is still loading. Try again in a moment."));
+    if (read.kind === "question" || (read.kind === "records" && !ctx.categoriesArrived)) say(t("Your data is still loading. Try again in a moment."));
     else if (read.kind === "records") say(t("No categories yet. Please add a category first."));
     else if (read.why === "date") say(t("There is no {date}. Please check the date.", { date: read.text }));
     else if (read.why === "period") say(t('"{period}" is not a time I can add up. Ask about a day, a week, a month or a year.', { period: read.text }));

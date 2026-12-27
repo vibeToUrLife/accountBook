@@ -51,14 +51,21 @@ app("a backup restores everything it was made from, into an empty account and ov
   for (const c of COLLECTIONS) check(`the same ${c}`, JSON.stringify(sorted(after[c])) === JSON.stringify(sorted(before[c])), `${JSON.stringify(after[c])} instead of ${JSON.stringify(before[c])}`);
   await ctx.close();
 
-  // Changed since the backup: a later month's budget and a photo. The budgets are as in
-  // the file again; the photo count, which the file doesn't have, stays.
-  await page.evaluate((u) => {
+  // Changed since the backup: a later month's budget, a photo and a deposit. The budgets are
+  // as in the file again; the photo count, which the file doesn't have, and the deposit stay.
+  const deposits = async (p) => (await docs(p, U + "savingsGoals/")).g1.contributions.map((c) => `${c.id} ${c.amount}`).join(", ");
+  const since = { id: "k2", amount: 150, kind: "deposit", dateISO: "2026-10-20", note: "", createdAtISO: "2026-10-20T04:00:00.000Z" };
+  await page.evaluate(([u, k1, k2]) => {
     window.__otherDevice(u + "categories/c1", { name: "Eating out", monthlyBudgets: { "2026-11": 900 } });
     window.__otherDevice(u + "transactions/t1", { amount: 99, receiptCount: 2 });
-  }, U);
+    window.__otherDevice(u + "savingsGoals/g1", { name: "Japan", contributions: [k1, k2] });
+  }, [U, before.savingsGoals.g1.contributions[0], since]);
   await restore(page, file.text);
   const again = await all(page);
+  check("the goal too, with the deposit made since", again.savingsGoals.g1.name === "Trip" && (await deposits(page)) === "k1 200, k2 150", `${again.savingsGoals.g1.name}: ${await deposits(page)}`);
+  await page.evaluate(([u, k2]) => window.__otherDevice(u + "savingsGoals/g1", { contributions: [k2] }), [U, since]);
+  await restore(page, file.text);
+  check("a deposit deleted since is back", (await deposits(page)) === "k2 150, k1 200", await deposits(page));
   check("the category as in the file", again.categories.c1.name === "Food" && JSON.stringify(again.categories.c1.monthlyBudgets) === '{"2026-09":450,"2026-10":500}', JSON.stringify(again.categories.c1));
   check("the record too, with its photos", again.transactions.t1.amount === 12.5 && again.transactions.t1.receiptCount === 2, JSON.stringify(again.transactions.t1));
 });
@@ -88,13 +95,16 @@ app("a file that isn't a backup, or that the server refuses: said in the app's l
   check("in English after switching", (await error()).startsWith("Not everything in the backup was saved."), await error());
 });
 
-app("nothing is exported while a list is still missing", { seed: EVERYTHING, init: `window.__LISTEN_ERRORS = { "${U}debts": "unavailable" };` }, async (page, check) => {
+app("nothing is exported or restored while a list is still missing", { seed: EVERYTHING, init: `window.__LISTEN_ERRORS = { "${U}debts": "unavailable" };` }, async (page, check) => {
   let downloads = 0;
   page.on("download", () => downloads++);
   await view(page, "settings");
   await page.click("#exportJsonBtn");
   await settle(page);
   check("it says why", /still loading/.test(await page.textContent("#backupError")) && downloads === 0, `${downloads}: ${await page.textContent("#backupError")}`);
+  await page.evaluate(() => { document.getElementById("backupError").textContent = ""; });
+  await restore(page, { categories: [{ id: "c9", name: "Pets" }], transactions: [] });
+  check("nor restored", /still loading/.test(await page.textContent("#backupError")) && !(await docs(page, U + "categories/")).c9, await page.textContent("#backupError"));
 });
 
 // The share sheet of the iPhone's home-screen app: a file can be saved there.
