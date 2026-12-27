@@ -602,6 +602,7 @@ const WATCH_SPLASH = `(${() => {
       bg: st.backgroundColor, image: st.backgroundImage.slice(0, 15),
       colours: +getComputedStyle(el, "::before").opacity, logo: +getComputedStyle(el.querySelector(".splash-logo")).opacity,
       ui: ["authCard", "appContent"].some((id) => { const box = document.getElementById(id); return !!box && !box.hidden; }),
+      fading: document.getAnimations().find((a) => a.animationName === "splash-fade-in" && a.effect.target.matches(".splash-logo"))?.currentTime,
     };
   };
   const firstFrame = () => {
@@ -612,7 +613,7 @@ const WATCH_SPLASH = `(${() => {
   requestAnimationFrame(firstFrame);
   document.addEventListener("app-ready", () => {
     s.ready = performance.now();
-    s.rowsAtReady = document.querySelectorAll("#txTbody tr").length;
+    s.categoriesAtReady = document.querySelectorAll('#txCategory option[value]:not([value=""])').length;
   });
   new MutationObserver(() => {
     const c = document.documentElement.classList;
@@ -630,7 +631,7 @@ const directGoogleHere = (base) => [["**/firebase-config.js*", async (route) => 
   route.fulfill({ response, body: (await response.text()).replace('["accbook.vercel.app"]', `["accbook.vercel.app", "${host}"]`) });
 }]];
 
-test("launch screen: the logo first, gone once the records are drawn, never stuck", async () => {
+test("launch screen: the logo first, gone once the first page is drawn, never stuck", async () => {
   const check = checks();
   const seed = [...formSeed, tx("t1", "c1", 12, "expense", "2026-10-30", { categoryName: "Food" })];
   const cases = [
@@ -647,6 +648,8 @@ test("launch screen: the logo first, gone once the records are drawn, never stuc
     ["page arriving in pieces", { seed, path: "?arrive=slow" }, "Account Book"],
     // Past the 4 s mark with nothing drawn: it must wait rather than uncover just the header.
     ["Firebase Auth answers after 6 s", { seed, init: WATCH_SPLASH + "window.__AUTH_DELAY = 6000;" }, "Account Book"],
+    // Thousands of records: Firebase reads them from the phone one by one, for seconds.
+    ["the records take long", { seed, init: WATCH_SPLASH + `window.__HELD = ["${U}transactions"];` }, "Account Book"],
   ];
   for (const [label, opts, name] of cases) {
     const { ctx, page, errors } = await openApp(browser, base, { init: WATCH_SPLASH, ...opts, waitSignedIn: false });
@@ -671,7 +674,8 @@ test("launch screen: the logo first, gone once the records are drawn, never stuc
       check(`${label}: taken out of the page after its fade`, !s.inDom && s.gone - s.leaving >= 300, t);
       if (label.startsWith("iPhone home-screen app")) {
         // Same plain white as the iOS launch image and the frame iOS shows before the page draws.
-        check(`${label}: the first frame is plain white`, s.first.bg === "rgb(255, 255, 255)" && s.first.image === "none" && s.first.colours < 0.1 && s.first.logo < 0.1, t);
+        // (On a busy machine it can be a frame or two into the fade by the time it is looked at.)
+        check(`${label}: the first frame is plain white`, s.first.bg === "rgb(255, 255, 255)" && s.first.image === "none" && s.first.colours === s.first.logo && (s.first.logo < 0.1 || s.first.fading > 0), t);
         check(`${label}: then the colours and the logo fade in`, s.atLeaving.colours === 1 && s.atLeaving.logo === 1, t);
       } else {
         check(`${label}: colours and logo from the first frame`, s.first.image === "radial-gradient" && s.first.logo === 1, t);
@@ -680,7 +684,8 @@ test("launch screen: the logo first, gone once the records are drawn, never stuc
       check(`${label}: the app is drawn underneath when it goes`, s.atLeaving.ui, t);
       check(`${label}: goes right after that once the app is ready`, s.ready != null && s.leaving - Math.max(s.ready, s.shown + 800) < 300, t);
       if (label === "signed out") check(`${label}: the sign-in form is what's underneath`, s.signIn, t);
-      else check(`${label}: the records are drawn before it goes`, s.rowsAtReady >= 1, t);
+      else check(`${label}: Add Record has its categories before it goes`, s.categoriesAtReady >= 1, t);
+      if (label === "the records take long") check(`${label}: doesn't wait for them`, s.leaving - s.shown < 2000, t);
       if (label === "Firebase Auth answers after 6 s") check(`${label}: waits for it (no page with only the header at 4 s)`, s.leaving > 6000, t);
       if (label.endsWith("never answering")) check(`${label}: doesn't wait for it`, s.leaving - s.shown < 2000, t);
       check(`${label}: no "didn't load" message`, !(await page.evaluate(() => document.documentElement.classList.contains("splash-failed"))));

@@ -184,6 +184,11 @@ export function isComposingKey(e) {
   return !!e.isComposing || e.keyCode === 229;
 }
 
+/** Text the way a search compares it: ＧＲＡＢ is grab, and an iPhone's ’ is '. */
+export function searchable(text) {
+  return String(text ?? "").normalize("NFKC").toLowerCase().replace(/[‘’]/g, "'").trim();
+}
+
 /** Trim a value to a clean string. */
 export function normalizeText(s) {
   return String(s || "").trim();

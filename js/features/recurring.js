@@ -1,6 +1,6 @@
-// Recurring Transactions feature module. The core's listeners call
-// markTransactionsLoaded/markRecurringLoaded + autoRun(), and the app calls
-// autoRun() again when it comes back to the foreground or online.
+// Recurring Transactions feature module. The core's listeners call markRecurringLoaded()
+// and autoRun(), and the app calls autoRun() again when it comes back to the foreground or
+// online.
 //
 // Each rule remembers the last month it was recorded for (`lastPostedMonth`,
 // "YYYY-MM"). A run records every month after that whose day has arrived, so a
@@ -8,7 +8,7 @@
 // on the 31st lands on the last day of shorter months. The record for one month
 // has a fixed id, written inside a transaction that first checks the server, so
 // two tabs or devices never record the same month twice.
-import { t, setText } from "../i18n.js?v=9"; // query must match app.js so both share one module instance
+import { t, setText } from "../i18n.js?v=10"; // query must match app.js so both share one module instance
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -96,12 +96,10 @@ export function createRecurring(ctx) {
   const { setDoc, doc, serverTimestamp, batch, runTransaction } = firestore;
 
   let recurringLoaded = false;
-  let transactionsLoaded = false;
   let running = null; // the run under way (a promise)
   let retryAfter = 0; // after a failed run (usually offline), wait before trying again
 
   function markRecurringLoaded() { recurringLoaded = true; }
-  function markTransactionsLoaded() { transactionsLoaded = true; }
 
   function renderRecurringRules() {
     const container = document.getElementById("recurringContainer");
@@ -262,7 +260,7 @@ export function createRecurring(ctx) {
    * back online or to the foreground.
    */
   function autoRun({ force = false } = {}) {
-    if (!recurringLoaded || !transactionsLoaded || !ctx.uid || running) return;
+    if (!recurringLoaded || !ctx.recordsArrived || !ctx.uid || running) return;
     if (!force && Date.now() < retryAfter) return;
     run(true).then(() => { retryAfter = 0; }, () => { retryAfter = Date.now() + 60000; });
   }
@@ -275,7 +273,7 @@ export function createRecurring(ctx) {
   }
 
   async function runDueRecurring() {
-    if (!recurringLoaded || !transactionsLoaded) return;
+    if (!recurringLoaded || !ctx.recordsArrived) return showRunStatus(() => t("Your data is still loading. Try again in a moment."));
     if (!ctx.recurringRules.length) return showRunStatus(() => t("No recurring rules yet."));
     const btn = document.getElementById("runRecurringBtn");
     btn.disabled = true;
@@ -295,6 +293,6 @@ export function createRecurring(ctx) {
 
   return {
     renderRecurringRules, addRecurringRule, deleteRecurringRule, runDueRecurring, showRunStatus,
-    autoRun, markRecurringLoaded, markTransactionsLoaded,
+    autoRun, markRecurringLoaded,
   };
 }

@@ -2,8 +2,8 @@
 // A checklist timeline of things you want to achieve (not just money) by a
 // certain age. Items are sorted into a timeline by their target age; each can
 // be ticked off when achieved, edited in place, or removed.
-import { t as tr } from "../i18n.js?v=9"; // query must match app.js so both share one module instance
-import { readSetting, saveSetting } from "../../utils.js?v=11";
+import { t as tr } from "../i18n.js?v=10"; // query must match app.js so both share one module instance
+import { readSetting, saveSetting } from "../../utils.js?v=12";
 export function createTargets(ctx) {
   const { icon, escapeHtml, normalizeText, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
   const { setDoc, updateDoc, doc, serverTimestamp } = firestore;
@@ -158,7 +158,7 @@ export function createTargets(ctx) {
         <input class="target-edit-input" type="text" maxlength="80" data-edit-text
           value="${escapeHtml(String(draft.text))}"
           placeholder="${tr("What do you want to achieve?")}" aria-label="${tr("Target description")}" />
-        <input class="target-edit-input target-edit-age" type="number" min="1" max="120" step="1"
+        <input class="target-edit-input target-edit-age" type="number" inputmode="numeric" min="1" max="120" step="1"
           data-edit-age value="${escapeHtml(String(draft.age))}"
           placeholder="${tr("Age")}" aria-label="${tr("Target age")}" />
       </div>

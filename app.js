@@ -34,21 +34,22 @@ import {
   isComposingKey,
   readSetting,
   saveSetting,
-} from "./utils.js?v=11";
+  searchable,
+} from "./utils.js?v=12";
 
-import { createDebts } from "./js/features/debts.js?v=9";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=9";
-import { createGoals } from "./js/features/goals.js?v=10";
-import { createTargets } from "./js/features/targets.js?v=9";
-import { createTemplates } from "./js/features/templates.js?v=10";
-import { createReceipts } from "./js/features/receipts.js?v=10";
-import { createRecurring } from "./js/features/recurring.js?v=9";
-import { createUpcoming } from "./js/features/upcoming.js?v=9";
-import { createAssistant } from "./js/features/assistant.js?v=5";
-import { createReport } from "./js/features/report.js?v=3";
-import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpending } from "./js/totals.js?v=2";
-import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=9";
-import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=5";
+import { createDebts } from "./js/features/debts.js?v=10";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=10";
+import { createGoals } from "./js/features/goals.js?v=11";
+import { createTargets } from "./js/features/targets.js?v=10";
+import { createTemplates } from "./js/features/templates.js?v=11";
+import { createReceipts } from "./js/features/receipts.js?v=11";
+import { createRecurring } from "./js/features/recurring.js?v=10";
+import { createUpcoming } from "./js/features/upcoming.js?v=10";
+import { createAssistant } from "./js/features/assistant.js?v=6";
+import { createReport } from "./js/features/report.js?v=4";
+import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpending } from "./js/totals.js?v=3";
+import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=10";
+import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=6";
 import { readReceipt } from "./js/receipt-text.js?v=1";
 import { isIosHomeScreenApp } from "./js/google-signin.js?v=1";
 
@@ -208,6 +209,7 @@ const els = {
   receiptTextResult: document.getElementById("receiptTextResult"),
   receiptApplyBtn: document.getElementById("receiptApplyBtn"),
   receiptRetryBtn: document.getElementById("receiptRetryBtn"),
+  recordsLoading: document.getElementById("recordsLoading"),
   backupStatus: document.getElementById("backupStatus"),
   backupError: document.getElementById("backupError"),
   insightsContent: document.getElementById("insightsContent"),
@@ -600,6 +602,7 @@ const ctx = {
   get targets() { return targets; },
   get recurringRules() { return recurringRules; },
   get templates() { return templates; },
+  get recordsArrived() { return recordsArrived; },
   get uid() { return uid; },
   get currencySymbol() { return currencySymbol; },
   get lastUsedCategoryId() { return lastUsedCategoryId; },
@@ -616,6 +619,7 @@ const ctx = {
   showUndoToast,
   showConfirmToast,
   saveInBackground,
+  saveFile,
   deleteWithUndo,
   saveTransaction,
   undoNewRecords,
@@ -741,7 +745,7 @@ function undoLastChange() {
   try {
     toast.onUndo();
   } catch (err) {
-    setAppError(() => friendlyDbError(err));
+    saveFailed(err);
   }
 }
 
@@ -758,12 +762,15 @@ function showUndoToast({ message, onUndo, onExpire, background = false }) {
 
 // ─── "Are you sure?" prompt ───
 let answerConfirm = null; // answers the prompt that is open
+let askedFrom = null; // where the focus was: after a No it goes back there
 
 function closeConfirm(answer) {
   const resolve = answerConfirm;
   answerConfirm = null;
   els.confirmBackdrop.hidden = true;
   els.confirmToast.hidden = true;
+  if (!answer && askedFrom?.isConnected) askedFrom.focus({ preventScroll: true });
+  askedFrom = null;
   resolve?.(answer);
 }
 
@@ -784,6 +791,7 @@ function showConfirmToast(message, { confirmLabel, danger = true } = {}) {
   els.confirmYesBtn.classList.toggle("btn-danger", danger);
   els.confirmBackdrop.hidden = false;
   els.confirmToast.hidden = false;
+  askedFrom = document.activeElement;
   els.confirmNoBtn.focus();
   return new Promise((resolve) => { answerConfirm = resolve; });
 }
@@ -797,7 +805,27 @@ function showConfirmToast(message, { confirmLabel, danger = true } = {}) {
  * twice. A write the server refuses is undone on screen, and the reason shown.
  */
 function saveInBackground(write) {
-  write.catch((err) => setAppError(() => friendlyDbError(err)));
+  write.catch(saveFailed);
+}
+
+function saveFailed(err) {
+  // "unavailable" isn't about the connection here: the phone's own copy couldn't be written.
+  if (err.code === "unavailable" || hasStopped(err)) offerReload();
+  else setAppError(() => friendlyDbError(err));
+}
+
+// When the storage fails under Firebase (an iPhone can take it away from an app in the
+// background) it stops for good: every call throws from then on.
+const hasStopped = (err) => String(err?.message).includes("INTERNAL ASSERTION FAILED");
+const storageFailed = () => t("This device's storage failed, so the last change may not be saved. Reload the app, then check.");
+
+async function offerReload() {
+  if (await showConfirmToast(storageFailed(), { confirmLabel: t("Reload"), danger: false })) location.reload();
+}
+
+// Without this, a tap on Record or Delete would then do nothing at all.
+function onUncaught({ reason, error }) {
+  if (hasStopped(reason ?? error)) offerReload();
 }
 
 // An item from a listener as a document to write back. One added while offline has no
@@ -867,6 +895,7 @@ function friendlyDbError(err) {
   if (code === "not-found") {
     return t("Item not found (it may have been deleted in another tab).");
   }
+  if (hasStopped(err)) return storageFailed();
   // Not the error's own text: that is English, and written for developers.
   const reason = code || err?.name;
   return t("Operation failed.") + (reason ? ` (${reason})` : "");
@@ -977,7 +1006,7 @@ function applyAdvancedFilters(list) {
   const { dateFrom, dateTo, type, category, minAmount, maxAmount, tag } = filters;
   const min = minAmount !== "" ? parseFloat(minAmount) : null;
   const max = maxAmount !== "" ? parseFloat(maxAmount) : null;
-  const tagTerm = (tag || "").trim().toLowerCase();
+  const tagTerm = searchable(tag);
   return list.filter((t) => {
     if (dateFrom && t.dateISO < dateFrom) return false;
     if (dateTo && t.dateISO > dateTo) return false;
@@ -985,7 +1014,7 @@ function applyAdvancedFilters(list) {
     if (category && t.categoryId !== category) return false;
     if (min !== null && !isNaN(min) && t.amount < min) return false;
     if (max !== null && !isNaN(max) && t.amount > max) return false;
-    if (tagTerm && !(Array.isArray(t.tags) && t.tags.some((x) => x.includes(tagTerm)))) return false;
+    if (tagTerm && ![t.tags].flat().some((x) => searchable(x).includes(tagTerm))) return false;
     return true;
   });
 }
@@ -1027,15 +1056,9 @@ function renderFilterCategoryOptions() {
 // The records the Record List shows, all its pages, newest first (also what CSV export
 // writes).
 function listedTransactions() {
-  const term = searchTerm.trim().toLowerCase();
+  const term = searchable(searchTerm);
   let list = transactions;
-  if (term) {
-    list = list.filter((t) =>
-      (t.note || "").toLowerCase().includes(term) ||
-      categoryLabel(t).toLowerCase().includes(term) ||
-      (Array.isArray(t.tags) && t.tags.some((x) => x.includes(term)))
-    );
-  }
+  if (term) list = list.filter((tx) => [tx.note, categoryLabel(tx), tx.tags].flat().some((text) => searchable(text).includes(term)));
   if (activeCategoryId) list = list.filter((t) => t.categoryId === activeCategoryId);
   const day = (tx) => tx.dateISO || "";
   return applyAdvancedFilters(list).sort((a, b) => (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0));
@@ -1049,7 +1072,7 @@ function renderTransactionsTable() {
   }
   els.txTbody.innerHTML = "";
 
-  const term = searchTerm.trim().toLowerCase();
+  const term = searchTerm.trim();
   const filtered = listedTransactions();
   updateFilterSummary();
 
@@ -1079,7 +1102,7 @@ function renderTransactionsTable() {
 
   if (total === 0) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td colspan="6" class="muted">${t("No records found.")}</td>`;
+    tr.innerHTML = `<td colspan="6" class="muted">${recordsArrived ? t("No records found.") : t("Loading…")}</td>`;
     els.txTbody.appendChild(tr);
     if (tableWrap) requestAnimationFrame(() => { tableWrap.style.minHeight = ""; });
     return;
@@ -1208,6 +1231,8 @@ function categoryLabel({ categoryId, categoryName }) {
 
 const LISTEN_AGAIN_MS = 30000;
 const notArrived = new Set(); // the listeners that haven't had an answer yet
+let recordsArrived = false; // until then every total is 0
+const stillLoading = () => t("Your data is still loading. Try again in a moment.");
 
 /**
  * Follows a query or a document for as long as the page is open (signing out starts a new
@@ -1224,6 +1249,19 @@ function listen(target, onData) {
     signalAppReady(); // nothing more to wait for behind the launch screen
     if (err.code !== "permission-denied") setTimeout(listen, LISTEN_AGAIN_MS, target, onData);
   });
+}
+
+/** The records in a snapshot, the last added first. */
+function lastAddedFirst(docs) {
+  const rows = [];
+  for (const d of docs) {
+    const tx = { id: d.id, ...d.data() };
+    if (tx.createdAt === undefined) continue; // not a record of the app's
+    // null: added a moment ago or offline, so the server hasn't set the time yet.
+    const at = tx.createdAt ?? d.get("createdAt", { serverTimestamps: "estimate" });
+    rows.push({ tx, time: at?.toMillis?.() ?? 0 });
+  }
+  return rows.sort((a, b) => b.time - a.time).map(({ tx }) => tx);
 }
 
 function startListenersForUser(userId) {
@@ -1294,10 +1332,17 @@ function startListenersForUser(userId) {
 
     renderAll();
     renderLists();
+    // Add Record is complete now, so the app can be opened (queued after renderAll's
+    // frame, so it is drawn when the logo goes). The records may still take a while.
+    requestAnimationFrame(signalAppReady);
   });
 
-  listen(query(txCol, orderBy("createdAt", "desc")), (snap) => {
-    transactions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  // Sorted here rather than by Firestore (orderBy), which then reads the phone's own copy
+  // about 8 times slower: 6 s instead of 0.7 s for 6,000 records.
+  listen(txCol, (snap) => {
+    transactions = lastAddedFirst(snap.docs);
+    recordsArrived = true;
+    els.recordsLoading.hidden = true;
 
     // The record in the edit form was deleted on another device.
     if (editingTransactionId && !transactions.some((tx) => tx.id === editingTransactionId)) {
@@ -1307,9 +1352,6 @@ function startListenersForUser(userId) {
 
     fillStatsYears();
     renderAll();
-    // Queued after renderAll's frame, so the records are drawn when the logo goes.
-    requestAnimationFrame(signalAppReady);
-    recurring.markTransactionsLoaded();
     recurring.autoRun();
   });
 }
@@ -1721,15 +1763,11 @@ function renderBudgetRecordsModal(category) {
   `;
 
   // Newest first, filtered by search term and date
-  const term = budgetRecordsSearchTerm.toLowerCase();
+  const term = searchable(budgetRecordsSearchTerm);
   const dateFilter = budgetRecordsDateFilter;
   const newestFirst = [...records].sort((a, b) => (a.dateISO < b.dateISO ? 1 : a.dateISO > b.dateISO ? -1 : 0));
   const filtered = newestFirst.filter((tx) => {
-    if (term) {
-      const note = (tx.note || "").toLowerCase();
-      const date = (tx.dateISO || "").toLowerCase();
-      if (!note.includes(term) && !date.includes(term)) return false;
-    }
+    if (term && ![tx.note, tx.dateISO].some((text) => searchable(text).includes(term))) return false;
     if (dateFilter && tx.dateISO !== dateFilter) return false;
     return true;
   });
@@ -2793,7 +2831,7 @@ async function saveFile(name, type, content) {
 
 function exportDataAsJson() {
   // A list that hasn't arrived yet would be missing from the file.
-  const problem = notArrived.size ? () => t("Your data is still loading. Try again in a moment.") : undefined;
+  const problem = notArrived.size ? stillLoading : undefined;
   showMessage(els.backupStatus);
   showMessage(els.backupError, problem);
   if (problem) return;
@@ -3046,8 +3084,7 @@ function wireEvents() {
     els.quickAddFab.addEventListener("click", jumpToAddRecord);
   }
   document.addEventListener("keydown", (e) => {
-    // Not from behind an open dialog or prompt.
-    if (answerConfirm || document.querySelector(".edit-modal-overlay:not([hidden]), .receipt-lightbox:not([hidden])")) return;
+    if (dialogOnTop()) return; // not from behind it
     // Ignore when typing in an input/textarea/select or a modifier is held.
     const tag = (e.target && e.target.tagName) || "";
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || e.target?.isContentEditable;
@@ -3515,7 +3552,7 @@ function wireEvents() {
     els.exportCsvBtn.addEventListener("click", () => {
       const data = listedTransactions();
       if (data.length === 0) {
-        setAppError(() => t("No records to export."));
+        setAppError(recordsArrived ? () => t("No records to export.") : stillLoading);
         return;
       }
       setAppError();
@@ -3838,25 +3875,49 @@ function wireEvents() {
   els.confirmNoBtn.addEventListener("click", clearConfirmToast);
   els.confirmBackdrop.addEventListener("click", clearConfirmToast);
 
-  // Escape closes what is on top, one thing at a time. (While a Chinese keyboard's word
-  // list is open, Escape only closes that.)
   document.addEventListener("keydown", (e) => {
+    // Escape closes what is on top, one thing at a time. (While a Chinese keyboard's word
+    // list is open, it only closes that.)
     if (e.key === "Escape" && !isComposingKey(e) && !e.defaultPrevented) closeTopmost();
+    if (e.key === "Tab") keepFocusInDialog(e);
   });
 }
 
+// ─── Dialogs ───
+const DIALOGS = [ // what lies on top first
+  ["confirmToast", clearConfirmToast],
+  ["report", report.close],
+  ["receiptLightbox", closeLightbox],
+  ["editTxModal", closeEditModal], // it can sit over a budget's records
+  ["receiptViewerModal", closeReceiptViewer],
+  ["receiptModal", closeReceiptModal],
+  ["dayDetailModal", closeDayDetail],
+  ["budgetRecordsModal", closeBudgetRecordsModal],
+];
+const dialogOnTop = () => DIALOGS.find(([id]) => !document.getElementById(id).hidden);
+const focusBefore = {}; // where the focus was when Tab moved into a dialog, by its id
+
 function closeTopmost() {
-  const open = (id) => document.getElementById(id)?.hidden === false;
-  if (answerConfirm) clearConfirmToast();
-  else if (open("report")) report.close();
-  else if (open("receiptLightbox")) closeLightbox();
-  else if (open("editTxModal")) closeEditModal(); // it can sit over a budget's records
-  else if (open("receiptViewerModal")) closeReceiptViewer();
-  else if (open("receiptModal")) closeReceiptModal();
-  else if (open("dayDetailModal")) closeDayDetail();
-  else if (open("budgetRecordsModal")) closeBudgetRecordsModal();
-  else if (open("assistantPanel")) assistant.toggle(false);
+  const [id, close] = dialogOnTop() ?? [];
+  if (id) {
+    close();
+    if (focusBefore[id]?.isConnected) focusBefore[id].focus({ preventScroll: true });
+    delete focusBefore[id];
+  } else if (!els.assistantPanel.hidden) assistant.toggle(false);
   else if (editingCategoryId) cancelCategoryEdit();
+}
+
+/** Tab goes round inside the dialog on top, not to the page behind it. */
+function keepFocusInDialog(e) {
+  const [id] = dialogOnTop() ?? [];
+  if (!id) return;
+  const dialog = document.getElementById(id);
+  const stops = [...dialog.querySelectorAll("button, input, select, textarea, [tabindex='0']")].filter((el) => !el.disabled && el.getClientRects().length);
+  const at = document.activeElement;
+  if (!dialog.contains(at)) focusBefore[id] = at;
+  else if (at !== (e.shiftKey ? stops[0] : stops[stops.length - 1])) return;
+  e.preventDefault();
+  (e.shiftKey ? stops[stops.length - 1] : stops[0])?.focus();
 }
 
 /* ─── Language (EN / 中文) ─── */
@@ -3952,6 +4013,8 @@ async function main() {
     recurring.autoRun({ force: true });
   });
   window.addEventListener("online", () => recurring.autoRun({ force: true }));
+  window.addEventListener("error", onUncaught);
+  window.addEventListener("unhandledrejection", onUncaught);
 
   startupStage("Firebase");
   const init = await initFirebase();

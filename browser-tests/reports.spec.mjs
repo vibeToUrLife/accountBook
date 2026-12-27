@@ -261,6 +261,44 @@ app("monthly report: this month's records by date, ready to print", REPORT, asyn
   check("so does Close", !(await reportShown(page)));
 });
 
+// In an iPhone's home-screen app window.print() does nothing: a PDF goes to the share sheet.
+app("monthly report in the home-screen app on an iPhone: a real PDF file, to share, save or print", {
+  lang: "zh",
+  init: `${REPORT.init}
+    Object.defineProperty(navigator, "standalone", { value: true });
+    navigator.canShare = () => true;
+    navigator.share = async ({ files: [file] }) => { window.__shared = [file.name, file.type, new Uint8Array(await file.arrayBuffer())]; };`,
+  seed: [RM, cat("c1", "餐饮 🍜"), ...Array.from({ length: 90 }, (_, i) => tx("c1", 10 + i, `2026-10-${String(1 + (i % 31)).padStart(2, "0")}`, { note: i % 9 ? "午餐" : "跟朋友一起吃饭然后去看电影 https://example.com/" + "a".repeat(60) }))],
+}, async (page, check) => {
+  await view(page, "settings");
+  await page.click("#exportPdfBtn"); await settle(page, 300);
+  const file = await page.evaluate(async () => {
+    const [name, type, bytes] = window.__shared;
+    const text = Array.from(bytes, (b) => String.fromCharCode(b)).join("");
+    const at = Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text)?.[1]);
+    const starts = [...text.slice(at).matchAll(/(\d{10}) 00000 n /g)].map((m) => Number(m[1]));
+    const pages = [];
+    for (const m of text.matchAll(/DCTDecode\/Length (\d+)>>\nstream\n/g)) {
+      const from = m.index + m[0].length;
+      const picture = await createImageBitmap(new Blob([bytes.slice(from, from + Number(m[1]))], { type: "image/jpeg" }));
+      const canvas = Object.assign(document.createElement("canvas"), { width: 119, height: 168 });
+      const g = canvas.getContext("2d");
+      g.drawImage(picture, 0, 0, 119, 168);
+      const { data } = g.getImageData(0, 0, 119, 168);
+      const inked = (from, to) => { let n = 0; for (let i = from * 119 * 4; i < to * 119 * 4; i += 4) n += data[i] < 235; return n; };
+      pages.push({ size: `${picture.width}x${picture.height}`, top: inked(0, 7), ink: inked(7, 160) });
+    }
+    return { name, type, begins: text.slice(0, 8), objects: starts.length, wrong: starts.filter((s, i) => !text.startsWith(`${i + 1} 0 obj\n`, s)).length, count: Number(/\/Count (\d+)/.exec(text)[1]), pages, size: bytes.length };
+  });
+  check("a PDF with a name that says what it is", file.name === "2026-10 报表.pdf" && file.type === "application/pdf" && file.begins === "%PDF-1.4", JSON.stringify(file));
+  check("its parts are where it says", file.objects === 2 + 3 * file.count && !file.wrong, JSON.stringify(file));
+  check("90 records on several pages, each with text inside its margins", file.count >= 3 && file.pages.length === file.count && file.pages.every((p) => p.size === "1785x2526" && p.ink > 50 && !p.top), JSON.stringify(file));
+  check("no print dialog; the report stays open below", (await page.evaluate(() => window.__printed)) === 0 && (await reportShown(page)));
+  await page.evaluate(() => { window.__shared = null; });
+  await page.click("#reportPrintBtn"); await settle(page, 200);
+  check("the button does it again", (await page.evaluate(() => window.__shared?.[2].length)) > 10000);
+});
+
 app("monthly report: says why there is none, next to the button", { ...REPORT, lang: "zh" }, async (page, check) => {
   await view(page, "settings");
   await page.fill("#pdfReportMonth", "2025-01"); await page.click("#exportPdfBtn");

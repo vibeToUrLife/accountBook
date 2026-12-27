@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   roundMoney, monthlyBudgetFor, parsePositiveAmount, isRealDate, parseTags, csvCell, doubleTapGuard,
-  addAmountKey, amountKeysToCents, centsText, pastedAmountCents, readSetting, saveSetting,
+  searchable, addAmountKey, amountKeysToCents, centsText, pastedAmountCents, readSetting, saveSetting,
 } from "../utils.js";
 import { nextRenewalDate, subscriptionPaymentId } from "../js/features/subscriptions.js";
 import { goalSaved, goalProgress, monthlyNeeded, validateContribution } from "../js/features/goals.js";
@@ -30,6 +30,12 @@ test("parsePositiveAmount: whole cents, and nothing that rounds to 0", () => {
   for (const bad of ["", "0", "-5", "abc", Infinity]) assert.equal(parsePositiveAmount(bad), null, String(bad));
   assert.equal(parsePositiveAmount("999999999.99"), 999999999.99);
   assert.equal(parsePositiveAmount("1000000000"), null, "more than the keypad takes: a slip of the finger");
+});
+
+test("searchable: what an iPhone types finds what a computer typed", () => {
+  assert.equal(searchable(" McDonald’s "), searchable("mcdonald's"));
+  assert.equal(searchable("ＧＲＡＢ　Food"), "grab food");
+  assert.equal(searchable(undefined), "");
 });
 
 test("isRealDate: only days that exist, in the years the app can handle", () => {

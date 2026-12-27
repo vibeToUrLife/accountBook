@@ -520,3 +520,80 @@ app("CSV export: what the list shows, safe to open in a spreadsheet", {
   lines = await csv();
   check("searching by tag exports the records it finds", lines.length === 3, lines.join("\n"));
 });
+
+app("records still on their way: the app is open, and says so instead of showing nothing or 0", {
+  lang: "zh",
+  init: `window.__HELD = ["${U}transactions"];`,
+  seed: [RM, cat("c1", "Food", { budget: 100 }), tx("t1", "c1", 12, "expense", "2026-10-30", { note: "early" }),
+    [U + "recurring/r1", { categoryId: "c1", categoryName: "Food", type: "expense", amount: 5, note: "", dayOfMonth: 1, startISO: "2026-11-01", lastPostedMonth: "2026-10", createdAt: ts("2026-10-01T00:00:00Z") }]],
+}, async (page, check) => {
+  const waitFor = "数据还在加载，请稍后再试。";
+  await page.waitForSelector("html.splash-gone", { state: "attached" });
+  check("Add Record says nothing: nothing is missing there", !(await shown(page, "#recordsLoading")) && (await page.inputValue("#txCategory")) === "c1");
+  await page.fill("#txAmount", "3.50"); await page.fill("#txNote", "new"); await page.press("#txNote", "Enter"); await settle(page);
+  check("a record can be added", (await count(page, "transactions")) === 2 && (await shown(page, "#undoToast")));
+
+  for (const name of ["records", "budget", "stats", "insights", "dashboard"]) {
+    await view(page, name);
+    check(`${name}: loading`, (await shown(page, "#recordsLoading")) && (await page.textContent("#recordsLoading")) === "正在加载你的记录…");
+  }
+  await view(page, "records");
+  check("the list doesn't claim there are none", (await page.textContent("#txTbody")).trim() === "加载中…", await page.textContent("#txTbody"));
+  await page.click("#exportCsvBtn");
+  check("CSV export", (await page.textContent("#appErrorText")) === waitFor, await page.textContent("#appErrorText"));
+  await view(page, "settings"); await page.click("#exportPdfBtn");
+  check("monthly report", (await page.textContent("#reportError")) === waitFor && (await page.isHidden("#report")), await page.textContent("#reportError"));
+  await view(page, "recurring"); await page.click("#runRecurringBtn");
+  check("recurring", (await page.textContent("#recurringStatus")) === waitFor, await page.textContent("#recurringStatus"));
+  await page.click("#assistantFab"); await page.fill("#assistantInput", "这个月花了多少"); await page.press("#assistantInput", "Enter");
+  check("the assistant doesn't answer 0, and keeps the question", (await page.textContent("#assistantChat")).endsWith(waitFor) && (await page.inputValue("#assistantInput")) === "这个月花了多少", await page.textContent("#assistantChat"));
+
+  await page.evaluate(() => window.__arrive()); await settle(page, 200);
+  await page.press("#assistantInput", "Enter"); await settle(page);
+  check("then it answers", /RM15\.50/.test(await page.textContent("#assistantChat")), await page.textContent("#assistantChat"));
+  await page.click("#closeAssistant"); await view(page, "records");
+  check("the list is there", /early/.test(await page.textContent("#txTbody")) && /new/.test(await page.textContent("#txTbody")) && !(await shown(page, "#recordsLoading")));
+});
+
+app("records of one day: the last added first, also those added offline; a leftover without a time isn't one", {
+  seed: [RM, cat("c1", "Food"),
+    tx("b", "c1", 1, "expense", "2026-10-31", { note: "first", createdAt: ts("2026-10-31T00:10:00Z") }),
+    tx("a", "c1", 2, "expense", "2026-10-31", { note: "second", createdAt: ts("2026-10-31T00:20:00Z") }),
+    tx("c", "c1", 3, "expense", "2026-10-31", { note: "no time", createdAt: null }),
+    [U + "transactions/z", { receiptCount: 1 }]],
+}, async (page, check) => {
+  const notes = () => page.$$eval("#txTbody .tx-note", (cells) => cells.map((c) => c.textContent.trim()).join(","));
+  await goOffline(page);
+  for (const [i, note] of ["third", "fourth", "fifth"].entries()) {
+    await page.clock.setFixedTime(new Date(`2026-10-31T01:0${i}:00Z`));
+    await page.fill("#txAmount", "5.00"); await page.fill("#txNote", note); await page.press("#txNote", "Enter"); await settle(page, 60);
+  }
+  await view(page, "records");
+  check("offline", (await notes()) === "fifth,fourth,third,second,first,no time", await notes());
+  await goOnline(page); await settle(page, 150);
+  check("once back online", (await notes()) === "fifth,fourth,third,second,first,no time", await notes());
+});
+
+app("the device's storage failed: no dead buttons, the app says so and offers to reload", { lang: "zh", seed: [RM, cat("c1", "Food"), tx("t1", "c1", 12, "expense", "2026-10-30")] }, async (page, check, opened) => {
+  const prompt = async () => ((await page.isVisible("#confirmToast")) ? page.textContent("#confirmText") : "");
+  const record = async () => { await page.fill("#txAmount", "3.50"); await page.fill("#txNote", "nasi"); await page.press("#txNote", "Enter"); await settle(page); };
+  await record();
+  // Firebase stopped for good: every call throws.
+  await page.evaluate(() => { window.__STOPPED = true; });
+  await page.click("#undoBtn"); await settle(page);
+  check("Undo", /^这台设备的存储出了问题/.test(await prompt()) && !(await shown(page, "#appError")), await prompt());
+  await page.click("#confirmNoBtn");
+  await record();
+  check("a new record", /^这台设备的存储出了问题/.test(await prompt()) && (await page.textContent("#confirmYesBtn")) === "重新加载", await prompt());
+  check("what was typed is still there", (await page.inputValue("#txNote")) === "nasi" && (await page.inputValue("#txAmount")) === "3.50");
+  await page.click("#confirmNoBtn");
+  await view(page, "records"); await page.click('[data-action="delete-tx"]'); await yes(page);
+  check("deleting", /^这台设备的存储出了问题/.test(await prompt()), await prompt());
+  await page.click("#confirmNoBtn");
+  // Only this write failed: "unavailable", which has nothing to do with the connection.
+  await page.evaluate(() => { window.__STOPPED = false; window.__REFUSE = "unavailable"; });
+  await view(page, "record"); await record();
+  check("one write that failed", /^这台设备的存储出了问题/.test(await prompt()) && !(await shown(page, "#appError")), await prompt());
+  await Promise.all([page.waitForEvent("load"), page.click("#confirmYesBtn")]);
+  opened.errors.length = 0; // Firebase's own, thrown on purpose
+});

@@ -239,9 +239,39 @@ app("a language switch changes the sign-in error and the page's own error", { wa
   check("sign-in error", (await readsTheSame(check, "en", signedOut, signIn)).now.includes("Please enter email and password."));
   await readsTheSame(check, "zh", signedOut, signIn);
   const refused = async (page) => {
-    await page.evaluate(() => { window.__REFUSE = "unavailable"; });
+    await page.evaluate(() => { window.__REFUSE = "resource-exhausted"; });
     await view(page, "targets"); await page.fill("#targetText", "Swim"); await page.fill("#targetAge", "40"); await page.click('#targetForm [type="submit"]'); await settle(page, 200);
   };
-  check("page error", (await readsTheSame(check, "en", {}, refused)).now.some((text) => text.startsWith("Firestore is temporarily unavailable")));
+  check("page error", (await readsTheSame(check, "en", {}, refused)).now.some((text) => text.startsWith("Quota exceeded")));
   await readsTheSame(check, "zh", {}, refused);
+});
+
+app("keyboard: Tab goes round inside a dialog, Escape goes back to where it was opened, and N does nothing behind it", { width: 1200, seed: LONG, init: "window.print = () => {};" }, async (page, check) => {
+  const at = () => page.evaluate(() => { const el = document.activeElement; return { id: el.id, action: el.dataset.action, dialog: el.closest('[role="dialog"], [role="alertdialog"], #report')?.closest("[id]").id }; });
+  for (const [viewName, button, id] of [
+    ["budget", ".budget-card-name", "budgetRecordsModal"],
+    ["records", '[data-action="receipts-tx"]', "receiptViewerModal"],
+    ["records", '[data-action="delete-tx"]', "confirmToast"],
+    ["dashboard", '[data-date="2026-10-30"]', "dayDetailModal"],
+    ["settings", "#exportPdfBtn", "report"],
+  ]) {
+    await view(page, viewName); await settle(page, 100);
+    await page.locator(button).first().focus();
+    const from = await at();
+    await page.locator(button).first().click(); await settle(page, 150);
+    const outside = [];
+    for (const key of ["Tab", ...Array(25).fill("Tab"), ...Array(30).fill("Shift+Tab")]) {
+      await page.keyboard.press(key);
+      const now = await page.evaluate((d) => { const el = document.activeElement; return document.getElementById(d).contains(el) ? "" : el.id || el.tagName; }, id);
+      if (now) outside.push(`${key} → ${now}`);
+    }
+    check(`${id}: Tab stays inside`, !outside.length, outside.slice(0, 3).join(", "));
+    await page.locator(`#${id} button`).first().focus();
+    await page.keyboard.press("n"); await settle(page, 150);
+    check(`${id}: N does nothing behind it`, (await page.evaluate(() => document.body.dataset.view)) === viewName);
+    await page.keyboard.press("Escape"); await settle(page, 100);
+    check(`${id}: Escape goes back to the button`, JSON.stringify(await at()) === JSON.stringify(from), `${JSON.stringify(await at())} instead of ${JSON.stringify(from)}`);
+  }
+  await page.keyboard.press("n"); await settle(page, 200);
+  check("without a dialog N opens Add Record", (await at()).id === "txAmount", JSON.stringify(await at()));
 });
