@@ -257,6 +257,7 @@ h1 .icon { width: 22px; height: 22px; color: var(--accent); }
 
 .header-left { display: flex; align-items: center; gap: 10px; }
 .header-right { display: flex; flex: none; gap: 8px; align-items: center; }
+#authStatus { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-name { line-height: 1.15; word-break: keep-all; } /* two lines where one has no room */
 .lang-toggle { display: inline-flex; align-items: center; gap: 6px; }
 #todayBtn { white-space: nowrap; }
@@ -279,11 +280,17 @@ h1 .icon { width: 22px; height: 22px; color: var(--accent); }
 .signout-icon { display: none; }
 .sidebar-account { display: none; }
 
-/* Phones: keep the header on one row. The signed-in label moves into the side
-   menu (#sidebarAccount) and the header buttons become 44px icon squares. */
+/* The header is always one row. Where it is full, the signed-in label gets shorter. */
+@media (min-width: 641px) {
+  .header-left { flex: none; }
+  .header-right { flex: 0 1 auto; min-width: 0; }
+  .header-right > :not(#authStatus) { flex: none; }
+}
+
+/* Phones: the signed-in label is only in the side menu (#sidebarAccount) and the
+   header buttons become 44px icon squares. */
 @media (max-width: 640px) {
   #authStatus { display: none; }
-  .sidebar-account:not(:empty) { display: block; }
   #menuBtn, #themeToggleBtn, #signOutBtn { width: 44px; padding: 0; }
   #langToggleBtn { padding: 0 12px; }
   #langToggleBtn .icon { display: none; }
@@ -848,7 +855,8 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
   .app-header .container { gap: 8px; padding: 10px 12px; }
   h1 { font-size: 16px; }
   .header-right { gap: 6px; }
-  #authStatus { font-size: 11px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #authStatus { font-size: 11px; max-width: 120px; }
+  .sidebar-account:not(:empty) { display: block; } /* the whole label */
 
   .container { padding: 0 12px; }
   .card { padding: 16px 14px; border-radius: 14px; }

@@ -64,8 +64,10 @@ app("the header is one row at every width, also with the Offline sign", {
   init: "window.__OFFLINE = true; Object.defineProperty(navigator, 'onLine', { get: () => false });",
 }, async (page, check) => {
   check("offline sign", await page.isVisible("#offlinePill"));
-  for (const lang of ["en", "zh"]) {
-    for (const width of [320, 350, 351, 360, 375, 393, 402, 430, 600, 641, 979]) {
+  for (const lang of ["en", "zh", "en, a wider font"]) {
+    if (lang.includes("wider")) await page.addStyleTag({ content: "header * { letter-spacing: 0.05em !important; }" });
+    await page.evaluate(() => { document.getElementById("authStatus").textContent = "Signed in: a.rather.long.address@mail.example.com"; });
+    for (const width of [320, 350, 351, 360, 375, 393, 402, 430, 600, 640, 641, 700, 979, 980, 1100]) {
       await page.setViewportSize({ width, height: 852 });
       const { height, wide, gap } = await page.evaluate(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect();
