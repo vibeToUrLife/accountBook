@@ -2,12 +2,13 @@ import {
   initFirebase,
   watchAuth,
   signOutUser,
+  allChangesSent,
   signUpWithEmailPassword,
   signInWithEmailPassword,
   signInWithGoogle,
   userCollections,
   firestoreApi,
-} from "./firebase.js?v=8";
+} from "./firebase.js?v=9";
 
 import {
   todayISO,
@@ -33,19 +34,21 @@ import {
   pastedAmountCents,
   csvCell,
   isComposingKey,
-} from "./utils.js?v=8";
+  readSetting,
+  saveSetting,
+} from "./utils.js?v=9";
 
-import { createDebts } from "./js/features/debts.js?v=5";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=5";
-import { createGoals } from "./js/features/goals.js?v=6";
-import { createTargets } from "./js/features/targets.js?v=5";
-import { createTemplates } from "./js/features/templates.js?v=6";
-import { createReceipts } from "./js/features/receipts.js?v=6";
-import { createRecurring } from "./js/features/recurring.js?v=5";
-import { createUpcoming } from "./js/features/upcoming.js?v=5";
-import { createAssistant } from "./js/features/assistant.js?v=1";
-import { t, initLang, getLang, setLang, translateDom, locale } from "./js/i18n.js?v=5";
-import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=2";
+import { createDebts } from "./js/features/debts.js?v=6";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=6";
+import { createGoals } from "./js/features/goals.js?v=7";
+import { createTargets } from "./js/features/targets.js?v=6";
+import { createTemplates } from "./js/features/templates.js?v=7";
+import { createReceipts } from "./js/features/receipts.js?v=7";
+import { createRecurring } from "./js/features/recurring.js?v=6";
+import { createUpcoming } from "./js/features/upcoming.js?v=6";
+import { createAssistant } from "./js/features/assistant.js?v=2";
+import { t, initLang, getLang, setLang, translateDom, locale } from "./js/i18n.js?v=6";
+import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=3";
 
 const firestore = firestoreApi();
 const { deleteDoc, doc, getDoc, setDoc, updateDoc, onSnapshot, orderBy, query, serverTimestamp, batch } = firestore;
@@ -207,15 +210,14 @@ const els = {
   insightsContent: document.getElementById("insightsContent"),
   refreshInsightsBtn: document.getElementById("refreshInsightsBtn"),
   currencySymbolInput: document.getElementById("currencySymbolInput"),
+  targetCurrentAge: document.getElementById("targetCurrentAge"),
 };
 
 let ChartJs = null;
 let statsChartInstance = null;
 let editingCategoryId = null;
 let editingTransactionId = null;
-let lastUsedCategoryId = (() => {
-  try { return localStorage.getItem("accountBook.lastCategory"); } catch { return null; }
-})();
+let lastUsedCategoryId = readSetting("accountBook.lastCategory");
 let openBudgetRecordsCategoryId = "";
 let budgetRecordsPage = 1;
 let budgetRecordsSearchTerm = "";
@@ -230,16 +232,9 @@ let recurringRules = [];
 let templates = [];
 let debts = [];
 let subscriptions = [];
-let unsubSettings = null;
-let unsubGoals = null;
-let unsubTargets = null;
-let unsubRecurring = null;
-let unsubTemplates = null;
-let unsubDebts = null;
-let unsubSubscriptions = null;
 
 // Budget notification tracking (avoid repeat alerts in one session)
-let budgetAlertsEnabled = localStorage.getItem("accountBook.budgetAlerts") === "on";
+let budgetAlertsEnabled = readSetting("accountBook.budgetAlerts") === "on";
 const _notifiedBudgets = new Set();
 
 // Chart.js 4.4.1 (UMD build, MIT licence, unmodified from npm) is served from
@@ -307,11 +302,7 @@ const THEME_KEY = "accountBook.theme";
 function applyTheme(theme) {
   const normalized = theme === "dark" ? "dark" : "light";
   document.documentElement.dataset.theme = normalized;
-  try {
-    localStorage.setItem(THEME_KEY, normalized);
-  } catch {
-    // ignore storage failures
-  }
+  saveSetting(THEME_KEY, normalized);
 
   const isDark = normalized === "dark";
   if (els.themeToggleBtn) {
@@ -332,13 +323,7 @@ function applyTheme(theme) {
 }
 
 function initTheme() {
-  let saved = null;
-  try {
-    saved = localStorage.getItem(THEME_KEY);
-  } catch {
-    saved = null;
-  }
-
+  const saved = readSetting(THEME_KEY);
   if (saved === "dark" || saved === "light") {
     applyTheme(saved);
     return;
@@ -767,8 +752,6 @@ function rangeForUi(range) {
 
 // In-memory state
 let uid = null;
-let unsubCategories = null;
-let unsubTransactions = null;
 
 /** @type {Array<{id:string,name:string,budget:number,createdAt:any}>} */
 let categories = [];
@@ -1483,20 +1466,26 @@ function categoryLabel({ categoryId, categoryName }) {
   return current?.name || (categoryName !== "(Unknown)" && categoryName) || t("(Unknown)");
 }
 
-async function startListenersForUser(userId) {
-  const { categories: categoriesCol, transactions: txCol, settings: settingsCol, savingsGoals: goalsCol, targets: targetsCol, recurring: recurringCol, debts: debtsCol, subscriptions: subsCol } = userCollections(userId);
+const LISTEN_AGAIN_MS = 30000;
 
-  if (unsubCategories) unsubCategories();
-  if (unsubTransactions) unsubTransactions();
-  if (unsubSettings) unsubSettings();
-  if (unsubGoals) unsubGoals();
-  if (unsubTargets) unsubTargets();
-  if (unsubRecurring) unsubRecurring();
-  if (unsubDebts) unsubDebts();
-  if (unsubSubscriptions) unsubSubscriptions();
+/**
+ * Follows a query or a document for as long as the page is open (signing out starts a new
+ * page). Firestore reconnects by itself, but drops a listener that fails outright: that is
+ * reported, and tried again later unless the server refused it.
+ */
+function listen(target, onData) {
+  onSnapshot(target, onData, (err) => {
+    setAppError(friendlyDbError(err));
+    signalAppReady(); // nothing more to wait for behind the launch screen
+    if (err.code !== "permission-denied") setTimeout(listen, LISTEN_AGAIN_MS, target, onData);
+  });
+}
+
+function startListenersForUser(userId) {
+  const { categories: categoriesCol, transactions: txCol, settings: settingsCol, savingsGoals: goalsCol, targets: targetsCol, recurring: recurringCol, templates: templatesCol, debts: debtsCol, subscriptions: subsCol } = userCollections(userId);
 
   // Listen to user settings (currency, etc.)
-  unsubSettings = onSnapshot(doc(settingsCol, "preferences"), (snap) => {
+  listen(doc(settingsCol, "preferences"), (snap) => {
     if (snap.exists()) {
       const data = snap.data();
       currencySymbol = cleanCurrencySymbol(data.currencySymbol); // shown inside HTML by money()
@@ -1507,33 +1496,33 @@ async function startListenersForUser(userId) {
   });
 
   // Listen to savings goals
-  unsubGoals = onSnapshot(query(goalsCol, orderBy("createdAt", "asc")), (snap) => {
+  listen(query(goalsCol, orderBy("createdAt", "asc")), (snap) => {
     savingsGoals = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderSavingsGoals();
   });
 
   // Listen to life targets
-  unsubTargets = onSnapshot(query(targetsCol, orderBy("createdAt", "asc")), (snap) => {
+  listen(query(targetsCol, orderBy("createdAt", "asc")), (snap) => {
     targets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderTargets();
   });
 
   // Listen to debts / lending ledger
-  unsubDebts = onSnapshot(query(debtsCol, orderBy("createdAt", "desc")), (snap) => {
+  listen(query(debtsCol, orderBy("createdAt", "desc")), (snap) => {
     debts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderDebts();
     renderUpcoming();
   });
 
   // Listen to subscriptions
-  unsubSubscriptions = onSnapshot(query(subsCol, orderBy("createdAt", "desc")), (snap) => {
+  listen(query(subsCol, orderBy("createdAt", "desc")), (snap) => {
     subscriptions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderSubscriptions();
     renderUpcoming();
   });
 
   // Listen to recurring rules
-  unsubRecurring = onSnapshot(query(recurringCol, orderBy("createdAt", "asc")), (snap) => {
+  listen(query(recurringCol, orderBy("createdAt", "asc")), (snap) => {
     recurringRules = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     recurring.markRecurringLoaded();
     renderRecurringRules();
@@ -1542,14 +1531,12 @@ async function startListenersForUser(userId) {
   });
 
   // Listen to quick templates
-  const { templates: templatesCol } = userCollections(userId);
-  if (unsubTemplates) unsubTemplates();
-  unsubTemplates = onSnapshot(query(templatesCol, orderBy("createdAt", "asc")), (snap) => {
+  listen(query(templatesCol, orderBy("createdAt", "asc")), (snap) => {
     templates = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderTemplates();
   });
 
-  unsubCategories = onSnapshot(query(categoriesCol, orderBy("createdAt", "asc")), (snap) => {
+  listen(query(categoriesCol, orderBy("createdAt", "asc")), (snap) => {
     categories = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
     // The category being edited was deleted on another device.
@@ -1564,7 +1551,7 @@ async function startListenersForUser(userId) {
     renderLists();
   });
 
-  unsubTransactions = onSnapshot(query(txCol, orderBy("createdAt", "desc")), (snap) => {
+  listen(query(txCol, orderBy("createdAt", "desc")), (snap) => {
     transactions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
     // The record in the edit form was deleted on another device.
@@ -1583,91 +1570,36 @@ async function startListenersForUser(userId) {
   });
 }
 
-function stopListeners() {
-  if (unsubCategories) unsubCategories();
-  if (unsubTransactions) unsubTransactions();
-  if (unsubSettings) unsubSettings();
-  if (unsubGoals) unsubGoals();
-  if (unsubTargets) unsubTargets();
-  if (unsubRecurring) unsubRecurring();
-  if (unsubTemplates) unsubTemplates();
-  if (unsubDebts) unsubDebts();
-  if (unsubSubscriptions) unsubSubscriptions();
-  unsubCategories = null;
-  unsubTransactions = null;
-  unsubSettings = null;
-  unsubGoals = null;
-  unsubTargets = null;
-  unsubRecurring = null;
-  unsubTemplates = null;
-  unsubDebts = null;
-  unsubSubscriptions = null;
-}
-
-function setSignedOutUi() {
-  uid = null;
-  stopListeners();
-  categories = [];
-  transactions = [];
-  savingsGoals = [];
-  targets = [];
-  recurringRules = [];
-  templates = [];
-  debts = [];
-  subscriptions = [];
-  currencySymbol = "";
-  recurring.reset();
-  activeCategoryId = "";
-  txPage = 1;
-  setAppError("");
-  undoQueue.length = 0;
-  clearUndoToast();
-  closeEditModal(); // and any open prompt
-  closeReceiptModal();
-  receipts.reset();
-  goals.reset();
-  ensureStatsYearOptions();
-  renderBudgetScopeLabel();
-  els.appContent.hidden = true;
-  els.authCard.hidden = false;
-  els.signOutBtn.disabled = true;
-  assistant.reset();
-  if (els.assistantFab) els.assistantFab.hidden = true;
-  if (els.quickAddFab) els.quickAddFab.hidden = true;
-  syncFabLayout();
-}
-
-/**
- * Keep the two floating action buttons from overlapping. The Quick-Add FAB
- * normally stacks above the assistant FAB; it only drops to the bottom slot
- * (".solo") when the assistant FAB is actually hidden.
- */
-function syncFabLayout() {
-  if (!els.quickAddFab) return;
-  const assistantVisible = !!(els.assistantFab && !els.assistantFab.hidden);
-  els.quickAddFab.classList.toggle("solo", !assistantVisible);
-}
-
-async function setSignedInUi(user) {
+function setSignedInUi(user) {
   uid = user.uid;
   els.authCard.hidden = true;
   els.appContent.hidden = false;
   els.signOutBtn.disabled = false;
-  if (els.assistantFab) els.assistantFab.hidden = false;
-  if (els.quickAddFab) els.quickAddFab.hidden = false;
-  syncFabLayout();
+  els.assistantFab.hidden = false;
+  els.quickAddFab.hidden = false;
+  els.targetCurrentAge.value = getCurrentAge() ?? "";
   setAuthError("");
-  setAppError("");
-  await startListenersForUser(uid);
+  startListenersForUser(uid);
   flushReceiptPurges();
+}
+
+// Signed out, or another account signed in: a new page, so that nothing of the account
+// before is left on screen, in a form or in memory. Hidden until that page is there.
+function startOver() {
+  document.documentElement.classList.add("leaving");
+  location.replace(location.pathname);
 }
 
 function friendlyAuthError(err) {
   const code = err?.code || "";
   const msg = String(err?.message || "").toLowerCase();
-  if (code === "auth/invalid-credential") return t("Wrong email or password.");
+  if (code === "auth/invalid-credential" || code === "auth/wrong-password") {
+    return t("Wrong email or password. If you signed up with Google, use “Continue with Google”.");
+  }
   if (code === "auth/user-not-found") return t("No account found for this email.");
-  if (code === "auth/wrong-password") return t("Wrong email or password.");
+  if (code === "auth/invalid-email") return t("This is not a valid email address.");
+  if (code === "auth/too-many-requests") return t("Too many attempts. Wait a few minutes, then try again.");
+  if (code === "auth/user-disabled") return t("This account has been disabled.");
   if (code === "auth/email-already-in-use") return t("Email already in use. Try signing in.");
   if (code === "auth/weak-password") return t("Password is too weak (min 6 characters).");
   if (code === "auth/popup-closed-by-user") return t("Google sign-in popup was closed.");
@@ -1687,20 +1619,32 @@ function friendlyAuthError(err) {
     const suffix = host ? " " + t("Add this domain in Firebase Console → Authentication → Settings → Authorized domains: {host}", { host }) : " " + t("Add your site domain in Firebase Console → Authentication → Settings → Authorized domains.");
     return t("This domain is not authorized in Firebase Auth.") + suffix;
   }
-  return err?.message || t("Sign-in failed.");
+  if (code === "auth/web-storage-unsupported" || err?.name === "SecurityError") return storageBlockedText();
+  const reason = code || err?.name;
+  return t("Sign-in failed.") + (reason ? ` (${reason})` : "");
 }
 
-async function withAuthButtonsDisabled(fn) {
-  els.signUpBtn.disabled = true;
-  els.signInBtn.disabled = true;
-  els.googleBtn.disabled = true;
+const storageBlockedText = () => t("This browser is blocking storage/cookies, so sign-in may not persist. Open this site in Chrome/Safari (not an in-app browser) and try again.");
+
+/** Runs one way of signing in, with the buttons off meanwhile; says so if it fails. */
+async function tryToSignIn(signIn) {
+  const buttons = [els.signUpBtn, els.signInBtn, els.googleBtn];
+  setAuthError("");
+  buttons.forEach((button) => { button.disabled = true; });
   try {
-    await fn();
+    await signIn();
+  } catch (e) {
+    setAuthError(friendlyAuthError(e));
   } finally {
-    els.signUpBtn.disabled = false;
-    els.signInBtn.disabled = false;
-    els.googleBtn.disabled = false;
+    buttons.forEach((button) => { button.disabled = false; });
   }
+}
+
+function withEmail(signIn) {
+  const email = normalizeText(els.authEmail.value);
+  const password = els.authPassword.value;
+  if (!email || !password) setAuthError(t("Please enter email and password."));
+  else tryToSignIn(() => signIn(email, password));
 }
 
 function addCategory() {
@@ -1843,7 +1787,7 @@ function deleteCategory(id) {
 const LAST_CATEGORY_KEY = "accountBook.lastCategory";
 function rememberCategory(categoryId) {
   lastUsedCategoryId = categoryId;
-  try { localStorage.setItem(LAST_CATEGORY_KEY, categoryId); } catch { /* storage blocked */ }
+  saveSetting(LAST_CATEGORY_KEY, categoryId);
 }
 
 // Problems with a form show next to its buttons, where the user is looking (the
@@ -1884,12 +1828,11 @@ function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateI
   }));
 
   // Photos still being made smaller follow when they are ready.
-  const owner = uid;
   let undone = false;
   const photoRefs = receipts.addPhotos(ref, photos.filter((p) => typeof p === "string"));
   for (const photo of photos.filter((p) => typeof p !== "string")) {
     photo.then((dataUrl) => {
-      if (dataUrl && !undone && uid === owner) photoRefs.push(...receipts.addPhotos(ref, [dataUrl]));
+      if (dataUrl && !undone) photoRefs.push(...receipts.addPhotos(ref, [dataUrl]));
     });
   }
 
@@ -2193,7 +2136,7 @@ const RECEIPT_PURGE_KEY = "accountBook.receiptPurge";
 
 function readReceiptPurges() {
   try {
-    const list = JSON.parse(localStorage.getItem(RECEIPT_PURGE_KEY) || "[]");
+    const list = JSON.parse(readSetting(RECEIPT_PURGE_KEY) || "[]");
     return Array.isArray(list) ? list.filter((e) => e && typeof e.uid === "string" && typeof e.txId === "string") : [];
   } catch {
     return [];
@@ -2201,28 +2144,22 @@ function readReceiptPurges() {
 }
 
 function writeReceiptPurges(list) {
-  try {
-    if (list.length) localStorage.setItem(RECEIPT_PURGE_KEY, JSON.stringify(list));
-    else localStorage.removeItem(RECEIPT_PURGE_KEY);
-  } catch {
-    // storage blocked: photos are then only removed while the app stays open
-  }
+  saveSetting(RECEIPT_PURGE_KEY, list.length ? JSON.stringify(list) : null);
 }
 
-function forgetReceiptPurge(ownerUid, txId) {
-  writeReceiptPurges(readReceiptPurges().filter((e) => !(e.uid === ownerUid && e.txId === txId)));
+function forgetReceiptPurge(txId) {
+  writeReceiptPurges(readReceiptPurges().filter((e) => !(e.uid === uid && e.txId === txId)));
 }
 
 // Delete a record's photos if the record is still gone (Undo, or another
 // device, may have brought it back).
-async function purgeReceipts(ownerUid, txId) {
-  if (!ownerUid || ownerUid !== uid) return; // signed out / other account: retried later
+async function purgeReceipts(txId) {
   if (navigator.onLine === false) return; // offline queries only see cached photos
   try {
-    const { transactions: txCol } = userCollections(ownerUid);
+    const { transactions: txCol } = userCollections(uid);
     const snap = await getDoc(doc(txCol, txId));
     if (!snap.exists()) await receipts.deleteAllForTx(txId);
-    forgetReceiptPurge(ownerUid, txId);
+    forgetReceiptPurge(txId);
   } catch {
     // stays queued; retried at the next start
   }
@@ -2230,27 +2167,26 @@ async function purgeReceipts(ownerUid, txId) {
 
 async function flushReceiptPurges() {
   for (const e of readReceiptPurges()) {
-    if (e.uid === uid) await purgeReceipts(e.uid, e.txId);
+    if (e.uid === uid) await purgeReceipts(e.txId);
   }
 }
 
 // Deletes a record once the user confirms, with Undo for a few seconds; its photos go
 // when Undo expires (or at the next start, see flushReceiptPurges).
 function deleteRecord(id) {
-  const owner = uid;
   return deleteWithUndo({
-    ref: doc(userCollections(owner).transactions, id),
+    ref: doc(userCollections(uid).transactions, id),
     find: () => transactions.find((t) => t.id === id),
     question: t("Delete this record?"),
     done: t("Record deleted. Undo?"),
     onDelete: () => {
       if (editingTransactionId === id) closeEditModal();
-      forgetReceiptPurge(owner, id);
-      writeReceiptPurges([...readReceiptPurges(), { uid: owner, txId: id }]);
+      forgetReceiptPurge(id);
+      writeReceiptPurges([...readReceiptPurges(), { uid, txId: id }]);
     },
     // Same id, so the photos (not deleted yet) belong to it again.
-    onUndo: () => forgetReceiptPurge(owner, id),
-    onExpire: () => purgeReceipts(owner, id),
+    onUndo: () => forgetReceiptPurge(id),
+    onExpire: () => purgeReceipts(id),
   });
 }
 
@@ -3020,7 +2956,7 @@ let trendSelectedCatIds = null;
 function loadTrendSelection() {
   if (trendSelectedCatIds) return trendSelectedCatIds;
   try {
-    const raw = localStorage.getItem(TREND_SELECTION_KEY);
+    const raw = readSetting(TREND_SELECTION_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
     trendSelectedCatIds = Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : null;
   } catch {
@@ -3031,11 +2967,7 @@ function loadTrendSelection() {
 
 function saveTrendSelection(ids) {
   trendSelectedCatIds = ids;
-  try {
-    localStorage.setItem(TREND_SELECTION_KEY, JSON.stringify(ids));
-  } catch {
-    /* storage unavailable — selection stays in memory only */
-  }
+  saveSetting(TREND_SELECTION_KEY, JSON.stringify(ids));
 }
 
 function trendMonths() {
@@ -3358,14 +3290,14 @@ async function toggleBudgetAlerts() {
     const perm = await Notification.requestPermission();
     if (perm === "granted") {
       budgetAlertsEnabled = true;
-      localStorage.setItem("accountBook.budgetAlerts", "on");
+      saveSetting("accountBook.budgetAlerts", "on");
     } else {
       if (els.budgetAlertsStatus) els.budgetAlertsStatus.textContent = t("Permission denied. Enable notifications in your browser settings.");
       return;
     }
   } else {
     budgetAlertsEnabled = false;
-    localStorage.setItem("accountBook.budgetAlerts", "off");
+    saveSetting("accountBook.budgetAlerts", "off");
   }
   updateBudgetAlertsUi();
 }
@@ -3717,7 +3649,6 @@ function wireEvents() {
   if (els.quickAddFab) {
     els.quickAddFab.addEventListener("click", jumpToAddRecord);
   }
-  syncFabLayout();
   document.addEventListener("keydown", (e) => {
     // Not from behind an open dialog or prompt.
     if (answerConfirm || document.querySelector(".edit-modal-overlay:not([hidden]), .receipt-lightbox:not([hidden])")) return;
@@ -3832,57 +3763,25 @@ function wireEvents() {
     setAppError("");
     els.signOutBtn.disabled = true;
     try {
-      await signOutUser();
+      const sent = await allChangesSent(1500).catch(() => true);
+      const leave = sent || (await showConfirmToast(
+        t("Some changes haven't reached the server yet. If you sign out now, they are only sent once you sign in again on this device."),
+        { confirmLabel: t("Sign out") }
+      ));
+      if (leave) await signOutUser();
     } catch (e) {
       setAppError(friendlyDbError(e));
-      els.signOutBtn.disabled = false;
     }
+    els.signOutBtn.disabled = false;
   });
 
-  els.signUpBtn.addEventListener("click", async () => {
-    setAuthError("");
-    const email = normalizeText(els.authEmail.value);
-    const password = String(els.authPassword.value || "");
-    if (!email || !password) {
-      setAuthError(t("Please enter email and password."));
-      return;
-    }
-    await withAuthButtonsDisabled(async () => {
-      try {
-        await signUpWithEmailPassword(email, password);
-      } catch (e) {
-        setAuthError(friendlyAuthError(e));
-      }
-    });
+  // Sign in is the form's submit button: Enter, or Go on a phone's keyboard, signs in.
+  els.authForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    withEmail(signInWithEmailPassword);
   });
-
-  els.signInBtn.addEventListener("click", async () => {
-    setAuthError("");
-    const email = normalizeText(els.authEmail.value);
-    const password = String(els.authPassword.value || "");
-    if (!email || !password) {
-      setAuthError(t("Please enter email and password."));
-      return;
-    }
-    await withAuthButtonsDisabled(async () => {
-      try {
-        await signInWithEmailPassword(email, password);
-      } catch (e) {
-        setAuthError(friendlyAuthError(e));
-      }
-    });
-  });
-
-  els.googleBtn.addEventListener("click", async () => {
-    setAuthError("");
-    await withAuthButtonsDisabled(async () => {
-      try {
-        await signInWithGoogle();
-      } catch (e) {
-        setAuthError(friendlyAuthError(e));
-      }
-    });
-  });
+  els.signUpBtn.addEventListener("click", () => withEmail(signUpWithEmailPassword));
+  els.googleBtn.addEventListener("click", () => tryToSignIn(signInWithGoogle));
 
   els.categoryForm.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -4356,12 +4255,10 @@ function wireEvents() {
   if (firstRunTip) {
     const TIP_KEY = "accountBook.helpTipDismissed";
     const dismissTip = () => {
-      try { localStorage.setItem(TIP_KEY, "1"); } catch { /* storage blocked */ }
+      saveSetting(TIP_KEY, "1");
       firstRunTip.hidden = true;
     };
-    let dismissed = false;
-    try { dismissed = localStorage.getItem(TIP_KEY) === "1"; } catch { /* storage blocked */ }
-    firstRunTip.hidden = dismissed;
+    firstRunTip.hidden = readSetting(TIP_KEY) === "1";
     const gotIt = document.getElementById("dismissFirstRunTip");
     if (gotIt) gotIt.addEventListener("click", dismissTip);
     const openGuide = firstRunTip.querySelector("[data-open-view='help']");
@@ -4404,12 +4301,7 @@ function wireEvents() {
       }
     });
   }
-  const targetCurrentAge = document.getElementById("targetCurrentAge");
-  if (targetCurrentAge) {
-    const savedAge = getCurrentAge();
-    if (savedAge != null) targetCurrentAge.value = String(savedAge);
-    targetCurrentAge.addEventListener("input", (e) => setCurrentAge(e.target.value));
-  }
+  els.targetCurrentAge.addEventListener("input", (e) => setCurrentAge(e.target.value));
 
   // ── Debts / Lending ──
   const debtForm = document.getElementById("debtForm");
@@ -4732,20 +4624,22 @@ async function main() {
   if (init.persistenceMode === "memory") {
     // In-memory persistence means auth state is lost on full page reload/redirect.
     // This commonly happens in in-app browsers or when storage/cookies are blocked.
-    setAuthError(
-      t("This browser is blocking storage/cookies, so sign-in may not persist. Open this site in Chrome/Safari (not an in-app browser) and try again.")
-    );
+    setAuthError(storageBlockedText());
   }
 
   setWarning("");
   setAuthStatus(t("Checking session…"));
   startupStage("sign-in check");
 
-  watchAuth(async (user) => {
+  watchAuth((user) => {
+    if (uid) {
+      if (user?.uid !== uid) startOver();
+      return;
+    }
     if (!user) {
       authUserLabel = "";
       setAuthStatus(t("Signed out"));
-      setSignedOutUi();
+      els.authCard.hidden = false;
       signalAppReady();
       return;
     }
@@ -4753,7 +4647,7 @@ async function main() {
     const label = user.email || user.displayName || t("Signed in");
     authUserLabel = label;
     setAuthStatus(t("Signed in: {label}", { label }));
-    await setSignedInUi(user);
+    setSignedInUi(user);
   });
 }
 

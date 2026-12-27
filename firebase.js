@@ -19,6 +19,7 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  memoryLocalCache,
   collection,
   doc,
   deleteDoc,
@@ -36,6 +37,7 @@ import {
   deleteField,
   writeBatch,
   runTransaction,
+  waitForPendingWrites,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { isIosHomeScreenApp, useDirectGoogleSignIn, googleAuthUrl, parseGoogleReturn, jwtPayload, randomId } from "./js/google-signin.js?v=1";
 
@@ -93,20 +95,23 @@ export async function initFirebase() {
     ...(directGoogle ? {} : { popupRedirectResolver: browserPopupRedirectResolver }),
   });
 
+  // Which of those Auth can use; "memory" means the session won't survive a reload.
+  authPersistenceMode = storageWorks("localStorage") ? "local" : storageWorks("sessionStorage") ? "session" : "memory";
+
   // Persistent local cache: records load from the device when offline and
   // writes made offline are queued and synced once the connection returns.
-  // The multi-tab manager lets several open tabs share the same cache.
-  // If the browser refuses (no IndexedDB), fall back to the in-memory cache.
+  // The multi-tab manager lets several open tabs share the same cache. It needs
+  // localStorage: where that is blocked Firestore would never answer at all, so
+  // there, and where the browser refuses (no IndexedDB), the cache is in memory.
   try {
     db = initializeFirestore(app, {
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+      localCache: authPersistenceMode === "local"
+        ? persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+        : memoryLocalCache(),
     });
   } catch {
     db = getFirestore(app);
   }
-
-  // Which of those Auth can use; "memory" means the session won't survive a reload.
-  authPersistenceMode = storageWorks("localStorage") ? "local" : storageWorks("sessionStorage") ? "session" : "memory";
 
   // Back from the home-screen app's own Google sign-in: finish it.
   const googleReturn = takeGoogleReturn();
@@ -211,7 +216,13 @@ async function finishGoogleSignIn({ fragment, pending }) {
     err.code = "auth/redirect-incomplete";
     throw err;
   }
-  await signInWithCredential(auth, GoogleAuthProvider.credential(back.idToken));
+  try {
+    await signInWithCredential(auth, GoogleAuthProvider.credential(back.idToken));
+  } catch (e) {
+    // The code is also the one for a wrong password; here it is Google's token.
+    if (e?.code !== "auth/invalid-credential") throw e;
+    throw Object.assign(new Error(e.message), { code: "auth/redirect-incomplete" });
+  }
 }
 
 /** The home-screen app's Google sign-in: off to Google, back via /__/auth/handler. */
@@ -230,6 +241,8 @@ async function redirectToGoogle(provider) {
   await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
 }
 
+let popupClosed = false; // by the user, or by a browser that can't keep one open
+
 export async function signInWithGoogle() {
   if (!auth) throw new Error("Firebase not initialized");
   const provider = new GoogleAuthProvider();
@@ -242,28 +255,30 @@ export async function signInWithGoogle() {
     return null;
   }
 
-  // In a browser the popup keeps the page as it is. If the environment blocks
-  // popups, fall back to redirect.
-  try {
-    await signInWithPopup(auth, provider, browserPopupRedirectResolver);
-    return auth.currentUser;
-  } catch (e) {
-    const code = e?.code || "";
-    if (
-      code === "auth/popup-blocked" ||
-      code === "auth/popup-closed-by-user" ||
-      code === "auth/operation-not-supported-in-this-environment"
-    ) {
-      await redirectToGoogle(provider);
-      return null;
+  // In a browser the popup keeps the page as it is. Where popups don't work, the whole
+  // page goes to Google instead; after a closed popup only when the user tries again.
+  if (!popupClosed) {
+    try {
+      await signInWithPopup(auth, provider, browserPopupRedirectResolver);
+      return auth.currentUser;
+    } catch (e) {
+      popupClosed = e?.code === "auth/popup-closed-by-user";
+      if (e?.code !== "auth/popup-blocked" && e?.code !== "auth/operation-not-supported-in-this-environment") throw e;
     }
-    throw e;
   }
+  await redirectToGoogle(provider);
+  return null;
 }
 
 export async function signOutUser() {
   if (!auth) throw new Error("Firebase not initialized");
   await signOut(auth);
+}
+
+/** Whether the server has every change made here; false if not within `ms` (offline, say). */
+export async function allChangesSent(ms) {
+  const late = new Promise((resolve) => setTimeout(resolve, ms, false));
+  return Promise.race([waitForPendingWrites(db).then(() => true), late]);
 }
 
 export function userCollections(uid) {

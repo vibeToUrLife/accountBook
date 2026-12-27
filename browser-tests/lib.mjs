@@ -108,6 +108,16 @@ export async function signedIn(page) {
   await page.waitForTimeout(400);
 }
 
+/** Signs `user` in, or out (null). A page that shows an account starts over for it. */
+export async function signInAs(page, user) {
+  const inUse = await page.evaluate(() => !document.getElementById("appContent").hidden);
+  const loaded = inUse && page.waitForEvent("load", { timeout: 5000 });
+  await page.evaluate((u) => { setTimeout(() => window.__signIn(u)); }, user);
+  await loaded;
+  if (user) return signedIn(page);
+  await page.waitForFunction(() => !document.getElementById("authCard").hidden);
+}
+
 /** Documents directly under a collection path, as plain JSON. */
 export const docs = (page, prefix) => page.evaluate((prefix) => Object.fromEntries(
   [...window.__store].filter(([k]) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"))

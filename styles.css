@@ -1034,7 +1034,6 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
 .quick-add-fab:hover { transform: scale(1.06); background: var(--btn-hover); box-shadow: var(--shadow-lg); }
 .quick-add-fab .fab-icon { display: inline-flex; line-height: 1; }
 .quick-add-fab .fab-icon .icon { width: 26px; height: 26px; }
-.quick-add-fab.solo { bottom: 24px; }
 
 .assistant-panel {
   position: fixed;
@@ -1106,7 +1105,6 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
   .quick-add-fab { right: 16px; width: 52px; height: 52px; }
   .assistant-fab { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
   .quick-add-fab { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); } /* 16 + 52 + 14 gap */
-  .quick-add-fab.solo { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* ============================================================
@@ -1806,7 +1804,8 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
 
 /* Chinese interface: hidden until js/boot.js has translated it (see the
    <head> script), so it doesn't flash English first. */
-html.i18n-pending body { visibility: hidden; }
+html.i18n-pending body,
+html.leaving body { visibility: hidden; } /* signed out: until the new page is there */
 
 /* With the assistant open (a bottom sheet on phones, a box at the bottom
    right on wider screens), the Undo toast moves to the top of the screen so it

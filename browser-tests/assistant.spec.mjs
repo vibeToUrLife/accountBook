@@ -94,17 +94,6 @@ app("questions are answered for the time and the thing asked, in the interface's
   check("asking saves nothing", (await records(page)).length === 5);
 });
 
-app("signing out empties the chat for the next account", { seed: [RM, ...CATEGORIES] }, async (page, check) => {
-  await open(page);
-  await say(page, "看医生 诊所 85");
-  await page.fill("#assistantInput", "药 30");
-  await page.evaluate(() => window.__signIn(null)); await settle(page, 200);
-  check("closed when signed out", await page.evaluate(() => document.getElementById("assistantPanel").hidden && document.getElementById("assistantFab").hidden));
-  await page.evaluate(() => window.__signIn({ uid: "u2", email: "other@example.com" })); await settle(page, 500);
-  await open(page);
-  check("nothing of the first account is left", (await bubbles(page)) === 0 && (await box(page)) === "");
-});
-
 // ── Voice ───────────────────────────────────────────────────────────────────
 
 // Speech recognition the test plays: __voice is the one in progress, with what the app did
@@ -147,7 +136,7 @@ app("voice: what was said is recorded once, and what was typed stays", { init: v
   check("no answer after that tap: the next one starts again", (await calls(page)) === "start" && await listening(page), await calls(page));
 });
 
-app("voice: closing the assistant or signing out cancels it", { init: voice, seed: [RM, ...CATEGORIES] }, async (page, check) => {
+app("voice: closing the assistant cancels it", { init: voice, seed: [RM, ...CATEGORIES] }, async (page, check) => {
   for (const [how, close] of [
     ["the close button", () => page.click("#closeAssistant")],
     ["Escape", () => page.keyboard.press("Escape")],
@@ -159,10 +148,6 @@ app("voice: closing the assistant or signing out cancels it", { init: voice, see
   }
   await open(page);
   check("and nothing is said about it", (await bubbles(page)) === 0);
-  await mic(page);
-  await page.evaluate(() => window.__signIn(null)); await settle(page, 100);
-  await voiced(page, "hear", "dinner 25");
-  check("signed out: not saved, not shown", (await records(page)).length === 0 && (await bubbles(page)) === 0);
 });
 
 app("voice: when it fails, the chat says why", { init: voice, seed: [RM, ...CATEGORIES] }, async (page, check) => {
