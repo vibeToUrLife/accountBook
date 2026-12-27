@@ -5,6 +5,7 @@ import {
   onAuthStateChanged,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  sendPasswordResetEmail,
   GoogleAuthProvider,
   signInWithCredential,
   signInWithPopup,
@@ -178,6 +179,13 @@ export async function signInWithEmailPassword(email, password) {
   return auth.currentUser;
 }
 
+/** Mails a link to a page of Firebase's where a new password can be chosen. */
+export async function sendPasswordReset(email, language) {
+  if (!auth) throw new Error("Firebase not initialized");
+  auth.languageCode = language;
+  await sendPasswordResetEmail(auth, email);
+}
+
 function storageWorks(name) {
   try {
     const store = window[name];
@@ -295,6 +303,7 @@ export function userCollections(uid) {
     templates: collection(userDoc, "templates"),
     debts: collection(userDoc, "debts"),
     subscriptions: collection(userDoc, "subscriptions"),
+    deleted: collection(userDoc, "deleted"), // notes of what was deleted, see deletion() in app.js
   };
 }
 

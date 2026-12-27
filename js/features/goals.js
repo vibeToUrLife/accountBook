@@ -1,11 +1,11 @@
 // Savings Goals feature module. Progress comes from the goal's own
 // contributions (deposits minus withdrawals), stored on the goal document.
-import { t } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=12"; // query must match app.js so both share one module instance
 import { dateFromISO, isRealDate } from "../../utils.js?v=13";
 
 export function createGoals(ctx) {
-  const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
-  const { setDoc, updateDoc, doc, arrayUnion, arrayRemove, serverTimestamp } = firestore;
+  const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, addItem, deleteWithUndo, userCollections, firestore } = ctx;
+  const { updateDoc, doc, arrayUnion, arrayRemove, serverTimestamp } = firestore;
 
   // Inline "Add money" form state lives here so a background re-render
   // (a Firestore snapshot) doesn't close the form or wipe what was typed.
@@ -177,8 +177,7 @@ export function createGoals(ctx) {
 
     if (!name || target == null || (deadline && !isRealDate(deadline))) return;
 
-    const { savingsGoals: goalsCol } = userCollections(ctx.uid);
-    saveInBackground(setDoc(doc(goalsCol), { name, target, deadline, contributions: [], createdAt: serverTimestamp() }));
+    addItem(userCollections(ctx.uid).savingsGoals, { name, target, deadline, contributions: [] });
 
     nameInput.value = "";
     targetInput.value = "";

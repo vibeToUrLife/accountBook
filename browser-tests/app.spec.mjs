@@ -114,6 +114,7 @@ test("subscriptions: renewal dates and Pay & Record", async () => {
     const txs = await docs(page, U + "transactions/");
     let subs = await docs(page, U + "subscriptions/");
     check("three taps record one expense", Object.keys(txs).filter((k) => k.startsWith("sub_s1_")).length === 1 && txs["sub_s1_2026-10-15"]?.amount === 50, JSON.stringify(Object.keys(txs)));
+    check("paid 16 days late: recorded on the day it was charged, and the toast says so", txs["sub_s1_2026-10-15"]?.dateISO === "2026-10-15" && /· 2026-10-15/.test(await page.textContent("#undoToast")), `${txs["sub_s1_2026-10-15"]?.dateISO} ${await page.textContent("#undoToast")}`);
     check("Oct 15 → Nov 15 (no day lost in UTC+8)", subs.s1.nextRenewal === "2026-11-15" && subs.s1.renewalDay === 15, subs.s1.nextRenewal);
     await page.evaluate(() => document.querySelector('[data-action="pay-sub"][data-id="s2"]').click());
     await settle(page);

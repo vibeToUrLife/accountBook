@@ -1,14 +1,14 @@
 // Receipt photos feature module: the photos picked on the Add Record form, and the
 // dialog with a record's photos. Each photo is a document in the record's `receipts`
 // subcollection; the record itself carries only how many there are (`receiptCount`).
-import { t } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=12"; // query must match app.js so both share one module instance
 
 // Photos per write: each is a few hundred KB at most, which keeps a write well under
 // Firestore's request size limit.
 const PER_WRITE = 8;
 
 export function createReceipts(ctx) {
-  const { icon, showConfirmToast, showFormError, saveInBackground, userCollections, firestore } = ctx;
+  const { icon, showConfirmToast, showFormError, saveInBackground, deletion, userCollections, firestore } = ctx;
   const { collection, doc, getDocs, deleteDoc, updateDoc, onSnapshot, serverTimestamp, increment, batch, query, orderBy } = firestore;
 
   let pending = []; // on the Add Record form: { url, ready }, url null while it is made smaller
@@ -57,6 +57,7 @@ export function createReceipts(ctx) {
     for (let i = 0; i < dataUrls.length; i += PER_WRITE) {
       const part = dataUrls.slice(i, i + PER_WRITE);
       const writes = batch();
+      const first = refs.length;
       for (const dataUrl of part) {
         // Photos added together share one server time: the number in front of the id
         // keeps them in order.
@@ -65,13 +66,14 @@ export function createReceipts(ctx) {
         refs.push(ref);
       }
       writes.update(txRef, { receiptCount: increment(part.length) });
-      saveInBackground(writes.commit());
+      saveInBackground(writes.commit(), refs[first]);
     }
     return refs;
   }
 
   // --- Add Record form: photos waiting for the record ---
   function renderPending() {
+    ctx.keepDraft();
     const strip = document.getElementById("txReceiptPreview");
     if (!strip) return;
     strip.innerHTML = pending.map(({ url }, i) =>
@@ -97,6 +99,15 @@ export function createReceipts(ctx) {
       });
       pending.push(photo);
     }
+    renderPending();
+  }
+
+  /** The photos on the form that are ready, as data URLs. */
+  const pendingPhotos = () => pending.map((p) => p.url).filter(Boolean);
+
+  /** Puts photos back on the form, see draft.js. */
+  function putBack(dataUrls) {
+    pending = dataUrls.map((url) => ({ url, ready: Promise.resolve(url) }));
     renderPending();
   }
 
@@ -204,8 +215,7 @@ export function createReceipts(ctx) {
     if (viewer !== target || !target.photos.some((p) => p.id === photoId)) return;
     target.photos = target.photos.filter((p) => p.id !== photoId);
     renderViewer();
-    const writes = batch();
-    writes.delete(doc(photosOf(target.tx), photoId));
+    const writes = deletion(doc(photosOf(target.tx), photoId));
     writes.update(target.tx, { receiptCount: increment(-1) });
     saveInBackground(writes.commit());
   }
@@ -220,7 +230,7 @@ export function createReceipts(ctx) {
   }
 
   return {
-    smallDataUrl, renderPending, queuePendingReceipts, removePendingAt, takePending, addPhotos, deleteAllForTx,
+    smallDataUrl, renderPending, queuePendingReceipts, removePendingAt, pendingPhotos, putBack, takePending, addPhotos, deleteAllForTx,
     openReceiptViewer, closeReceiptViewer, addReceiptsFromViewer, deleteReceiptFromViewer,
     openLightbox, closeLightbox,
   };
