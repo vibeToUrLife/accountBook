@@ -1,6 +1,10 @@
 const USER = { uid: "u1", email: "me@example.com" };
 // window.__SIGNED_OUT = true (set before the page loads) starts the app signed out.
-const user = () => (globalThis.__SIGNED_OUT ? null : USER);
+let changed; // since then: the user of the last __signIn
+const user = () => (changed !== undefined ? changed : globalThis.__SIGNED_OUT ? null : USER);
+// window.__signIn({ uid, email }): that user is signed in from now on (null: signed out).
+const watchers = [];
+globalThis.__signIn = (next) => { changed = next; for (const cb of watchers) cb(next); };
 export function getAuth() { return { currentUser: user() }; }
 // The options the app started Auth with: window.__authInit.
 // window.__AUTH_HELPER_NEVER_ANSWERS: as in the iPhone home-screen app, where Firebase,
@@ -14,6 +18,7 @@ export function initializeAuth(app, options) {
 }
 // window.__AUTH_DELAY: ms before Auth reports the user (Infinity: never, like a wedged start).
 export function onAuthStateChanged(auth, cb) {
+  watchers.push(cb);
   const delay = globalThis.__AUTH_DELAY || 0;
   if (delay !== Infinity) started.then(() => setTimeout(() => cb(user()), delay));
   return () => {};
@@ -38,4 +43,4 @@ export const browserLocalPersistence = { type: "LOCAL" };
 export const browserSessionPersistence = { type: "SESSION" };
 export const indexedDBLocalPersistence = { type: "INDEXED_DB" };
 export const browserPopupRedirectResolver = {};
-export async function signOut() {}
+export async function signOut() { globalThis.__signIn(null); }
