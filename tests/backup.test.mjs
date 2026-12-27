@@ -86,6 +86,23 @@ test("a day that doesn't exist, a year the app can't show, and amounts below one
   assert.equal(out.skipped, 1);
 });
 
+test("nothing the database would refuse, or that can't be shown, gets through", () => {
+  const out = parseBackup({
+    categories: [{ id: "__food__", name: "Food", budget: "1e400", monthlyBudgets: { "2026-10": 1e300, "2026-11": 0, "2026-12": "x" } }],
+    transactions: [{ id: "__proto__", categoryId: "__food__", amount: 5, recurringRuleId: "<b>" }, { id: "b", categoryId: "__food__", amount: 1e300 }, { id: "c", categoryId: "__food__", amount: 999999999.99, recurringRuleId: "r1" }],
+    savingsGoals: [{ id: "g1", name: "Trip", createdAt: 9e15, contributions: [{ id: "k1", amount: 5, dateISO: "2026-10-01", createdAtISO: 9e15 }, { id: "k2", amount: 6, dateISO: "2026-10-02", createdAtISO: "+275760-09-13T00:00:00.000Z" }] }],
+  }, opts);
+  const [food] = out.categories;
+  assert.match(food.id, /^new\d+$/);
+  assert.equal(food.data.budget, 0);
+  assert.deepEqual(food.data.monthlyBudgets, { "2026-10": 0, "2026-11": 0 });
+  assert.match(out.transactions[0].id, /^new\d+$/);
+  assert.deepEqual(out.transactions.map((t) => [t.data.categoryId, t.data.amount, t.data.recurringRuleId]), [[food.id, 5, undefined], [food.id, 999999999.99, "r1"]]);
+  assert.equal(out.skipped, 1);
+  assert.equal(out.savingsGoals[0].createdAt, null);
+  assert.deepEqual(out.savingsGoals[0].data.contributions.map((c) => c.createdAtISO), ["", ""]);
+});
+
 test("goal deposits, templates and recurring progress are restored", () => {
   const out = parseBackup({
     categories: [{ id: "c1", name: "Food" }],

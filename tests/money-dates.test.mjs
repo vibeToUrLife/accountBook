@@ -28,6 +28,8 @@ test("parsePositiveAmount: whole cents, and nothing that rounds to 0", () => {
   assert.equal(parsePositiveAmount("12.345"), 12.35);
   assert.equal(parsePositiveAmount("0.004"), null, "would be saved as 0, which the database refuses");
   for (const bad of ["", "0", "-5", "abc", Infinity]) assert.equal(parsePositiveAmount(bad), null, String(bad));
+  assert.equal(parsePositiveAmount("999999999.99"), 999999999.99);
+  assert.equal(parsePositiveAmount("1000000000"), null, "more than the keypad takes: a slip of the finger");
 });
 
 test("isRealDate: only days that exist, in the years the app can handle", () => {

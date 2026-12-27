@@ -7,9 +7,9 @@
 // file twice overwrites the same records instead of adding copies.
 //
 // Pure functions only (no DOM, no Firebase), so they can be unit-tested.
-import { isRealDate, parsePositiveAmount } from "../utils.js?v=10"; // query must match app.js
+import { isRealDate, parsePositiveAmount } from "../utils.js?v=11"; // query must match app.js
 
-const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const ID_RE = /^(?!__.*__$)[A-Za-z0-9_-]{1,64}$/; // Firestore keeps __…__ for itself
 const MONTH_RE = /^\d{4}-\d{2}$/;
 
 /** Currency label shown before every amount: short plain text only. */
@@ -28,8 +28,7 @@ function positiveAmount(value) {
 }
 
 function nonNegativeAmount(value) {
-  const n = Number(value);
-  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0;
+  return positiveAmount(value) ?? 0;
 }
 
 function isoDate(value) {
@@ -45,6 +44,8 @@ function list(value) {
   return Array.isArray(value) ? value : [];
 }
 
+const YEAR_10000 = 253402300800000;
+
 // createdAt as exported (ISO string, {seconds, nanoseconds}, or ms) → Date.
 function timestamp(value) {
   let ms = NaN;
@@ -53,7 +54,7 @@ function timestamp(value) {
   else if (value && typeof value === "object" && Number.isFinite(Number(value.seconds))) {
     ms = Number(value.seconds) * 1000 + Math.floor((Number(value.nanoseconds) || 0) / 1e6);
   }
-  return Number.isFinite(ms) && ms > 0 ? new Date(ms) : null;
+  return ms > 0 && ms < YEAR_10000 ? new Date(ms) : null;
 }
 
 function tags(value) {
@@ -67,14 +68,12 @@ function tags(value) {
 }
 
 function monthlyBudgets(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const out = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
   for (const [key, amount] of Object.entries(value).slice(0, 600)) {
-    if (MONTH_RE.test(key) && Number.isFinite(Number(amount)) && Number(amount) >= 0) {
-      out[key] = Math.round(Number(amount) * 100) / 100;
-    }
+    if (MONTH_RE.test(key) && Number(amount) >= 0) out[key] = nonNegativeAmount(amount);
   }
-  return Object.keys(out).length ? out : null;
+  return out;
 }
 
 function contributions(value, newId) {
@@ -129,9 +128,8 @@ export function parseBackup(raw, { today, newId }) {
       name,
       budget: nonNegativeAmount(c.budget),
       budgetPeriod: ["month", "year", "lifetime"].includes(c.budgetPeriod) ? c.budgetPeriod : "month",
+      monthlyBudgets: monthlyBudgets(c.monthlyBudgets),
     });
-    const months = monthlyBudgets(c.monthlyBudgets);
-    if (months) rec.data.monthlyBudgets = months;
     if (c.id != null) categoryIds.set(String(c.id), rec.id);
     categories.push(rec);
   }
@@ -142,7 +140,7 @@ export function parseBackup(raw, { today, newId }) {
     const categoryId = t && categoryRef(t.categoryId);
     if (amount == null || !categoryId) { skipped++; continue; }
     const note = text(t.note, 500);
-    transactions.push(record(t, {
+    const rec = record(t, {
       categoryId,
       categoryName: text(t.categoryName, 50),
       type: t.type === "revenue" ? "revenue" : "expense",
@@ -151,7 +149,9 @@ export function parseBackup(raw, { today, newId }) {
       noteLower: note.toLowerCase(),
       tags: tags(t.tags),
       dateISO: isoDate(t.dateISO) || today,
-    }));
+    });
+    if (ID_RE.test(t.recurringRuleId ?? "")) rec.data.recurringRuleId = t.recurringRuleId;
+    transactions.push(rec);
   }
 
   const savingsGoals = [];

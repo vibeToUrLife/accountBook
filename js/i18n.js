@@ -1,17 +1,17 @@
 // Tiny translation layer. The English text is the key; `zh` holds the Chinese.
 // - t(key, vars)     → translated string with {placeholders} filled in
 // - translateDom()   → swaps the text of elements marked data-i18n / data-i18n-html
-//                      and the placeholder / title / aria-label attributes
+//                      and the placeholder / title / aria-label / alt attributes
 // - setText(el, say) → a text from the code that a language switch changes too
 // Anything without a translation falls back to the English key, so a missing
 // entry can never blank out the UI.
-import { zh } from "./i18n.zh.js?v=9";
+import { zh } from "./i18n.zh.js?v=10";
 
 export { zh };
 
 const LANG_KEY = "accountBook.lang";
 const DICTS = { en: null, zh };
-const ATTRS = ["placeholder", "title", "aria-label"];
+const ATTRS = ["placeholder", "title", "aria-label", "alt"];
 
 let currentLang = "en";
 

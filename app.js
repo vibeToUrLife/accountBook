@@ -34,21 +34,23 @@ import {
   isComposingKey,
   readSetting,
   saveSetting,
-} from "./utils.js?v=10";
+} from "./utils.js?v=11";
 
-import { createDebts } from "./js/features/debts.js?v=8";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=8";
-import { createGoals } from "./js/features/goals.js?v=9";
-import { createTargets } from "./js/features/targets.js?v=8";
-import { createTemplates } from "./js/features/templates.js?v=9";
-import { createReceipts } from "./js/features/receipts.js?v=9";
-import { createRecurring } from "./js/features/recurring.js?v=8";
-import { createUpcoming } from "./js/features/upcoming.js?v=8";
-import { createAssistant } from "./js/features/assistant.js?v=4";
-import { createReport } from "./js/features/report.js?v=2";
-import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpending } from "./js/totals.js?v=1";
-import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=8";
-import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=4";
+import { createDebts } from "./js/features/debts.js?v=9";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=9";
+import { createGoals } from "./js/features/goals.js?v=10";
+import { createTargets } from "./js/features/targets.js?v=9";
+import { createTemplates } from "./js/features/templates.js?v=10";
+import { createReceipts } from "./js/features/receipts.js?v=10";
+import { createRecurring } from "./js/features/recurring.js?v=9";
+import { createUpcoming } from "./js/features/upcoming.js?v=9";
+import { createAssistant } from "./js/features/assistant.js?v=5";
+import { createReport } from "./js/features/report.js?v=3";
+import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpending } from "./js/totals.js?v=2";
+import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=9";
+import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=5";
+import { readReceipt } from "./js/receipt-text.js?v=1";
+import { isIosHomeScreenApp } from "./js/google-signin.js?v=1";
 
 const firestore = firestoreApi();
 const { deleteDoc, doc, getDoc, setDoc, updateDoc, onSnapshot, orderBy, query, serverTimestamp, batch } = firestore;
@@ -206,6 +208,8 @@ const els = {
   receiptTextResult: document.getElementById("receiptTextResult"),
   receiptApplyBtn: document.getElementById("receiptApplyBtn"),
   receiptRetryBtn: document.getElementById("receiptRetryBtn"),
+  backupStatus: document.getElementById("backupStatus"),
+  backupError: document.getElementById("backupError"),
   insightsContent: document.getElementById("insightsContent"),
   refreshInsightsBtn: document.getElementById("refreshInsightsBtn"),
   currencySymbolInput: document.getElementById("currencySymbolInput"),
@@ -1203,6 +1207,7 @@ function categoryLabel({ categoryId, categoryName }) {
 }
 
 const LISTEN_AGAIN_MS = 30000;
+const notArrived = new Set(); // the listeners that haven't had an answer yet
 
 /**
  * Follows a query or a document for as long as the page is open (signing out starts a new
@@ -1210,7 +1215,11 @@ const LISTEN_AGAIN_MS = 30000;
  * reported, and tried again later unless the server refused it.
  */
 function listen(target, onData) {
-  onSnapshot(target, onData, (err) => {
+  notArrived.add(onData);
+  onSnapshot(target, (snap) => {
+    notArrived.delete(onData);
+    onData(snap);
+  }, (err) => {
     setAppError(() => friendlyDbError(err));
     signalAppReady(); // nothing more to wait for behind the launch screen
     if (err.code !== "permission-denied") setTimeout(listen, LISTEN_AGAIN_MS, target, onData);
@@ -2169,29 +2178,23 @@ function renderInsights() {
 /* ─── Receipt OCR Scan ─── */
 let receiptStream = null;
 let cameraStart = 0; // tells a camera that is still starting from the one wanted now
-let TesseractWorker = null;
-let receiptExtractedAmount = null;
-let receiptExtractedText = "";
+let receiptScan = 0; // the same for a photo that is still being read
+let receiptReader = null; // promise of the text recognition, loaded at the first scan
+let receiptFound = null; // { amount, note } from the last photo
 
-async function ensureTesseract() {
-  if (TesseractWorker) return TesseractWorker;
-  if (els.receiptStatus) els.receiptStatus.textContent = t("Loading OCR engine…");
-
-  // Load Tesseract.js via script tag if not already loaded
-  if (!globalThis.Tesseract) {
-    await new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
-      script.onload = resolve;
-      script.onerror = () => reject(new Error("Failed to load Tesseract.js"));
-      document.head.appendChild(script);
+/** Tesseract.js, from the internet: its script, then some MB for the engine and English. */
+function loadReceiptReader() {
+  receiptReader ??= (async () => {
+    if (!globalThis.Tesseract) await loadClassicScript("https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
+    // A language file that can't be downloaded is only reported to errorHandler.
+    return new Promise((resolve, reject) => {
+      globalThis.Tesseract.createWorker("eng", 1, { errorHandler: reject }).then(resolve, reject);
     });
-  }
-
-  const worker = await globalThis.Tesseract.createWorker("eng");
-  TesseractWorker = worker;
-  if (els.receiptStatus) els.receiptStatus.textContent = "";
-  return worker;
+  })().catch((err) => {
+    receiptReader = null; // the next scan tries again
+    throw err;
+  });
+  return receiptReader;
 }
 
 function stopReceiptCamera() {
@@ -2202,28 +2205,33 @@ function stopReceiptCamera() {
   if (els.receiptCaptureBtn) els.receiptCaptureBtn.hidden = true;
 }
 
+/** An empty dialog: no camera, no photo, no result. A photo still being read is dropped. */
+function clearReceiptScan() {
+  stopReceiptCamera();
+  receiptScan++;
+  receiptFound = null;
+  els.receiptPreview.hidden = true;
+  els.receiptResult.hidden = true;
+  showMessage(els.receiptStatus);
+}
+
 function openReceiptModal() {
-  if (els.receiptModal) els.receiptModal.hidden = false;
-  if (els.receiptResult) els.receiptResult.hidden = true;
-  if (els.receiptPreview) els.receiptPreview.hidden = true;
-  if (els.receiptStatus) els.receiptStatus.textContent = "";
-  receiptExtractedAmount = null;
-  receiptExtractedText = "";
+  clearReceiptScan();
+  els.receiptModal.hidden = false;
 }
 
 function closeReceiptModal() {
-  stopReceiptCamera();
-  if (els.receiptModal) els.receiptModal.hidden = true;
-  if (els.receiptResult) els.receiptResult.hidden = true;
-  if (els.receiptPreview) els.receiptPreview.hidden = true;
+  clearReceiptScan();
+  els.receiptModal.hidden = true;
 }
 
 async function startReceiptCamera() {
-  stopReceiptCamera();
+  clearReceiptScan();
   const start = cameraStart;
   try {
+    // Without a wanted size, cameras give 640 × 480: too little to read small print.
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "environment" },
+      video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
     });
     // The dialog was closed, or the button tapped again, while the camera started.
     if (start !== cameraStart) return stream.getTracks().forEach((track) => track.stop());
@@ -2231,76 +2239,65 @@ async function startReceiptCamera() {
     els.receiptVideo.srcObject = receiptStream;
     els.receiptVideo.hidden = false;
     els.receiptCaptureBtn.hidden = false;
-    if (els.receiptStatus) els.receiptStatus.textContent = t("Point camera at receipt and tap Capture.");
+    showMessage(els.receiptStatus, () => t("Point camera at receipt and tap Capture."));
   } catch {
-    if (start === cameraStart && els.receiptStatus) els.receiptStatus.textContent = t("Camera not available. Try uploading an image instead.");
+    if (start === cameraStart) showMessage(els.receiptStatus, () => t("Camera not available. Try uploading an image instead."));
   }
 }
 
 function captureFromVideo() {
-  const video = els.receiptVideo;
-  const canvas = els.receiptCanvas;
-  if (!video || !canvas) return null;
+  const { receiptVideo: video, receiptCanvas: canvas } = els;
+  if (!video.videoWidth) return; // no picture yet
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(video, 0, 0);
-  stopReceiptCamera();
-  return canvas;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  scanReceipt(canvas.toDataURL("image/jpeg", 0.9));
 }
 
-async function processReceiptImage(imageSource) {
-  if (els.receiptStatus) els.receiptStatus.textContent = t("Analyzing receipt…");
-  if (els.receiptResult) els.receiptResult.hidden = true;
+/** Reads the amount and a note off a photo: a data URL or a promise of one, null when it can't be read. */
+async function scanReceipt(photo) {
+  clearReceiptScan();
+  const scan = receiptScan;
+  // Only the photo wanted now may show something: the dialog may be closed, or have another one.
+  const say = (text) => scan === receiptScan && showMessage(els.receiptStatus, text);
+  const unreadable = () => say(() => t("The photo couldn't be read. Try another one."));
 
+  const dataUrl = await photo;
+  if (scan !== receiptScan) return;
+  if (!dataUrl) return unreadable();
+  els.receiptPreview.src = dataUrl;
+  els.receiptPreview.hidden = false;
+
+  say(() => t("Loading OCR engine…"));
+  let reader;
   try {
-    const worker = await ensureTesseract();
-    const { data } = await worker.recognize(imageSource);
-    const fullText = data.text || "";
-
-    // Extract amounts — look for currency patterns
-    const amountRegex = /(?:RM|MYR|USD|\$|€|£|¥)?\s*(\d{1,}[.,]\d{2})\b/gi;
-    const amounts = [];
-    let match;
-    while ((match = amountRegex.exec(fullText)) !== null) {
-      const val = parseFloat(match[1].replace(",", "."));
-      if (val > 0 && val < 1000000) amounts.push(val);
-    }
-
-    // Also try plain number patterns like "12.50" on their own lines
-    if (amounts.length === 0) {
-      const lineAmounts = fullText.split("\n").map((l) => l.trim()).filter((l) => /^\d+[.,]\d{2}$/.test(l));
-      for (const la of lineAmounts) {
-        const val = parseFloat(la.replace(",", "."));
-        if (val > 0) amounts.push(val);
-      }
-    }
-
-    // Pick the largest amount as "total"
-    const bestAmount = amounts.length > 0 ? Math.max(...amounts) : null;
-    receiptExtractedAmount = bestAmount;
-
-    // Clean the text for note — take first meaningful non-number line
-    const lines = fullText.split("\n").map((l) => l.trim()).filter((l) => l.length > 2);
-    const noteLines = lines.filter((l) => !/^\d+[.,]\d{2}$/.test(l)).slice(0, 3);
-    receiptExtractedText = noteLines.join(" ").substring(0, 80);
-
-    if (els.receiptAmountResult) els.receiptAmountResult.textContent = bestAmount != null ? money(bestAmount) : t("Not detected");
-    if (els.receiptTextResult) els.receiptTextResult.textContent = receiptExtractedText || t("Not detected");
-    if (els.receiptResult) els.receiptResult.hidden = false;
-    if (els.receiptStatus) els.receiptStatus.textContent = t("Done! Review the extracted data below.");
-  } catch (err) {
-    if (els.receiptStatus) els.receiptStatus.textContent = t("OCR failed: {message}", { message: err.message || t("Unknown error") });
+    reader = await loadReceiptReader();
+  } catch {
+    return say(() => t("The scanner couldn't be loaded. It needs an internet connection the first time."));
   }
+  say(() => t("Analyzing receipt…"));
+  let text;
+  try {
+    ({ data: { text } } = await reader.recognize(dataUrl));
+  } catch {
+    receiptReader = null; // it may be out of memory: the next scan starts a new one
+    reader.terminate();
+    return unreadable();
+  }
+  if (scan !== receiptScan) return;
+  const { amount, note } = (receiptFound = readReceipt(text));
+  if (amount == null && !note) return unreadable();
+  setText(els.receiptAmountResult, () => (amount != null ? money(amount) : t("Not detected")));
+  setText(els.receiptTextResult, () => note || t("Not detected"));
+  els.receiptResult.hidden = false;
+  say(() => t("Done! Review the extracted data below."));
 }
 
 function applyReceiptToForm() {
-  if (receiptExtractedAmount != null) {
-    if (els.txAmount._bankPrefill) els.txAmount._bankPrefill(receiptExtractedAmount);
-    else els.txAmount.value = String(receiptExtractedAmount);
-  }
-  if (receiptExtractedText) {
-    els.txNote.value = receiptExtractedText;
+  const { amount, note } = receiptFound;
+  if (amount != null) els.txAmount._bankPrefill(amount);
+  if (note) {
+    els.txNote.value = note;
     updateAutoCategorySuggestion();
   }
   closeReceiptModal();
@@ -2774,7 +2771,33 @@ function saveCurrencySymbol() {
 }
 
 /* ─── Data Export/Import ─── */
+/** Hands a file to the user: to download, or in the iPhone's home-screen app to share. */
+async function saveFile(name, type, content) {
+  const file = new File([content], name, { type });
+  // A download there shows the file over the app, without a way back. The share sheet
+  // has "Save to Files".
+  if (isIosHomeScreenApp() && navigator.canShare?.({ files: [file] })) {
+    try {
+      return await navigator.share({ files: [file] });
+    } catch (err) {
+      if (["AbortError", "InvalidStateError"].includes(err.name)) return; // closed, or still open
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000); // Safari reads it only after the click
+}
+
 function exportDataAsJson() {
+  // A list that hasn't arrived yet would be missing from the file.
+  const problem = notArrived.size ? () => t("Your data is still loading. Try again in a moment.") : undefined;
+  showMessage(els.backupStatus);
+  showMessage(els.backupError, problem);
+  if (problem) return;
+
   const data = {
     exportDate: new Date().toISOString(),
     categories: categories.map(exportRecord),
@@ -2787,71 +2810,62 @@ function exportDataAsJson() {
     templates: templates.map(exportRecord),
     settings: { currencySymbol },
   };
-
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `accountbook-backup-${todayISO()}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
+  saveFile(`accountbook-backup-${todayISO()}.json`, "application/json", JSON.stringify(data, null, 2));
 }
 
 async function importDataFromJson(file) {
-  const statusEl = document.getElementById("importStatus");
-  if (!file) return;
-  const setStatus = (iconName, message) => {
-    if (statusEl) statusEl.innerHTML = `${icon(iconName, "icon-sm")} ${escapeHtml(message)}`;
+  const cols = userCollections(uid);
+  const fail = (say) => {
+    showMessage(els.backupStatus);
+    showMessage(els.backupError, say);
   };
-
+  fail(); // clears what the last one said
+  let parsed = null;
   try {
-    if (statusEl) statusEl.textContent = t("Reading file…");
-    const cols = userCollections(uid);
-    const parsed = parseBackup(JSON.parse(await file.text()), {
-      today: todayISO(),
-      newId: () => doc(cols.transactions).id,
-    });
-    if (!parsed) {
-      setStatus("x-circle", t("Invalid backup file format."));
-      return;
-    }
-    if (statusEl) statusEl.textContent = "";
-    const ok = await showConfirmToast(t("Restore this backup? Its records replace the same records in your account; nothing else is deleted."), { confirmLabel: t("Restore"), danger: false });
-    if (!ok) return;
-    if (statusEl) statusEl.textContent = t("Importing…");
+    parsed = parseBackup(JSON.parse(await file.text()), { today: todayISO(), newId: () => doc(cols.transactions).id });
+  } catch (err) {
+    console.warn("Not a backup:", err);
+  }
+  if (!parsed) return fail(() => t("This file isn't a backup of the Account Book."));
 
-    // Records keep their ids from the file, so they link to their categories
-    // again and a second import overwrites instead of duplicating. `merge`
-    // keeps fields the file doesn't carry (such as a record's photo count).
-    // Up to 450 writes per batch (Firestore allows 500).
-    const groups = [
-      [cols.categories, parsed.categories],
-      [cols.transactions, parsed.transactions],
-      [cols.savingsGoals, parsed.savingsGoals],
-      [cols.targets, parsed.targets],
-      [cols.recurring, parsed.recurringRules],
-      [cols.debts, parsed.debts],
-      [cols.subscriptions, parsed.subscriptions],
-      [cols.templates, parsed.templates],
-    ];
-    const commits = [];
-    let writes = batch();
-    let pending = 0;
-    const put = (ref, data) => {
-      writes.set(ref, data, { merge: true });
-      if (++pending === 450) {
-        commits.push(writes.commit());
-        writes = batch();
-        pending = 0;
-      }
-    };
-    for (const [col, records] of groups) {
-      for (const r of records) put(doc(col, r.id), { ...r.data, createdAt: r.createdAt || serverTimestamp() });
-    }
-    if (parsed.currencySymbol != null) put(doc(cols.settings, "preferences"), { currencySymbol: parsed.currencySymbol });
-    if (pending) commits.push(writes.commit());
+  const ok = await showConfirmToast(t("Restore this backup? Its records replace the same records in your account; nothing else is deleted. Receipt photos aren't in a backup."), { confirmLabel: t("Restore"), danger: false });
+  if (!ok) return;
 
-    let message = t("Imported {categories} categories, {transactions} transactions, {goals} goals, {recurring} recurring rules, {debts} debts, {subscriptions} subscriptions.", {
+  // Records keep their ids from the file, so they link to their categories again and a
+  // second import overwrites instead of duplicating. What the file has replaces what is
+  // there; fields it doesn't have stay (such as a record's photo count).
+  // Up to 450 writes per batch (Firestore allows 500).
+  const groups = [
+    [cols.categories, parsed.categories],
+    [cols.transactions, parsed.transactions],
+    [cols.savingsGoals, parsed.savingsGoals],
+    [cols.targets, parsed.targets],
+    [cols.recurring, parsed.recurringRules],
+    [cols.debts, parsed.debts],
+    [cols.subscriptions, parsed.subscriptions],
+    [cols.templates, parsed.templates],
+  ];
+  const commits = [];
+  let writes = batch();
+  let pending = 0;
+  const put = (ref, data) => {
+    writes.set(ref, data, { mergeFields: Object.keys(data) });
+    if (++pending === 450) {
+      commits.push(writes.commit());
+      writes = batch();
+      pending = 0;
+    }
+  };
+  for (const [col, records] of groups) {
+    for (const r of records) put(doc(col, r.id), { ...r.data, createdAt: r.createdAt || serverTimestamp() });
+  }
+  if (parsed.currencySymbol != null) put(doc(cols.settings, "preferences"), { currencySymbol: parsed.currencySymbol });
+  if (pending) commits.push(writes.commit());
+
+  // The app already shows the imported data (local copy); offline, the commits complete
+  // once the connection is back.
+  showMessage(els.backupStatus, () => {
+    const message = t("Imported {categories} categories, {transactions} transactions, {goals} goals, {recurring} recurring rules, {debts} debts, {subscriptions} subscriptions.", {
       categories: parsed.categories.length,
       transactions: parsed.transactions.length,
       goals: parsed.savingsGoals.length,
@@ -2859,14 +2873,9 @@ async function importDataFromJson(file) {
       debts: parsed.debts.length,
       subscriptions: parsed.subscriptions.length,
     });
-    if (parsed.skipped) message += " " + t("Skipped {n} invalid entries.", { n: parsed.skipped });
-    // The app already shows the imported data (local copy); offline, the
-    // commits complete once the connection is back.
-    setStatus("check", message);
-    Promise.all(commits).catch((err) => setStatus("x-circle", t("Import failed: {message}", { message: friendlyDbError(err) })));
-  } catch (err) {
-    setStatus("x-circle", t("Import failed: {message}", { message: err?.message || t("Unknown error") }));
-  }
+    return parsed.skipped ? `${message} ${t("Skipped {n} invalid entries.", { n: parsed.skipped })}` : message;
+  });
+  Promise.all(commits).catch((err) => fail(() => t("Not everything in the backup was saved. {message} You can import the file again: nothing is added twice.", { message: friendlyDbError(err) })));
 }
 
 /** Scroll to top of the page for pagination UX */
@@ -3473,55 +3482,21 @@ function wireEvents() {
   }
 
   // Receipt scan
-  if (els.scanReceiptBtn) {
-    els.scanReceiptBtn.addEventListener("click", openReceiptModal);
-  }
-  if (els.closeReceiptModal) {
-    els.closeReceiptModal.addEventListener("click", closeReceiptModal);
-  }
-  if (els.receiptModal) {
-    els.receiptModal.addEventListener("click", (e) => {
-      if (e.target === els.receiptModal) closeReceiptModal();
-    });
-  }
-  if (els.receiptCameraBtn) {
-    els.receiptCameraBtn.addEventListener("click", startReceiptCamera);
-  }
-  if (els.receiptFileInput) {
-    els.receiptFileInput.addEventListener("change", async (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const url = URL.createObjectURL(file);
-      if (els.receiptPreview) {
-        els.receiptPreview.src = url;
-        els.receiptPreview.hidden = false;
-      }
-      stopReceiptCamera();
-      await processReceiptImage(file);
-      els.receiptFileInput.value = "";
-    });
-  }
-  if (els.receiptCaptureBtn) {
-    els.receiptCaptureBtn.addEventListener("click", async () => {
-      const canvas = captureFromVideo();
-      if (!canvas) return;
-      if (els.receiptPreview) {
-        els.receiptPreview.src = canvas.toDataURL("image/png");
-        els.receiptPreview.hidden = false;
-      }
-      await processReceiptImage(canvas);
-    });
-  }
-  if (els.receiptApplyBtn) {
-    els.receiptApplyBtn.addEventListener("click", applyReceiptToForm);
-  }
-  if (els.receiptRetryBtn) {
-    els.receiptRetryBtn.addEventListener("click", () => {
-      if (els.receiptResult) els.receiptResult.hidden = true;
-      if (els.receiptPreview) els.receiptPreview.hidden = true;
-      if (els.receiptStatus) els.receiptStatus.textContent = "";
-    });
-  }
+  els.scanReceiptBtn.addEventListener("click", openReceiptModal);
+  els.closeReceiptModal.addEventListener("click", closeReceiptModal);
+  els.receiptModal.addEventListener("click", (e) => {
+    if (e.target === els.receiptModal) closeReceiptModal();
+  });
+  els.receiptCameraBtn.addEventListener("click", startReceiptCamera);
+  els.receiptCaptureBtn.addEventListener("click", captureFromVideo);
+  els.receiptFileInput.addEventListener("change", (e) => {
+    const [file] = e.target.files;
+    e.target.value = ""; // so that the same photo can be picked again
+    // A phone's photo has far more pixels than the text needs, and reading it takes that much longer.
+    if (file) scanReceipt(receipts.smallDataUrl(file, 2000, 0.85));
+  });
+  els.receiptApplyBtn.addEventListener("click", applyReceiptToForm);
+  els.receiptRetryBtn.addEventListener("click", clearReceiptScan);
 
   // Insights
   if (els.refreshInsightsBtn) {
@@ -3555,13 +3530,7 @@ function wireEvents() {
           csvCell(Array.isArray(tx.tags) ? tx.tags.join(", ") : ""),
         ].join(",")),
       ].join("\n");
-      const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `account-book-${todayISO()}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
+      saveFile(`account-book-${todayISO()}.csv`, "text/csv", "\uFEFF" + csv);
     });
   }
 

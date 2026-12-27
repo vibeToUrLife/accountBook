@@ -1,6 +1,6 @@
 // Adding up records, for every screen that shows totals. Pure functions: records in,
 // numbers out.
-import { addDays, dateFromISO, dateObjToISO, roundMoney, startOfWeek } from "../utils.js?v=10";
+import { addDays, dateFromISO, dateObjToISO, roundMoney, startOfWeek } from "../utils.js?v=11";
 
 /**
  * The week (from Monday), month or year that `date` is in, as its first and last day.

@@ -160,9 +160,12 @@ export function onSnapshot(target, ...callbacks) {
 }
 
 // Each write is prepared first (it may turn out to be impossible), then applied.
-const setOp = (r, data, opts) => {
+// `merge` keeps every field that isn't in the data, inside maps too; `mergeFields` (all
+// the data's fields) replaces the fields it gets.
+const setOp = (r, data, opts = {}) => {
   const v = norm(data);
-  return () => { store.set(r.path, merged(opts?.merge ? store.get(r.path) || {} : {}, v, !!opts?.merge)); window.__writes.push(["set", r.path]); };
+  const onTop = opts.merge || opts.mergeFields;
+  return () => { store.set(r.path, merged(onTop ? store.get(r.path) || {} : {}, v, !!opts.merge)); window.__writes.push(["set", r.path]); };
 };
 const deleteOp = (r) => () => { store.delete(r.path); window.__writes.push(["delete", r.path]); };
 // Changes fields of a document that exists; "a.b" names a field inside a map.

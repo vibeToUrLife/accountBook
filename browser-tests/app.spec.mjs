@@ -361,7 +361,7 @@ test("import: links kept, junk dropped, no markup, no duplicates", async () => {
     const goals = await docs(page, U + "savingsGoals/");
     const settings = await page.evaluate(() => JSON.parse(JSON.stringify(window.__store.get("users/u1/settings/preferences") || {})));
     check("records keep their ids and stay linked to their category", !!cats.catA && !!txs.txA && txs.txA.categoryId === "catA" && txs.txA.amount === 12.5);
-    const status = await page.textContent("#importStatus");
+    const status = await page.textContent("#backupStatus");
     check("the invalid entry is skipped and reported", !txs.bad && /Skipped 1 invalid/.test(status), status);
     check("goal deposits and templates are restored", goals.g1?.contributions?.length === 1 && !!(await docs(page, U + "templates/")).tp1);
     check("the currency symbol can't inject markup", !/[<>]/.test(settings.currencySymbol || "") && !(await page.evaluate(() => window.__pwned)), settings.currencySymbol);

@@ -28,14 +28,15 @@ A personal finance tracker built with plain **HTML/CSS/JavaScript** and **Fireba
 - Search and **advanced filters** (date range, type, category, amount range, tag)
 
 ### Convenience
-- **Receipt scanning** — capture/upload a receipt and auto-extract the amount and text; attach photos to records
+- **Receipt scanning** — capture/upload a receipt and auto-extract the total and the shop's name (`js/receipt-text.js`). The text is read on the device by [Tesseract.js](https://github.com/naptha/tesseract.js), loaded from cdn.jsdelivr.net at the first scan, which therefore needs a connection
+- **Receipt photos** — attach photos to a record (a JPEG of at most 1000 px each) and open them from the records list
 - **Smart assistant** — add records by voice or text in English, Chinese or a mix ("昨天午餐12块5，grab 8"), several in one message, and ask about them ("how much on petrol last month"). The words are read on the device (`js/assistant-parser.js`, `js/assistant-words.js`); only speech goes to the browser's own recognition service
 - **Budget alerts** — a notification when a monthly, yearly or lifetime budget reaches 80%, and another when it is over
 - **Help & Guide** view explaining every feature in plain words, a "What's this?" link on each screen, and a first-run tip for new users
 - **English / 简体中文** interface: switch with the EN / 中文 button in the header; the choice is remembered, and a Chinese browser gets Chinese by default
 - Light / **dark mode**
 - Custom currency symbol
-- **Export** to CSV, JSON, and monthly PDF reports; **import** from JSON backup (restores records with their original ids, so links to categories survive and importing the same file twice doesn't duplicate anything; receipt photos are not part of the backup)
+- **Export** to CSV, JSON, and monthly PDF reports; **import** from JSON backup (restores records with their original ids, so links to categories survive and importing the same file twice doesn't duplicate anything; receipt photos are not part of the backup). In the iPhone home-screen app the files go to the share sheet ("Save to Files"), because a download there opens over the app without a way back
 - Installable **PWA** that works offline: the service worker caches the app shell and Firestore keeps a local copy of your data, so records load without a connection and changes made offline sync when you are back online (an "Offline" badge shows in the header)
 - Cloud sync via Firebase (Email/Password or Google sign-in + Firestore). Signing out loads the page anew, so nothing of one account is left for the next. The sign-in session is kept in localStorage rather than IndexedDB: on iPhone, IndexedDB can be closed under Firebase's first read when the page is hidden while it loads, and sign-in then never answers ([firebase-js-sdk #10311](https://github.com/firebase/firebase-js-sdk/issues/10311)). In the iPhone home-screen app, Google's sign-in page opens in the app itself and the app signs in with the token it gets back; see [Google sign-in in the iPhone home-screen app](#google-sign-in-in-the-iphone-home-screen-app)
 - **Launch screen**: opening the app shows its logo full screen until the first screen is drawn (on screen at least 0.8 s), then fades into the app. After 4 s it goes as soon as the app shows anything, but it never uncovers a page with only the header: if nothing has appeared after 15 s it says loading is taking longer than usual, with a Reload button and where start-up is (it still goes by itself if the app then shows up) (e.g. `stuck at: sign-in check`, or a script that failed to load). On an iPhone home-screen app, iOS shows a white frame between its launch image and the page's first paint ([WebKit bug 311569](https://bugs.webkit.org/show_bug.cgi?id=311569)), so there the launch image (`icons/splash/`, plain white, one per iPhone screen size) and the page's first frame are white and the colours and logo fade in after it. iOS fetches the launch image when the app is added to the home screen, so re-add the app to pick up a new one
@@ -94,11 +95,11 @@ From this folder run:
 Then open: http://localhost:5500
 
 ## Tests
-Pure logic (upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, totals per period and the month-end forecast, savings-goal progress, backup parsing, what the assistant makes of a message, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
+Pure logic (upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, totals per period and the month-end forecast, savings-goal progress, backup parsing, what the assistant makes of a message, the total on a receipt, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
 
 - `node --test`
 
-Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, the launch screen and launch (`app.spec.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), what is worked out from the records: budget alerts, statistics, insights, the Dashboard and the monthly report (`reports.spec.mjs`), and how it looks and reads: nothing wider than a phone, every button within reach, both languages (`layout.spec.mjs`):
+Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, the launch screen and launch (`app.spec.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), what is worked out from the records: budget alerts, statistics, insights, the Dashboard and the monthly report (`reports.spec.mjs`), and how it looks and reads: nothing wider than a phone, every button within reach, both languages (`layout.spec.mjs`), scanning a receipt (`scan.spec.mjs`, with a stand-in for Tesseract.js and a fake camera), and files from and into the app: the JSON backup, restoring it, the CSV export (`backup.spec.mjs`):
 
 - `cd browser-tests && npm ci && npx playwright install chromium && npm test`
 
@@ -122,6 +123,7 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - `utils.js` — shared helpers
 - `js/i18n.js` / `js/i18n.zh.js` — translation layer and the Simplified Chinese dictionary (English text is the key)
 - `js/backup.js` — reads backup files for import (validates every field, keeps record ids)
+- `js/receipt-text.js` — finds the total and a note in the text read off a receipt
 - `js/boot.js` — applies the saved language before the rest of the app (and the Firebase SDK) has loaded
 - `js/google-signin.js` / `__/auth/handler.html` — Google sign-in for the iPhone home-screen app (goes to Google directly; the page Google sends the token back to)
 - `vendor/chart.umd.js` — Chart.js 4.4.1 (MIT, unmodified), served from the site and loaded when Statistics or Dashboard opens

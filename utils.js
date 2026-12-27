@@ -102,8 +102,8 @@ export function monthlyBudgetFor(monthlyBudgets, monthKey) {
 
 /** Parse a value into a positive amount rounded to 2 decimals, or null. */
 export function parsePositiveAmount(value) {
-  const n = Math.round(Number(value) * 100) / 100;
-  return Number.isFinite(n) && n > 0 ? n : null; // also null when it rounds to nothing (0.004)
+  const cents = Math.round(Number(value) * 100);
+  return cents > 0 && cents <= MAX_AMOUNT_CENTS ? cents / 100 : null; // also null when it rounds to nothing (0.004)
 }
 
 /**
