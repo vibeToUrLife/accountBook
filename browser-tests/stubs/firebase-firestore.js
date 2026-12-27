@@ -8,6 +8,8 @@
 //                   still to come reads as null, as in the real SDK.
 //  window.__otherDevice(path, data | null) → a change made elsewhere (null deletes).
 //  window.__REFUSE = "code" → the server refuses every write with this error code.
+//  window.__LISTEN_ERRORS = { path: "code" } → listening to that path fails.
+//  window.__cache → the kind of local cache the app asked for.
 class Timestamp {
   constructor(ms) { this._ms = ms; this.seconds = Math.floor(ms / 1000); this.nanoseconds = (ms % 1000) * 1e6; }
   toDate() { return new Date(this._ms); }
@@ -104,8 +106,10 @@ window.__otherDevice = (path, data) => {
 };
 
 export function getFirestore() { return { path: "" }; }
-export const initializeFirestore = getFirestore;
-export function persistentLocalCache() { return {}; }
+export function initializeFirestore(app, { localCache }) { window.__cache = localCache.kind; return getFirestore(); }
+export function persistentLocalCache() { return { kind: "persistent" }; }
+export function memoryLocalCache() { return { kind: "memory" }; }
+export const waitForPendingWrites = () => (window.__OFFLINE && waiting.length ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve());
 export function persistentMultipleTabManager() { return {}; }
 export function collection(parent, ...segs) { return mkref([parent.path, ...segs].filter(Boolean).join("/")); }
 export function doc(parent, ...segs) {
@@ -139,7 +143,9 @@ function colSnap(q) {
 }
 // Like the real SDK, a listener only hears about its own query's documents.
 export function onSnapshot(target, ...callbacks) {
-  const cb = callbacks.find((c) => typeof c === "function");
+  const [cb, onError] = callbacks.filter((c) => typeof c === "function"); // options may come first
+  const code = window.__LISTEN_ERRORS?.[target.path];
+  if (code) { setTimeout(() => onError?.(failure(code)), 0); return () => {}; }
   let last;
   const fire = () => {
     const snap = target.kind === "doc" ? snapOf(target.path, store.get(target.path)) : colSnap(target);

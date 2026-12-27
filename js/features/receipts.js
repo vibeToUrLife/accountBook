@@ -1,7 +1,7 @@
 // Receipt photos feature module: the photos picked on the Add Record form, and the
 // dialog with a record's photos. Each photo is a document in the record's `receipts`
 // subcollection; the record itself carries only how many there are (`receiptCount`).
-import { t } from "../i18n.js?v=5"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=6"; // query must match app.js so both share one module instance
 
 // Photos per write: each is a few hundred KB at most, which keeps a write well under
 // Firestore's request size limit.
@@ -188,13 +188,11 @@ export function createReceipts(ctx) {
     const files = Array.from(fileList || []);
     const target = viewer;
     if (!target || !files.length) return;
-    const owner = ctx.uid;
     target.adding++;
     target.problem = "";
     renderViewer();
     const photos = await Promise.all(files.map(shrink));
     target.adding--;
-    if (ctx.uid !== owner) return; // signed out meanwhile
     addPhotos(target.tx, photos.filter(Boolean));
     if (photos.includes(null)) target.problem = t("A photo couldn't be read. Try another one.");
     if (viewer === target) renderViewer();
@@ -221,16 +219,9 @@ export function createReceipts(ctx) {
     document.getElementById("receiptLightbox").hidden = true;
   }
 
-  // Signed out: the photos on the form and in the dialog belong to that account.
-  function reset() {
-    takePending();
-    closeReceiptViewer();
-    closeLightbox();
-  }
-
   return {
     queuePendingReceipts, removePendingAt, takePending, addPhotos, deleteAllForTx,
     openReceiptViewer, closeReceiptViewer, addReceiptsFromViewer, deleteReceiptFromViewer,
-    openLightbox, closeLightbox, reset,
+    openLightbox, closeLightbox,
   };
 }

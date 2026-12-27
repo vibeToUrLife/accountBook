@@ -2,12 +2,11 @@
 // A checklist timeline of things you want to achieve (not just money) by a
 // certain age. Items are sorted into a timeline by their target age; each can
 // be ticked off when achieved, edited in place, or removed.
-import { t as tr } from "../i18n.js?v=5"; // query must match app.js so both share one module instance
+import { t as tr } from "../i18n.js?v=6"; // query must match app.js so both share one module instance
+import { readSetting, saveSetting } from "../../utils.js?v=9";
 export function createTargets(ctx) {
   const { icon, escapeHtml, normalizeText, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
   const { setDoc, updateDoc, doc, serverTimestamp } = firestore;
-
-  const CURRENT_AGE_KEY = "accountBook.currentAge";
 
   // Id of the target being edited inline (null when nothing is being edited).
   let editingId = null;
@@ -19,22 +18,23 @@ export function createTargets(ctx) {
   let editDraftId = null;
   let shown = null; // what the list was last drawn from
 
+  // Remembered on this device, for each account its own.
+  const ageKey = () => `accountBook.currentAge.${ctx.uid}`;
+
   function getCurrentAge() {
-    let raw = null;
-    try { raw = localStorage.getItem(CURRENT_AGE_KEY); } catch { /* storage blocked */ }
-    if (raw == null || raw === "") return null;
-    const n = Number(raw);
-    return Number.isFinite(n) && n >= 0 ? n : null;
+    // Earlier versions kept one age for the whole device: it is the first account's.
+    const shared = readSetting("accountBook.currentAge");
+    if (shared !== null) {
+      saveSetting("accountBook.currentAge", null);
+      saveSetting(ageKey(), shared);
+    }
+    const age = parseInt(readSetting(ageKey()), 10);
+    return age >= 0 ? age : null;
   }
 
   function setCurrentAge(value) {
-    const n = Number(value);
-    try {
-      if (value === "" || !Number.isFinite(n) || n < 0) localStorage.removeItem(CURRENT_AGE_KEY);
-      else localStorage.setItem(CURRENT_AGE_KEY, String(Math.floor(n)));
-    } catch {
-      // storage blocked: the age isn't remembered
-    }
+    const age = parseInt(value, 10);
+    saveSetting(ageKey(), age >= 0 ? String(age) : null);
     renderTargets();
   }
 

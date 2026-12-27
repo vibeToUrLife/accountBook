@@ -1,4 +1,4 @@
-// Pure, stateless helper functions shared across the app.
+// Stateless helper functions shared across the app.
 // These intentionally have no dependency on app state (DOM, Firebase, globals),
 // which makes them easy to test and safe to reuse.
 
@@ -235,4 +235,22 @@ export function parseTags(value) {
     }
   }
   return out;
+}
+
+/**
+ * What this device remembers between launches, as text (null when nothing is). A browser
+ * that blocks site data throws at any use of localStorage: then nothing is remembered.
+ */
+export function readSetting(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+/** Remembers `value` on this device; null forgets the key. */
+export function saveSetting(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // blocked (or full): not remembered
+  }
 }

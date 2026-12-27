@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   roundMoney, monthlyBudgetFor, parsePositiveAmount, isRealDate, parseTags, csvCell, doubleTapGuard,
-  addAmountKey, amountKeysToCents, centsText, pastedAmountCents,
+  addAmountKey, amountKeysToCents, centsText, pastedAmountCents, readSetting, saveSetting,
 } from "../utils.js";
 import { nextRenewalDate, subscriptionPaymentId } from "../js/features/subscriptions.js";
 import { goalSaved, goalProgress, monthlyNeeded, validateContribution } from "../js/features/goals.js";
@@ -88,6 +88,21 @@ test("csvCell: quotes are doubled, and text that looks like a formula stays text
   for (const start of ["+", "-", "@", "\t"]) assert.equal(csvCell(start + "x"), `"'${start}x"`);
   assert.equal(csvCell(undefined), '""');
   assert.equal(csvCell("a=b"), '"a=b"');
+});
+
+test("settings: remembered on the device, and a browser that blocks storage is no reason to stop", () => {
+  const kept = new Map();
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) };
+  saveSetting("a", "1");
+  assert.equal(readSetting("a"), "1");
+  saveSetting("a", null);
+  assert.equal(readSetting("a"), null);
+  assert.equal(kept.size, 0);
+
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("SecurityError"); } });
+  saveSetting("a", "1");
+  assert.equal(readSetting("a"), null);
+  delete globalThis.localStorage;
 });
 
 test("doubleTapGuard: the second half of a double tap, not a later tap or another button", async () => {

@@ -1,7 +1,7 @@
 // Savings Goals feature module. Progress comes from the goal's own
 // contributions (deposits minus withdrawals), stored on the goal document.
-import { t } from "../i18n.js?v=5"; // query must match app.js so both share one module instance
-import { isRealDate } from "../../utils.js?v=8";
+import { t } from "../i18n.js?v=6"; // query must match app.js so both share one module instance
+import { isRealDate } from "../../utils.js?v=9";
 
 export function createGoals(ctx) {
   const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
@@ -196,16 +196,9 @@ export function createGoals(ctx) {
     if (deleted && formOpenId === goalId) cancelContribute();
   }
 
-  // Sign-out: nothing typed or opened here is left for the next account.
-  function reset() {
-    historyOpen.clear();
-    historyError = null;
-    cancelContribute();
-  }
-
   return {
     renderSavingsGoals, addSavingsGoal, deleteSavingsGoal,
-    openContribute, cancelContribute, toggleHistory, captureDraft, submitContribution, deleteContribution, reset,
+    openContribute, cancelContribute, toggleHistory, captureDraft, submitContribution, deleteContribution,
   };
 }
 

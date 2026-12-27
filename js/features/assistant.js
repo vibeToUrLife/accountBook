@@ -1,8 +1,8 @@
 // Assistant feature module: the chat that records what is typed or said, and answers
 // questions about it. js/assistant-parser.js reads the messages.
-import { t, getLang, locale } from "../i18n.js?v=5"; // query must match app.js so both share one module instance
-import { isComposingKey } from "../../utils.js?v=8";
-import { answerQuestion, parseMessage } from "../assistant-parser.js?v=1";
+import { t, getLang, locale } from "../i18n.js?v=6"; // query must match app.js so both share one module instance
+import { isComposingKey } from "../../utils.js?v=9";
+import { answerQuestion, parseMessage } from "../assistant-parser.js?v=2";
 
 export function createAssistant(ctx) {
   const { els, money, icon, todayISO, categoryLabel, saveTransaction, undoNewRecords, openEditModal, showUndoToast } = ctx;
@@ -63,7 +63,7 @@ export function createAssistant(ctx) {
   // ── Records ───────────────────────────────────────────────────────────────
 
   // The records each reply is about: { bubble, records: [{ id, item, seen }], drawn }
-  let replies = [];
+  const replies = [];
 
   function record(items) {
     const saved = items.map((item) => ({ item, ref: saveTransaction({ ...item, toast: false }) }));
@@ -173,7 +173,7 @@ export function createAssistant(ctx) {
     els.assistantMicBtn.classList.remove("listening");
   }
 
-  /** Closing the assistant or signing out: what was being said no longer counts. */
+  /** Closing the assistant: what was being said no longer counts. */
   function cancelListening() {
     const recognition = listening;
     if (!recognition) return;
@@ -252,15 +252,6 @@ export function createAssistant(ctx) {
     else cancelListening();
   }
 
-  /** Signing out: the next account must not see this one's chat. */
-  function reset() {
-    cancelListening();
-    els.assistantPanel.hidden = true;
-    els.assistantChat.replaceChildren();
-    els.assistantInput.value = "";
-    replies = [];
-  }
-
   function wire() {
     els.assistantFab.addEventListener("click", () => toggle(true));
     els.closeAssistant.addEventListener("click", () => toggle(false));
@@ -273,5 +264,5 @@ export function createAssistant(ctx) {
     els.assistantMicBtn.addEventListener("click", onMicTap);
   }
 
-  return { wire, toggle, reset, renderRecords };
+  return { wire, toggle, renderRecords };
 }

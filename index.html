@@ -165,10 +165,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=21" />
+    <link rel="stylesheet" href="./styles.css?v=22" />
     <!-- Start downloading the Firebase SDK right away; otherwise it is only found
          after app.js and firebase.js have been fetched and parsed. -->
-    <link rel="modulepreload" href="./firebase.js?v=8" />
+    <link rel="modulepreload" href="./firebase.js?v=9" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js" />
@@ -415,21 +415,21 @@
 
         <div id="authError" class="callout callout-warning" hidden></div>
 
-        <form id="authForm" class="stack" autocomplete="off">
+        <form id="authForm" class="stack" novalidate>
           <div class="grid-2">
             <label class="field">
               <span data-i18n>Email</span>
-              <input id="authEmail" type="email" placeholder="you@example.com" required />
+              <input id="authEmail" type="email" placeholder="you@example.com" autocomplete="username" required />
             </label>
             <label class="field">
               <span data-i18n>Password</span>
-              <input id="authPassword" type="password" placeholder="••••••••" required minlength="6" />
+              <input id="authPassword" type="password" placeholder="••••••••" autocomplete="current-password" required minlength="6" />
             </label>
           </div>
 
           <div class="row wrap">
             <button data-i18n id="signUpBtn" class="btn" type="button">Sign up</button>
-            <button data-i18n id="signInBtn" class="btn btn-secondary" type="button">Sign in</button>
+            <button data-i18n id="signInBtn" class="btn btn-secondary" type="submit">Sign in</button>
             <button data-i18n id="googleBtn" class="btn btn-secondary" type="button">Continue with Google</button>
           </div>
         </form>
@@ -1528,8 +1528,8 @@
       </div>
     </div>
 
-    <script type="module" src="./js/boot.js?v=4"></script>
-    <script type="module" src="./app.js?v=26"></script>
+    <script type="module" src="./js/boot.js?v=5"></script>
+    <script type="module" src="./app.js?v=27"></script>
     <script>
       // Desktop sidebar close – inline fallback
       document.addEventListener("DOMContentLoaded", () => {

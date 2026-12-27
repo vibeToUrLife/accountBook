@@ -1,7 +1,6 @@
 // Recurring Transactions feature module. The core's listeners call
-// markTransactionsLoaded/markRecurringLoaded + autoRun(), the app calls
-// autoRun() again when it comes back to the foreground or online, and reset()
-// on sign-out.
+// markTransactionsLoaded/markRecurringLoaded + autoRun(), and the app calls
+// autoRun() again when it comes back to the foreground or online.
 //
 // Each rule remembers the last month it was recorded for (`lastPostedMonth`,
 // "YYYY-MM"). A run records every month after that whose day has arrived, so a
@@ -9,7 +8,7 @@
 // on the 31st lands on the last day of shorter months. The record for one month
 // has a fixed id, written inside a transaction that first checks the server, so
 // two tabs or devices never record the same month twice.
-import { t } from "../i18n.js?v=5"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=6"; // query must match app.js so both share one module instance
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -103,13 +102,6 @@ export function createRecurring(ctx) {
 
   function markRecurringLoaded() { recurringLoaded = true; }
   function markTransactionsLoaded() { transactionsLoaded = true; }
-  function reset() {
-    recurringLoaded = false;
-    transactionsLoaded = false;
-    running = null;
-    retryAfter = 0;
-    showRunStatus("");
-  }
 
   function renderRecurringRules() {
     const container = document.getElementById("recurringContainer");
@@ -221,14 +213,13 @@ export function createRecurring(ctx) {
   // reached. `background`: the app started it, not the user.
   async function recordDue(background) {
     const today = todayISO();
-    const owner = ctx.uid;
     const rules = ctx.recurringRules;
 
     // Rules saved before catch-up existed get a start date the first time they
     // are seen, so this month stays owed even if the app isn't opened on the day.
     const unmarked = rules.filter((r) => !r.startISO && !r.lastPostedMonth && !dueOccurrences(r, today).length);
     if (unmarked.length) {
-      const { recurring: recurringCol } = userCollections(owner);
+      const { recurring: recurringCol } = userCollections(ctx.uid);
       const writes = batch();
       for (const r of unmarked) writes.update(doc(recurringCol, r.id), { startISO: `${today.slice(0, 7)}-01` });
       writes.commit().catch(() => {});
@@ -239,12 +230,11 @@ export function createRecurring(ctx) {
       for (const rule of rules) {
         if (!dueOccurrences(rule, today).length) continue;
         created.push(...(await catchUpRule(rule, today)));
-        if (ctx.uid !== owner) return 0; // signed out meanwhile
       }
     } finally {
       // Undo removes the records just added. The rule stays marked as recorded for those
       // months, so they aren't added back on the next run.
-      if (created.length && ctx.uid === owner) {
+      if (created.length) {
         showUndoToast({
           background,
           message: background
@@ -262,9 +252,8 @@ export function createRecurring(ctx) {
   }
 
   function run(background) {
-    const started = recordDue(background).finally(() => { if (running === started) running = null; });
-    running = started;
-    return started;
+    running = recordDue(background).finally(() => { running = null; });
+    return running;
   }
 
   /**
@@ -307,6 +296,6 @@ export function createRecurring(ctx) {
 
   return {
     renderRecurringRules, addRecurringRule, deleteRecurringRule, runDueRecurring, showRunStatus,
-    autoRun, markRecurringLoaded, markTransactionsLoaded, reset,
+    autoRun, markRecurringLoaded, markTransactionsLoaded,
   };
 }
