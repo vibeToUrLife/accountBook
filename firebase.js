@@ -28,9 +28,18 @@ import {
   updateDoc,
   getDoc,
   getDocs,
+  getDocFromCache,
+  getDocFromServer,
+  getDocsFromCache,
+  getAggregateFromServer,
+  count,
+  sum,
   onSnapshot,
+  snapshotEqual,
   orderBy,
   query,
+  startAfter,
+  Timestamp,
   serverTimestamp,
   arrayUnion,
   arrayRemove,
@@ -104,10 +113,14 @@ export async function initFirebase() {
   // The multi-tab manager lets several open tabs share the same cache. It needs
   // localStorage: where that is blocked Firestore would never answer at all, so
   // there, and where the browser refuses (no IndexedDB), the cache is in memory.
+  //
+  // Above its size Firestore drops what wasn't used for the longest time. Photos are nearly
+  // all of it; in the 40 MB it takes by default they could push out records (which
+  // js/follow-records.js doesn't listen to all the time).
   try {
     db = initializeFirestore(app, {
       localCache: authPersistenceMode === "local"
-        ? persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+        ? persistentLocalCache({ tabManager: persistentMultipleTabManager(), cacheSizeBytes: 100 * 1024 * 1024 })
         : memoryLocalCache(),
     });
   } catch {
@@ -316,9 +329,15 @@ export function firestoreApi() {
     updateDoc,
     getDoc,
     getDocs,
+    getDocFromCache,
+    getDocFromServer,
+    getDocsFromCache,
     onSnapshot,
+    snapshotEqual,
     orderBy,
     query,
+    startAfter,
+    Timestamp,
     serverTimestamp,
     arrayUnion,
     arrayRemove,
@@ -327,5 +346,7 @@ export function firestoreApi() {
     // Bound to the app's database when called (firestoreApi() runs before initFirebase).
     batch: () => writeBatch(db),
     runTransaction: (fn) => runTransaction(db, fn),
+    /** How many documents the server has in a list, and what a field of theirs adds up to. */
+    countAndSum: async (list, field) => (await getAggregateFromServer(list, { count: count(), sum: sum(field) })).data(),
   };
 }

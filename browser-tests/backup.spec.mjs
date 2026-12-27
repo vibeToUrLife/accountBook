@@ -48,6 +48,10 @@ app("a backup restores everything it was made from, into an empty account and ov
   check("the question says that photos aren't in it", /photos/.test(question), question);
   const after = await all(other);
   delete before.transactions.t1.receiptCount; // photos aren't in the file
+  for (const record of Object.values(after.transactions)) {
+    check("other phones hear of a restored record", record.updatedAt?.seconds === Date.parse("2026-10-31T02:00:00Z") / 1000, JSON.stringify(record));
+    delete record.updatedAt;
+  }
   for (const c of COLLECTIONS) check(`the same ${c}`, JSON.stringify(sorted(after[c])) === JSON.stringify(sorted(before[c])), `${JSON.stringify(after[c])} instead of ${JSON.stringify(before[c])}`);
   await ctx.close();
 

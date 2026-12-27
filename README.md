@@ -125,6 +125,7 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - `js/i18n.js` / `js/i18n.zh.js` — translation layer and the Simplified Chinese dictionary (English text is the key)
 - `js/report-pdf.js` — the monthly report as a PDF file, for the iPhone home-screen app
 - `js/backup.js` — reads backup files for import (validates every field, keeps record ids)
+- `js/follow-records.js` — for an account with 1,000 records or more: reads all of them once, then only what changed
 - `js/receipt-text.js` — finds the total and a note in the text read off a receipt
 - `js/boot.js` — applies the saved language before the rest of the app (and the Firebase SDK) has loaded
 - `js/google-signin.js` / `__/auth/handler.html` — Google sign-in for the iPhone home-screen app (goes to Google directly; the page Google sends the token back to)
@@ -145,6 +146,8 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - `users/{uid}/transactions/{txId}`
 - (plus collections for goals, recurring rules, debts, and subscriptions under `users/{uid}`)
 - `users/{uid}/deleted/{id}`: a note, with the time, for each item that was deleted (see the rules below)
+
+Whatever writes a record sets its `createdAt` (new) or `updatedAt` (changed, its number of photos too) to the server's time, and whatever deletes one leaves the note. Keep it that way: with 1,000 records or more, a phone doesn't read them all each time it is opened (Firebase counts every one of them, and the free plan has 50,000 reads a day), but asks only for what happened since the last time, by these times (`js/follow-records.js`). It then compares the number of records and their sum with the server's and, if they differ, reads all of them again; once a week it does so anyway.
 
 ## Firestore security rules
 The rules are in `firestore.rules`. Each signed-in user can read and write only their own `users/{uid}/...` data; a record must have a positive number amount, a known type and a `YYYY-MM-DD` date (a change to one that another device deleted fails as "not found" and doesn't bring it back); a receipt photo must be a JPEG data URL; the currency label is at most 5 characters; everything else is denied. A new item is accepted once: when the connection drops before the phone hears that a write has arrived, Firebase sends it again later, and by then it could undo another device's change or bring back what was deleted there (that is what the notes in `deleted` are for).

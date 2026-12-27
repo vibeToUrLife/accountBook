@@ -15,9 +15,14 @@
 //  window.__STOPPED = true → every write throws: how Firebase is once the device's
 //                   storage failed under it.
 //  window.__LISTEN_ERRORS = { path: "code" } → listening to that path fails.
+//  window.__TOTALS_ERROR = "code" → counting and adding up on the server fails.
 //  window.__HELD = [path, ...] → nothing arrives for these until window.__arrive().
 //  window.__cache → the kind of local cache the app asked for.
-class Timestamp {
+//  window.__COPY  = { collectionPath: [[id, data], ...] }  what the device has of a collection
+//                   from the last time; without it, what the server has.
+//  window.__reads = { path: n }  the documents that listeners got from the server.
+export class Timestamp {
+  static fromMillis(ms) { return new Timestamp(ms); }
   constructor(ms) { this._ms = ms; this.seconds = Math.floor(ms / 1000); this.nanoseconds = (ms % 1000) * 1e6; }
   toDate() { return new Date(this._ms); }
   toMillis() { return this._ms; }
@@ -40,6 +45,7 @@ const listeners = new Set();
 let autoN = 0;
 window.__store = store;
 window.__writes = [];
+window.__reads = {};
 window.__txRuns = 0;
 
 const isPlain = (v) => v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Timestamp) && !(v instanceof FieldOp);
@@ -126,6 +132,7 @@ export function doc(parent, ...segs) {
 }
 export function query(col, ...cons) { return { ...col, cons }; }
 export function orderBy(field, dir = "asc") { return { field, dir }; }
+export function startAfter(after) { return { after }; }
 
 const onDevice = (path) => !(window.__OFFLINE && window.__NO_COPY) || window.__writes.some(([, written]) => written === path);
 function snapOf(path, data) {
@@ -145,6 +152,8 @@ function colSnap(q) {
     // Like the server: a document without the field isn't in the results.
     rows = rows.filter(([, d]) => d[ob.field] !== undefined);
     const key = (d) => (d[ob.field] instanceof Timestamp ? d[ob.field].toMillis() : 0);
+    const bound = q.cons.find((c) => c.after);
+    if (bound) rows = rows.filter(([, d]) => key(d) > bound.after.toMillis());
     rows.sort((a, b) => (key(a[1]) - key(b[1])) * (ob.dir === "desc" ? -1 : 1));
   } else {
     rows.sort((a, b) => (a[0] < b[0] ? -1 : 1)); // by id
@@ -167,9 +176,12 @@ export function onSnapshot(target, ...callbacks) {
     const now = Object.fromEntries((snap.docs ?? (snap.exists() ? [snap] : [])).map((d) => [d.id, JSON.stringify(d.data())]));
     const changed = Object.keys({ ...before, ...now }).filter((id) => before?.[id] !== now[id]);
     if (before && !changed.length && (!includeMetadataChanges || snap.metadata.fromCache === fromCache)) return;
+    const type = (id) => (!before?.[id] ? "added" : now[id] ? "modified" : "removed");
+    const changes = changed.map((id) => ({ type: type(id), doc: snap.docs?.find((d) => d.id === id) ?? { id } }));
+    if (!snap.metadata.fromCache) window.__reads[target.path] = (window.__reads[target.path] || 0) + (before ? changed.length : changed.length || 1);
     before = now;
     fromCache = snap.metadata.fromCache;
-    if (snap.docs) snap.docChanges = () => changed.map((id) => ({ doc: { id } }));
+    if (snap.docs) snap.docChanges = () => changes;
     cb(snap);
   };
   listeners.add(fire);
@@ -223,6 +235,29 @@ export async function getDoc(r) {
   return snapOf(r.path, store.get(r.path));
 }
 export async function getDocs(q) { return colSnap(q); }
+export async function getDocsFromCache(q) {
+  const copy = window.__COPY?.[q.path];
+  if (!copy) return colSnap(q);
+  const docs = copy.map(([id, data]) => snapOf(`${q.path}/${id}`, norm(data)));
+  return { docs, size: docs.length, empty: !docs.length };
+}
+export async function getDocFromCache(r) {
+  if (!store.has(r.path)) throw failure("unavailable", "Failed to get document from cache.");
+  return snapOf(r.path, store.get(r.path));
+}
+export async function getDocFromServer(r) {
+  if (window.__OFFLINE) throw failure("unavailable", "Failed to get document because the client is offline.");
+  return snapOf(r.path, store.get(r.path));
+}
+export const snapshotEqual = (a, b) => same(a.data(), b.data());
+export const count = () => (docs) => docs.length;
+export const sum = (field) => (docs) => docs.reduce((total, d) => total + d.data()[field], 0);
+export async function getAggregateFromServer(q, spec) {
+  const code = window.__OFFLINE ? "unavailable" : window.__TOTALS_ERROR;
+  if (code) throw failure(code, "Failed to get aggregate from server.");
+  const { docs } = colSnap(q);
+  return { data: () => Object.fromEntries(Object.entries(spec).map(([name, of]) => [name, of(docs)])) };
+}
 function writer(ops) {
   const w = {
     set(r, d, o) { ops.push(setOp(r, d, o)); return w; },
