@@ -65,15 +65,18 @@ app("the header is one row at every width, also with the Offline sign", {
 }, async (page, check) => {
   check("offline sign", await page.isVisible("#offlinePill"));
   for (const lang of ["en", "zh", "en, a wider font"]) {
-    if (lang.includes("wider")) await page.addStyleTag({ content: "header * { letter-spacing: 0.05em !important; }" });
+    if (lang.includes("wider")) await page.addStyleTag({ content: "header * { letter-spacing: 0.15em !important; }" });
     await page.evaluate(() => { document.getElementById("authStatus").textContent = "Signed in: a.rather.long.address@mail.example.com"; });
     for (const width of [320, 350, 351, 360, 375, 393, 402, 430, 600, 640, 641, 700, 979, 980, 1100]) {
       await page.setViewportSize({ width, height: 852 });
-      const { height, wide, gap } = await page.evaluate(() => {
+      const { height, wide, gap, narrow } = await page.evaluate(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect();
-        return { height: box("header").height, wide: document.documentElement.scrollWidth, gap: box(".header-right").left - box(".header-left").right };
+        return {
+          height: box("header").height, wide: document.documentElement.scrollWidth, gap: box(".header-right").left - box(".header-left").right,
+          narrow: [...document.querySelectorAll("header button")].filter((b) => b.getBoundingClientRect().width < 44).map((b) => b.id),
+        };
       });
-      check(`${lang} ${width}`, height < 70 && wide <= width && gap >= 0, `${height}px high, ${wide}px wide, ${gap}px between`);
+      check(`${lang} ${width}`, height < 70 && wide <= width && gap >= 0 && !narrow.length, `${height}px high, ${wide}px wide, ${gap}px between, too narrow to tap: ${narrow}`);
     }
     await page.click("#langToggleBtn");
   }
