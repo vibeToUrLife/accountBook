@@ -257,9 +257,9 @@ h1 .icon { width: 22px; height: 22px; color: var(--accent); }
 
 .header-left { display: flex; align-items: center; gap: 10px; }
 .header-right { display: flex; flex: none; gap: 8px; align-items: center; }
-#authStatus { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#authStatus { max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .header-left, .header-left h1, .app-name { min-width: 0; } /* never wider than the room there is */
-.app-name { line-height: 1.15; word-break: keep-all; overflow: hidden; } /* two lines where one has no room */
+.app-name { line-height: 1.15; max-height: 2.3em; word-break: keep-all; overflow: hidden; } /* two lines where one has no room */
 .lang-toggle { display: inline-flex; align-items: center; gap: 6px; }
 #todayBtn { white-space: nowrap; }
 .lang-toggle-label { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
@@ -282,11 +282,11 @@ h1 .icon { width: 22px; height: 22px; color: var(--accent); }
 .signout-icon { display: none; }
 .sidebar-account { display: none; }
 
-/* The header is always one row. Where it is full, the signed-in label gets shorter. */
+/* The header is always one row: the signed-in label only takes the room that is left. */
 @media (min-width: 641px) {
-  .header-left { flex: none; }
-  .header-right { flex: 0 1 auto; min-width: 0; }
-  .header-right > :not(#authStatus) { flex: none; }
+  .header-right { flex: 1; justify-content: flex-end; }
+  .header-right > :not(#authStatus) { flex: none; white-space: nowrap; }
+  #authStatus { flex-grow: 1; width: 0; text-align: right; }
 }
 
 /* Phones: the signed-in label is only in the side menu (#sidebarAccount) and the

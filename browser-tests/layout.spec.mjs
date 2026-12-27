@@ -64,15 +64,16 @@ app("the header is one row at every width, also with the Offline sign", {
   init: "window.__OFFLINE = true; Object.defineProperty(navigator, 'onLine', { get: () => false });",
 }, async (page, check) => {
   check("offline sign", await page.isVisible("#offlinePill"));
+  // Fonts differ from phone to phone: also with one that is much wider.
   for (const lang of ["en", "zh", "en, a wider font"]) {
-    if (lang.includes("wider")) await page.addStyleTag({ content: "header * { letter-spacing: 0.15em !important; }" });
+    if (lang.includes("wider")) await page.addStyleTag({ content: "header * { letter-spacing: 0.25em !important; }" });
     await page.evaluate(() => { document.getElementById("authStatus").textContent = "Signed in: a.rather.long.address@mail.example.com"; });
     for (const width of [320, 350, 351, 360, 375, 393, 402, 430, 600, 640, 641, 700, 979, 980, 1100]) {
       await page.setViewportSize({ width, height: 852 });
       const { height, wide, gap, narrow } = await page.evaluate(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect();
         return {
-          height: box("header").height, wide: document.documentElement.scrollWidth, gap: box(".header-right").left - box(".header-left").right,
+          height: box("header").height, wide: document.documentElement.scrollWidth, gap: box("#offlinePill").left - box("header h1").right,
           narrow: [...document.querySelectorAll("header button")].filter((b) => b.getBoundingClientRect().width < 44).map((b) => b.id),
         };
       });
