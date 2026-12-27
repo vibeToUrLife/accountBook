@@ -7,9 +7,9 @@
 // file twice overwrites the same records instead of adding copies.
 //
 // Pure functions only (no DOM, no Firebase), so they can be unit-tested.
+import { isRealDate, parsePositiveAmount } from "../utils.js?v=8"; // query must match app.js
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
 
 /** Currency label shown before every amount: short plain text only. */
@@ -24,8 +24,7 @@ function text(value, max) {
 }
 
 function positiveAmount(value) {
-  const n = typeof value === "string" ? Number(value.replace(/,/g, "")) : Number(value);
-  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  return parsePositiveAmount(typeof value === "string" ? value.replace(/,/g, "") : value);
 }
 
 function nonNegativeAmount(value) {
@@ -34,9 +33,7 @@ function nonNegativeAmount(value) {
 }
 
 function isoDate(value) {
-  if (typeof value !== "string" || !DATE_RE.test(value)) return "";
-  const d = new Date(value + "T00:00:00");
-  return Number.isNaN(d.getTime()) ? "" : value;
+  return isRealDate(value) ? value : "";
 }
 
 function intInRange(value, min, max, fallback) {

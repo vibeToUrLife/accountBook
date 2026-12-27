@@ -1,6 +1,8 @@
 // Upcoming feature module. Gathers everything that is about to fall due
 // (subscription renewals, debt due dates, recurring rules) into one sorted
 // list for the dashboard. `computeUpcoming` is pure so it can be unit tested.
+import { t } from "../i18n.js?v=4"; // query must match app.js so both share one module instance
+import { alreadyRecorded, monthAfter, occurrenceDate } from "./recurring.js?v=4";
 
 function isoToDate(iso) {
   return new Date(iso + "T00:00:00");
@@ -23,34 +25,15 @@ function daysBetween(fromISO, toISO) {
   return Math.round((isoToDate(toISO) - isoToDate(fromISO)) / 86400000);
 }
 
-function daysInMonth(year, monthIndex) {
-  return new Date(year, monthIndex + 1, 0).getDate();
+// The next date a rule falls on that isn't recorded yet: this month's, or next month's
+// once that has passed or is done (see recurring.js).
+function nextRecurringDate(rule, today, transactions, rules) {
+  const monthKey = today.slice(0, 7);
+  const dateISO = occurrenceDate(rule, monthKey);
+  const done = rule.lastPostedMonth >= monthKey || alreadyRecorded(rule, { monthKey, dateISO }, transactions, rules);
+  return dateISO < today || done ? occurrenceDate(rule, monthAfter(monthKey)) : dateISO;
 }
 
-// The next date a "day N of every month" rule falls on, starting from `today`.
-// Days past the end of a month land on that month's last day (31 -> Sep 30).
-function nextRecurringDate(dayOfMonth, today, monthOffset = 0) {
-  const base = isoToDate(today);
-  const year = base.getFullYear();
-  const monthIndex = base.getMonth() + monthOffset;
-  const d = new Date(year, monthIndex, 1);
-  d.setDate(Math.min(dayOfMonth, daysInMonth(d.getFullYear(), d.getMonth())));
-  return dateToISO(d);
-}
-
-// Whether the rule's record for that date exists: the rule is marked as
-// recorded through that month (see recurring.js), or a matching record is there.
-function recordedOn(rule, dateISO, transactions) {
-  if (rule.lastPostedMonth && rule.lastPostedMonth >= dateISO.slice(0, 7)) return true;
-  return transactions.some((t) =>
-    t.dateISO === dateISO &&
-    t.categoryId === rule.categoryId &&
-    t.amount === rule.amount &&
-    (t.note || "") === (rule.note || "")
-  );
-}
-
-import { t } from "../i18n.js?v=3"; // query must match app.js so both share one module instance
 export function computeUpcoming({ subscriptions = [], debts = [], recurringRules = [], transactions = [], today, horizonDays = 14 }) {
   const horizonEnd = addDaysISO(today, horizonDays);
   const items = [];
@@ -86,11 +69,7 @@ export function computeUpcoming({ subscriptions = [], debts = [], recurringRules
   }
 
   for (const r of recurringRules) {
-    const day = r.dayOfMonth || 1;
-    let dateISO = nextRecurringDate(day, today);
-    if (dateISO < today || recordedOn(r, dateISO, transactions)) {
-      dateISO = nextRecurringDate(day, today, 1);
-    }
+    const dateISO = nextRecurringDate(r, today, transactions, recurringRules);
     if (dateISO > horizonEnd) continue;
     items.push({
       kind: "recurring",
@@ -162,7 +141,7 @@ export function upcomingHtml(result, { money, escapeHtml, icon }) {
 
 // DOM wrapper used by the dashboard. Reads live state from the shared ctx.
 export function createUpcoming(ctx) {
-  const { money, escapeHtml, icon, todayISO } = ctx;
+  const { money, escapeHtml, icon, todayISO, categoryLabel } = ctx;
 
   function renderUpcoming() {
     const container = document.getElementById("dashUpcoming");
@@ -170,7 +149,7 @@ export function createUpcoming(ctx) {
     const result = computeUpcoming({
       subscriptions: ctx.subscriptions,
       debts: ctx.debts,
-      recurringRules: ctx.recurringRules,
+      recurringRules: ctx.recurringRules.map((r) => ({ ...r, categoryName: categoryLabel(r) })),
       transactions: ctx.transactions,
       today: todayISO(),
     });

@@ -4,7 +4,10 @@ process.env.TZ = "Asia/Kuala_Lumpur";
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { roundMoney, monthlyBudgetFor } from "../utils.js";
+import {
+  roundMoney, monthlyBudgetFor, parsePositiveAmount, isRealDate, parseTags, csvCell, doubleTapGuard,
+  addAmountKey, amountKeysToCents, centsText, pastedAmountCents,
+} from "../utils.js";
 import { nextRenewalDate, subscriptionPaymentId } from "../js/features/subscriptions.js";
 import { goalSaved, goalProgress, monthlyNeeded, validateContribution } from "../js/features/goals.js";
 
@@ -19,6 +22,82 @@ test("roundMoney never returns -0 (no \"-0.00\" on screen)", () => {
   assert.ok(Object.is(roundMoney(-0.001), 0));
   assert.ok(Object.is(roundMoney(0.1 + 0.2 - 0.3), 0));
   assert.equal(roundMoney(-0.001).toFixed(2), "0.00");
+});
+
+test("parsePositiveAmount: whole cents, and nothing that rounds to 0", () => {
+  assert.equal(parsePositiveAmount("12.345"), 12.35);
+  assert.equal(parsePositiveAmount("0.004"), null, "would be saved as 0, which the database refuses");
+  for (const bad of ["", "0", "-5", "abc", Infinity]) assert.equal(parsePositiveAmount(bad), null, String(bad));
+});
+
+test("isRealDate: only days that exist, in the years the app can handle", () => {
+  for (const ok of ["2026-10-31", "2028-02-29", "1900-01-01", "2100-12-31"]) assert.equal(isRealDate(ok), true, ok);
+  for (const bad of ["", undefined, "2026-02-29", "2026-13-01", "20226-10-31", "0026-10-31", "1899-12-31", "2101-01-01", "2026-1-5", "2026-10-31T00:00"]) {
+    assert.equal(isRealDate(bad), false, String(bad));
+  }
+});
+
+// What an amount field shows after these keys.
+const typed = (text) => {
+  const keys = [...text].reduce(addAmountKey, "");
+  return keys ? centsText(amountKeysToCents(keys)) : "";
+};
+
+test("amount fields: digits come in from the right, as in a bank app", () => {
+  assert.equal(typed("1"), "0.01");
+  assert.equal(typed("1001"), "10.01");
+  assert.equal(typed("00550"), "5.50");
+});
+
+test("amount fields: a decimal point means what it says", () => {
+  assert.equal(typed("15."), "15.00");
+  assert.equal(typed("15.5"), "15.50");
+  assert.equal(typed("15.50"), "15.50");
+  assert.equal(typed("15.505"), "15.50", "no third decimal");
+  assert.equal(typed("1.5.0"), "1.50", "no second point");
+  assert.equal(typed(".5"), "0.50");
+  assert.equal(typed("15。5"), "15.50", "the point of a Chinese keyboard");
+  assert.equal(typed("１５"), "0.15", "full-width digits");
+  assert.equal(typed("1a5"), "0.15");
+});
+
+test("amount fields: a digit too many is ignored instead of changing the amount", () => {
+  assert.equal(typed("10000000"), "100000.00", "RM100,000 can be typed");
+  assert.equal(typed("999999999991"), "999999999.99");
+});
+
+test("amount fields: pasted amounts mean what they say", () => {
+  const pasted = (s) => { const c = pastedAmountCents(s); return c == null ? null : centsText(c); };
+  assert.equal(pasted("1550"), "1550.00");
+  assert.equal(pasted("RM 1,550.75"), "1550.75");
+  assert.equal(pasted("1,550"), "1550.00");
+  assert.equal(pasted("15,50"), "15.50");
+  assert.equal(pasted("1.234.567,89"), "1234567.89");
+  assert.equal(pasted(".50"), "0.50");
+  assert.equal(pasted("total: 8.80."), "8.80");
+  for (const nothing of ["", "abc", "0.00", "99999999999999"]) assert.equal(pasted(nothing), null, nothing);
+});
+
+test("tags: Chinese commas separate them too", () => {
+  assert.deepEqual(parseTags("工作，紧急、出差;Trip , trip"), ["工作", "紧急", "出差", "trip"]);
+});
+
+test("csvCell: quotes are doubled, and text that looks like a formula stays text", () => {
+  assert.equal(csvCell('say "hi", ok'), '"say ""hi"", ok"');
+  assert.equal(csvCell("=HYPERLINK(1)"), '"\'=HYPERLINK(1)"');
+  for (const start of ["+", "-", "@", "\t"]) assert.equal(csvCell(start + "x"), `"'${start}x"`);
+  assert.equal(csvCell(undefined), '""');
+  assert.equal(csvCell("a=b"), '"a=b"');
+});
+
+test("doubleTapGuard: the second half of a double tap, not a later tap or another button", async () => {
+  const again = doubleTapGuard(40);
+  assert.equal(again("a"), false);
+  assert.equal(again("a"), true);
+  assert.equal(again("b"), false);
+  assert.equal(again("a"), false);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(again("a"), false);
 });
 
 test("monthlyBudgetFor: a month without its own amount uses the latest earlier month", () => {

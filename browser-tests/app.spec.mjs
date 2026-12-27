@@ -119,7 +119,7 @@ test("subscriptions: renewal dates and Pay & Record", async () => {
     subs = await docs(page, U + "subscriptions/");
     check("Oct 31 → Nov 30", subs.s2.nextRenewal === "2026-11-30", subs.s2.nextRenewal);
     await ctx.clock.setFixedTime(new Date("2026-11-30T10:00:00+08:00"));
-    await page.evaluate(() => window.__notify()); await settle(page, 300);
+    await resume(page); await settle(page, 900); // longer than a double tap
     await page.evaluate(() => document.querySelector('[data-action="pay-sub"][data-id="s2"]').click());
     await settle(page);
     subs = await docs(page, U + "subscriptions/");
@@ -782,7 +782,7 @@ test("Google sign-in in the iPhone home-screen app: off to Google, back with a t
     const url = new URL(route.request().url());
     asked.push(url);
     const q = url.searchParams;
-    const back = `${q.get("redirect_uri")}#id_token=${idToken({ nonce: q.get("nonce"), email: "lowky999@gmail.com" })}&state=${q.get("state")}&authuser=0`;
+    const back = `${q.get("redirect_uri")}#id_token=${idToken({ nonce: q.get("nonce"), email: "me@example.com" })}&state=${q.get("state")}&authuser=0`;
     route.fulfill({ status: 302, headers: { location: back } });
   }];
   const { ctx, page, errors } = await openApp(browser, base, {

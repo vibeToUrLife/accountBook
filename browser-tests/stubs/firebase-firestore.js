@@ -3,14 +3,29 @@
 //  window.__STALE = { collectionPath: [[id, data], ...] }  what listeners see for a
 //                   collection (an out-of-date local cache); transactions still read
 //                   the real store, like the server.
-//  window.__OFFLINE = true → writes apply locally but never settle; transactions throw.
+//  window.__OFFLINE = true → writes apply locally but don't settle until
+//                   window.__goOnline(); transactions throw; a server time that is
+//                   still to come reads as null, as in the real SDK.
+//  window.__otherDevice(path, data | null) → a change made elsewhere (null deletes).
+//  window.__REFUSE = "code" → the server refuses every write with this error code.
 class Timestamp {
   constructor(ms) { this._ms = ms; this.seconds = Math.floor(ms / 1000); this.nanoseconds = (ms % 1000) * 1e6; }
   toDate() { return new Date(this._ms); }
   toMillis() { return this._ms; }
   toJSON() { return { seconds: this.seconds, nanoseconds: this.nanoseconds }; }
 }
-const ST = { __serverTimestamp: true };
+// A server time set while offline: null in snapshots until the app is back online.
+class PendingTimestamp extends Timestamp {}
+
+// serverTimestamp(), arrayUnion(…) and the like: applied to the stored value.
+class FieldOp { constructor(kind, value) { this.kind = kind; this.value = value; } }
+const ST = new FieldOp("serverTimestamp");
+export const serverTimestamp = () => ST;
+export const arrayUnion = (...v) => new FieldOp("arrayUnion", v);
+export const arrayRemove = (...v) => new FieldOp("arrayRemove", v);
+export const increment = (n) => new FieldOp("increment", n);
+export const deleteField = () => new FieldOp("deleteField");
+
 const store = new Map();
 const listeners = new Set();
 let autoN = 0;
@@ -18,23 +33,43 @@ window.__store = store;
 window.__writes = [];
 window.__txRuns = 0;
 
-const isPlain = (v) => v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Timestamp);
+const isPlain = (v) => v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Timestamp) && !(v instanceof FieldOp);
 function norm(v) {
-  if (v === ST) return new Timestamp(Date.now());
+  if (v === undefined) throw Object.assign(new Error("Unsupported field value: undefined"), { code: "invalid-argument" });
   if (v instanceof Date) return new Timestamp(v.getTime());
   if (v && typeof v === "object" && typeof v.__ts === "number") return new Timestamp(v.__ts);
   if (Array.isArray(v)) return v.map(norm);
-  if (isPlain(v)) { const o = {}; for (const [k, x] of Object.entries(v)) if (x !== undefined) o[k] = norm(x); return o; }
+  if (isPlain(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, norm(x)]));
   return v;
 }
+// What a snapshot hands out: a copy, with pending server times as null.
 function copy(v) {
+  if (v instanceof PendingTimestamp) return window.__OFFLINE ? null : new Timestamp(v.toMillis());
   if (Array.isArray(v)) return v.map(copy);
-  if (isPlain(v)) { const o = {}; for (const [k, x] of Object.entries(v)) o[k] = copy(x); return o; }
+  if (isPlain(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)]));
   return v;
 }
-function mergeDeep(a, b) {
-  const out = { ...a };
-  for (const [k, v] of Object.entries(b)) out[k] = isPlain(v) && isPlain(out[k]) ? mergeDeep(out[k], v) : v;
+// Array members are compared field by field, whatever the order of the fields.
+const canon = (v) => (Array.isArray(v) ? v.map(canon) : isPlain(v) ? Object.keys(v).sort().map((k) => [k, canon(v[k])]) : v);
+const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
+const GONE = Symbol("deleted field");
+function applyOp(op, current) {
+  const list = Array.isArray(current) ? current : [];
+  if (op.kind === "serverTimestamp") return window.__OFFLINE ? new PendingTimestamp(Date.now()) : new Timestamp(Date.now());
+  if (op.kind === "increment") return (typeof current === "number" ? current : 0) + op.value;
+  if (op.kind === "arrayUnion") return op.value.reduce((out, v) => (out.some((x) => same(x, v)) ? out : [...out, norm(v)]), list);
+  if (op.kind === "arrayRemove") return list.filter((x) => !op.value.some((v) => same(x, v)));
+  return GONE;
+}
+function put(target, key, value, merge) {
+  const v = value instanceof FieldOp ? applyOp(value, target[key]) : isPlain(value) ? merged(merge && isPlain(target[key]) ? target[key] : {}, value, merge) : value;
+  if (v === GONE) delete target[key];
+  else target[key] = v;
+}
+function merged(current, data, merge) {
+  const out = { ...current };
+  for (const [k, v] of Object.entries(data)) put(out, k, v, merge);
   return out;
 }
 for (const [path, data] of window.__SEED || []) store.set(path, norm(data));
@@ -50,7 +85,23 @@ function notify() {
   setTimeout(() => { scheduled = false; for (const l of [...listeners]) l(); }, 0);
 }
 window.__notify = notify;
-const settle = () => (window.__OFFLINE ? new Promise(() => {}) : Promise.resolve());
+const failure = (code, message = code) => Object.assign(new Error(message), { code });
+const waiting = []; // writes made offline
+function settle() {
+  if (window.__OFFLINE) return new Promise((resolve) => waiting.push(resolve));
+  return window.__REFUSE ? Promise.reject(failure(window.__REFUSE)) : Promise.resolve();
+}
+window.__goOnline = () => {
+  window.__OFFLINE = false;
+  waiting.splice(0).forEach((resolve) => resolve());
+  notify();
+  window.dispatchEvent(new Event("online"));
+};
+window.__otherDevice = (path, data) => {
+  if (data === null) store.delete(path);
+  else store.set(path, merged(store.get(path) || {}, norm(data), true));
+  notify();
+};
 
 export function getFirestore() { return { path: "" }; }
 export const initializeFirestore = getFirestore;
@@ -63,11 +114,10 @@ export function doc(parent, ...segs) {
 }
 export function query(col, ...cons) { return { ...col, cons }; }
 export function orderBy(field, dir = "asc") { return { field, dir }; }
-export function serverTimestamp() { return ST; }
 
 function snapOf(path, data) {
   const r = mkref(path);
-  return { id: r.id, ref: r, exists: () => data !== undefined, data: () => (data === undefined ? undefined : copy(data)), metadata: { fromCache: false, hasPendingWrites: false } };
+  return { id: r.id, ref: r, exists: () => data !== undefined, data: () => (data === undefined ? undefined : copy(data)), metadata: { fromCache: !!window.__OFFLINE, hasPendingWrites: false } };
 }
 function colSnap(q) {
   const stale = window.__STALE && window.__STALE[q.path];
@@ -79,52 +129,91 @@ function colSnap(q) {
   }
   const ob = (q.cons || []).find((c) => c && c.field);
   if (ob) {
+    // Like the server: a document without the field isn't in the results.
+    rows = rows.filter(([, d]) => d[ob.field] !== undefined);
     const key = (d) => (d[ob.field] instanceof Timestamp ? d[ob.field].toMillis() : 0);
     rows.sort((a, b) => (key(a[1]) - key(b[1])) * (ob.dir === "desc" ? -1 : 1));
   }
   const docs = rows.map(([p, d]) => snapOf(p, d));
-  return { docs, size: docs.length, empty: !docs.length, forEach: (f) => docs.forEach(f), docChanges: () => [], metadata: { fromCache: false } };
+  return { docs, size: docs.length, empty: !docs.length, forEach: (f) => docs.forEach(f), docChanges: () => [], metadata: { fromCache: !!window.__OFFLINE } };
 }
-export function onSnapshot(target, cb) {
-  const fire = () => cb(target.kind === "doc" ? snapOf(target.path, store.get(target.path)) : colSnap(target));
+// Like the real SDK, a listener only hears about its own query's documents.
+export function onSnapshot(target, ...callbacks) {
+  const cb = callbacks.find((c) => typeof c === "function");
+  let last;
+  const fire = () => {
+    const snap = target.kind === "doc" ? snapOf(target.path, store.get(target.path)) : colSnap(target);
+    const now = JSON.stringify([snap.metadata, target.kind === "doc" ? [snap.exists(), snap.data()] : snap.docs.map((d) => [d.id, d.data()])]);
+    if (now === last) return;
+    last = now;
+    cb(snap);
+  };
   listeners.add(fire);
-  setTimeout(fire, 0);
+  setTimeout(() => { if (listeners.has(fire)) fire(); }, 0);
   return () => listeners.delete(fire);
 }
-function applySet(path, data, opts) {
+
+// Each write is prepared first (it may turn out to be impossible), then applied.
+const setOp = (r, data, opts) => {
   const v = norm(data);
-  const cur = store.get(path);
-  store.set(path, opts && opts.merge && cur ? mergeDeep(cur, v) : v);
-  window.__writes.push(["set", path]);
+  return () => { store.set(r.path, merged(opts?.merge ? store.get(r.path) || {} : {}, v, !!opts?.merge)); window.__writes.push(["set", r.path]); };
+};
+const deleteOp = (r) => () => { store.delete(r.path); window.__writes.push(["delete", r.path]); };
+// Changes fields of a document that exists; "a.b" names a field inside a map.
+const updateOp = (r, data) => {
+  const v = norm(data);
+  const op = () => {
+    const out = { ...store.get(r.path) };
+    for (const [key, value] of Object.entries(v)) {
+      const names = key.split(".");
+      let at = out;
+      for (const name of names.slice(0, -1)) at = at[name] = isPlain(at[name]) ? { ...at[name] } : {};
+      put(at, names[names.length - 1], value, false);
+    }
+    store.set(r.path, out);
+    window.__writes.push(["update", r.path]);
+  };
+  op.needs = r.path;
+  return op;
+};
+// All or nothing: a missing document refuses the whole write, and offline that is only
+// found out once back online.
+function commit(ops) {
+  const missing = ops.find((op) => op.needs && !store.has(op.needs));
+  if (missing) return window.__OFFLINE ? new Promise(() => {}) : Promise.reject(failure("not-found", `No document to update: ${missing.needs}`));
+  if (!window.__OFFLINE && window.__REFUSE) return settle();
+  ops.forEach((op) => op());
+  notify();
+  return settle();
 }
-function applyDelete(path) { store.delete(path); window.__writes.push(["delete", path]); }
-export function addDoc(col, data) { const r = doc(col); applySet(r.path, data); notify(); return settle().then(() => r); }
-export function setDoc(r, data, opts) { applySet(r.path, data, opts); notify(); return settle(); }
-export function deleteDoc(r) { applyDelete(r.path); notify(); return settle(); }
-export async function getDoc(r) { return snapOf(r.path, store.get(r.path)); }
+export const setDoc = (r, data, opts) => commit([setOp(r, data, opts)]);
+export const updateDoc = (r, data) => commit([updateOp(r, data)]);
+export const deleteDoc = (r) => commit([deleteOp(r)]);
+export async function getDoc(r) {
+  if (window.__OFFLINE && !store.has(r.path)) throw failure("unavailable", "Failed to get document because the client is offline.");
+  return snapOf(r.path, store.get(r.path));
+}
 export async function getDocs(q) { return colSnap(q); }
+function writer(ops) {
+  const w = {
+    set(r, d, o) { ops.push(setOp(r, d, o)); return w; },
+    update(r, d) { ops.push(updateOp(r, d)); return w; },
+    delete(r) { ops.push(deleteOp(r)); return w; },
+  };
+  return w;
+}
 export function writeBatch() {
   const ops = [];
-  const b = {
-    set(r, d, o) { ops.push(() => applySet(r.path, d, o)); return b; },
-    update(r, d) { ops.push(() => applySet(r.path, d, { merge: true })); return b; },
-    delete(r) { ops.push(() => applyDelete(r.path)); return b; },
-    commit() { ops.forEach((f) => f()); notify(); return settle(); },
-  };
-  return b;
+  return Object.assign(writer(ops), { commit: () => commit(ops) });
 }
 export async function runTransaction(db, fn) {
   window.__txRuns++;
-  if (window.__OFFLINE) throw Object.assign(new Error("Failed to get document because the client is offline."), { code: "unavailable" });
+  if (window.__OFFLINE) throw failure("unavailable", "Failed to get document because the client is offline.");
   const ops = [];
-  const tr = {
-    get: async (r) => snapOf(r.path, store.get(r.path)), // the server's copy, never a stale one
-    set(r, d, o) { ops.push(() => applySet(r.path, d, o)); return tr; },
-    update(r, d) { ops.push(() => applySet(r.path, d, { merge: true })); return tr; },
-    delete(r) { ops.push(() => applyDelete(r.path)); return tr; },
-  };
+  const tr = writer(ops);
+  tr.get = async (r) => snapOf(r.path, store.get(r.path)); // the server's copy, never a stale one
   const result = await fn(tr);
-  ops.forEach((f) => f());
+  ops.forEach((op) => op());
   notify();
   return result;
 }

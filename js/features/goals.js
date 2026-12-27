@@ -1,9 +1,11 @@
 // Savings Goals feature module. Progress comes from the goal's own
 // contributions (deposits minus withdrawals), stored on the goal document.
-import { t } from "../i18n.js?v=3"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=4"; // query must match app.js so both share one module instance
+import { isRealDate } from "../../utils.js?v=8";
+
 export function createGoals(ctx) {
-  const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, userCollections, firestore } = ctx;
-  const { addDoc, deleteDoc, setDoc, doc, serverTimestamp } = firestore;
+  const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
+  const { setDoc, updateDoc, doc, arrayUnion, arrayRemove, serverTimestamp } = firestore;
 
   // Inline "Add money" form state lives here so a background re-render
   // (a Firestore snapshot) doesn't close the form or wipe what was typed.
@@ -11,6 +13,8 @@ export function createGoals(ctx) {
   let formError = "";
   let draft = null;
   const historyOpen = new Set();
+  let historyError = null; // { goalId, text }: why an entry couldn't be removed
+  let shown = null; // what the list was last drawn from
 
   const helpers = { money, escapeHtml, icon };
 
@@ -21,6 +25,7 @@ export function createGoals(ctx) {
       historyOpen: historyOpen.has(goalId),
       error: open ? formError : "",
       draft: open ? draft : null,
+      historyError: historyError?.goalId === goalId ? historyError.text : "",
     };
   }
 
@@ -28,20 +33,35 @@ export function createGoals(ctx) {
     const container = document.getElementById("goalsContainer");
     if (!container) return;
 
-    if (ctx.savingsGoals.length === 0) {
-      container.innerHTML = `<div class="muted small">${t("No savings goals yet. Add one above!")}</div>`;
-      return;
-    }
-
     const today = todayISO();
-    container.innerHTML = ctx.savingsGoals.map((g) => goalCardHtml(g, stateFor(g.id), helpers, today)).join("");
+    const cards = (state) => ctx.savingsGoals.length === 0
+      ? `<div class="muted small">${t("No savings goals yet. Add one above!")}</div>`
+      : ctx.savingsGoals.map((g) => goalCardHtml(g, state(g.id), helpers, today)).join("");
+
+    // This runs whenever anything in the app changes. If the goals themselves didn't,
+    // leave them alone: a form drawn again loses the keyboard and what is being typed.
+    const next = cards((id) => ({ ...stateFor(id), draft: null }));
+    if (next === shown) return;
+    shown = next;
+
+    const field = container.contains(document.activeElement) ? document.activeElement : null;
+    const name = field?.closest(".goal-contrib-form") ? field.name : "";
+    const caret = name && field.selectionStart != null ? [field.selectionStart, field.selectionEnd] : null;
+    container.innerHTML = cards(stateFor);
+    const again = name && container.querySelector(`.goal-contrib-form [name="${name}"]`);
+    if (again) {
+      again.focus();
+      if (caret) again.setSelectionRange(...caret);
+    }
   }
 
   function openContribute(goalId) {
-    formOpenId = goalId;
-    formError = "";
-    draft = null;
-    renderSavingsGoals();
+    if (formOpenId !== goalId) {
+      formOpenId = goalId;
+      formError = "";
+      draft = null;
+      renderSavingsGoals();
+    }
     const input = document.querySelector(`.goal-contrib-form[data-goal-id="${goalId}"] input[name="amount"]`);
     if (input) input.focus();
   }
@@ -56,6 +76,7 @@ export function createGoals(ctx) {
   function toggleHistory(goalId) {
     if (historyOpen.has(goalId)) historyOpen.delete(goalId);
     else historyOpen.add(goalId);
+    historyError = null;
     renderSavingsGoals();
   }
 
@@ -79,20 +100,26 @@ export function createGoals(ctx) {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   }
 
-  async function saveContributions(goalId, contributions) {
+  // Entries are added to and removed from the list one at a time, on the server's own
+  // copy of it: a deposit made on another device, or while this one was offline, stays.
+  // (arrayRemove needs the entry exactly as it is stored.)
+  function changeEntries(goalId, contributions) {
     const { savingsGoals: goalsCol } = userCollections(ctx.uid);
-    await setDoc(doc(goalsCol, goalId), { contributions, updatedAt: serverTimestamp() }, { merge: true });
+    saveInBackground(updateDoc(doc(goalsCol, goalId), { contributions, updatedAt: serverTimestamp() }));
   }
+  const addEntry = (goalId, entry) => changeEntries(goalId, arrayUnion(entry));
+  const removeEntry = (goalId, entry) => changeEntries(goalId, arrayRemove(entry));
 
-  async function submitContribution(form) {
+  function submitContribution(form) {
     const goalId = form.dataset.goalId;
     const goal = ctx.savingsGoals.find((g) => g.id === goalId);
-    if (!goal) return;
+    // The form closes the moment it is saved: a second tap has nothing left to save.
+    if (!goal || formOpenId !== goalId) return;
 
     const raw = readForm(form);
     draft = raw;
     const amount = parsePositiveAmount(raw.amount);
-    const error = validateContribution(goal, { amount, kind: raw.kind }, money) || (raw.dateISO ? null : t("Pick a date."));
+    const error = validateContribution(goal, { amount, kind: raw.kind }, money) || (isRealDate(raw.dateISO) ? null : t("Pick a date."));
     if (error) {
       formError = error;
       renderSavingsGoals();
@@ -107,39 +134,38 @@ export function createGoals(ctx) {
       note: normalizeText(raw.note),
       createdAtISO: new Date().toISOString(),
     };
-    await saveContributions(goalId, withContribution(goal.contributions, entry));
-
-    formOpenId = null;
-    formError = "";
-    draft = null;
-    renderSavingsGoals();
+    addEntry(goalId, entry);
+    historyError = null;
+    cancelContribute(); // closes the form
 
     showUndoToast({
       message: t(entry.kind === "withdraw" ? "Withdrew {amount} from {goal}." : "Added {amount} to {goal}.", { amount: money(amount), goal: goal.name || t("goal") }),
-      onUndo: async () => {
-        const latest = ctx.savingsGoals.find((g) => g.id === goalId);
-        if (latest) await saveContributions(goalId, withoutContribution(latest.contributions, entry.id));
-      },
+      onUndo: () => removeEntry(goalId, entry),
     });
   }
 
-  async function deleteContribution(goalId, contributionId) {
+  function deleteContribution(goalId, contributionId) {
     const goal = ctx.savingsGoals.find((g) => g.id === goalId);
-    if (!goal) return;
-    const entry = (goal.contributions || []).find((c) => c.id === contributionId);
+    const entry = contributionsOf(goal).find((c) => c.id === contributionId);
     if (!entry) return;
 
-    await saveContributions(goalId, withoutContribution(goal.contributions, contributionId));
+    // Without this deposit the goal would have paid out more than was put in, and
+    // later deposits would first disappear into the hole.
+    if (entry.kind !== "withdraw" && goalSaved(goal) - signedAmount(entry) < -0.004) {
+      historyError = { goalId, text: t("Part of this deposit was already withdrawn. Remove that withdrawal first.") };
+      renderSavingsGoals();
+      return;
+    }
+
+    historyError = null;
+    removeEntry(goalId, entry);
     showUndoToast({
       message: t("Removed {amount} entry from {goal}.", { amount: money(entry.amount || 0), goal: goal.name || t("goal") }),
-      onUndo: async () => {
-        const latest = ctx.savingsGoals.find((g) => g.id === goalId);
-        if (latest) await saveContributions(goalId, withContribution(latest.contributions, entry));
-      },
+      onUndo: () => addEntry(goalId, entry),
     });
   }
 
-  async function addSavingsGoal() {
+  function addSavingsGoal() {
     const nameInput = document.getElementById("goalName");
     const targetInput = document.getElementById("goalTarget");
     const deadlineInput = document.getElementById("goalDeadline");
@@ -149,10 +175,10 @@ export function createGoals(ctx) {
     const target = parsePositiveAmount(targetInput.value);
     const deadline = deadlineInput ? deadlineInput.value : "";
 
-    if (!name || target == null) return;
+    if (!name || target == null || (deadline && !isRealDate(deadline))) return;
 
     const { savingsGoals: goalsCol } = userCollections(ctx.uid);
-    await addDoc(goalsCol, { name, target, deadline, contributions: [], createdAt: serverTimestamp() });
+    saveInBackground(setDoc(doc(goalsCol), { name, target, deadline, contributions: [], createdAt: serverTimestamp() }));
 
     nameInput.value = "";
     targetInput.value = "";
@@ -161,14 +187,25 @@ export function createGoals(ctx) {
 
   async function deleteSavingsGoal(goalId) {
     const { savingsGoals: goalsCol } = userCollections(ctx.uid);
-    await deleteDoc(doc(goalsCol, goalId));
-    historyOpen.delete(goalId);
-    if (formOpenId === goalId) { formOpenId = null; formError = ""; draft = null; }
+    const deleted = await deleteWithUndo({
+      ref: doc(goalsCol, goalId),
+      find: () => ctx.savingsGoals.find((g) => g.id === goalId),
+      question: t("Delete this goal and its deposit history?"),
+      done: t("Goal deleted. Undo?"),
+    });
+    if (deleted && formOpenId === goalId) cancelContribute();
+  }
+
+  // Sign-out: nothing typed or opened here is left for the next account.
+  function reset() {
+    historyOpen.clear();
+    historyError = null;
+    cancelContribute();
   }
 
   return {
     renderSavingsGoals, addSavingsGoal, deleteSavingsGoal,
-    openContribute, cancelContribute, toggleHistory, captureDraft, submitContribution, deleteContribution,
+    openContribute, cancelContribute, toggleHistory, captureDraft, submitContribution, deleteContribution, reset,
   };
 }
 
@@ -185,17 +222,24 @@ function signedAmount(c) {
   return c?.kind === "withdraw" ? -amt : amt;
 }
 
+// Deposits minus withdrawals. Below 0 when more was withdrawn than put in (entries from
+// two devices, or an import); shown as it is, so later deposits visibly fill the hole.
 export function goalSaved(goal) {
   const total = contributionsOf(goal).reduce((sum, c) => sum + signedAmount(c), 0);
   // Round to cents: 10.10 + 10.20 + 9.70 adds up to 29.999999999999996.
-  return Math.max(0, Math.round(total * 100) / 100);
+  return Math.round(total * 100) / 100 || 0;
 }
 
 export function goalProgress(goal) {
   const saved = goalSaved(goal);
   const target = Number(goal?.target) || 0;
-  const pct = target > 0 ? Math.min(100, (saved / target) * 100) : 0;
+  const pct = target > 0 ? Math.max(0, Math.min(100, (saved / target) * 100)) : 0;
   return { saved, target, pct, isDone: target > 0 && saved >= target };
+}
+
+// "100.0%" only once the target is reached: RM4998 of RM5000 is 99.9%, not 100.0%.
+export function percentLabel({ pct, isDone }) {
+  return `${(!isDone && pct >= 99.95 ? 99.9 : pct).toFixed(1)}%`;
 }
 
 function isoToDate(iso) {
@@ -227,14 +271,6 @@ export function monthlyNeeded(goal, todayISO) {
   return remaining / months;
 }
 
-export function withContribution(list, entry) {
-  return [...(Array.isArray(list) ? list : []), entry];
-}
-
-export function withoutContribution(list, id) {
-  return (Array.isArray(list) ? list : []).filter((c) => c.id !== id);
-}
-
 export function sortedContributions(list) {
   return (Array.isArray(list) ? list.slice() : []).sort((a, b) => {
     if (a.dateISO !== b.dateISO) return a.dateISO < b.dateISO ? 1 : -1;
@@ -248,12 +284,11 @@ export function sortedContributions(list) {
 export function validateContribution(goal, { amount, kind }, money = (n) => String(n)) {
   if (amount == null || !(amount > 0)) return t("Enter an amount greater than 0.");
   if (kind === "withdraw") {
-    const saved = goalSaved(goal);
+    const saved = Math.max(0, goalSaved(goal));
     if (amount > saved) return t("You can only withdraw up to {amount}.", { amount: money(saved) });
   }
   return null;
 }
-
 
 function contributionFormHtml(goal, state, { escapeHtml }, todayISO) {
   const draft = state.draft || {};
@@ -276,7 +311,7 @@ function contributionFormHtml(goal, state, { escapeHtml }, todayISO) {
       </label>
       <label class="field inline-sm">
         <span>${t("Date")}</span>
-        <input name="dateISO" type="date" required value="${escapeHtml(dateISO)}" />
+        <input name="dateISO" type="date" min="1900-01-01" max="2100-12-31" required value="${escapeHtml(dateISO)}" />
       </label>
       <label class="field inline-sm">
         <span>${t("Note")}</span>
@@ -291,7 +326,7 @@ function contributionFormHtml(goal, state, { escapeHtml }, todayISO) {
   </form>`;
 }
 
-function historyHtml(goal, { money, escapeHtml }) {
+function historyHtml(goal, error, { money, escapeHtml }) {
   const list = sortedContributions(goal.contributions);
   if (list.length === 0) return `<div class="goal-history muted small">${t('No deposits yet. Tap "Add money" to put money into this goal.')}</div>`;
   const rows = list.map((c) => {
@@ -305,22 +340,31 @@ function historyHtml(goal, { money, escapeHtml }) {
       <button class="btn btn-danger btn-small" type="button" data-action="delete-contribution" data-goal-id="${escapeHtml(goal.id)}" data-id="${escapeHtml(c.id)}" title="${t("Remove this entry from the goal")}">${t("Remove")}</button>
     </div>`;
   }).join("");
-  return `<div class="goal-history"><div class="goal-history-title">${t("Deposit history")}</div>${rows}</div>`;
+  const problem = error ? `<div class="goal-form-error" role="alert">${escapeHtml(error)}</div>` : "";
+  return `<div class="goal-history"><div class="goal-history-title">${t("Deposit history")}</div>${problem}${rows}</div>`;
 }
 
-// One goal card. `state` = { formOpen, historyOpen, error, draft } for this goal.
+// What it takes to reach the target by the deadline, or what is left once it's here.
+function planText(goal, today, money) {
+  const needed = monthlyNeeded(goal, today);
+  if (needed == null || needed <= 0) return "";
+  const { saved, target } = goalProgress(goal);
+  if (goal.deadline < today) return t("The deadline has passed — {amount} still to go.", { amount: money(target - saved) });
+  if (goal.deadline === today) return t("Due today — {amount} still to go.", { amount: money(target - saved) });
+  const months = Math.max(1, monthsUntil(today, goal.deadline));
+  return t("Save {amount} per month to reach it by the deadline ({months} left).", { amount: money(needed), months: months === 1 ? t("1 month") : t("{n} months", { n: months }) });
+}
+
+// One goal card. `state` = { formOpen, historyOpen, error, draft, historyError } for this goal.
 export function goalCardHtml(goal, state = {}, helpers, todayISO) {
   const { money, escapeHtml, icon } = helpers;
-  const { saved, target, pct, isDone } = goalProgress(goal);
+  const progress = goalProgress(goal);
+  const { saved, target, pct, isDone } = progress;
   const count = contributionsOf(goal).length;
   const deadline = goal.deadline ? t("Due: {date}", { date: escapeHtml(goal.deadline) }) : t("No deadline");
 
-  let planLine = "";
-  const needed = monthlyNeeded(goal, todayISO);
-  if (needed != null && needed > 0) {
-    const months = Math.max(1, monthsUntil(todayISO, goal.deadline));
-    planLine = `<div class="goal-plan muted small">${t("Save {amount} per month to reach it by the deadline ({months} left).", { amount: money(needed), months: months === 1 ? t("1 month") : t("{n} months", { n: months }) })}</div>`;
-  }
+  const plan = planText(goal, todayISO, money);
+  const planLine = plan ? `<div class="goal-plan muted small">${escapeHtml(plan)}</div>` : "";
   const doneTag = isDone ? `<span class="goal-done-tag">${icon("check", "icon-sm")} ${t("Reached")}</span>` : "";
 
   return `<div class="goal-card" data-goal-id="${escapeHtml(goal.id)}">
@@ -333,7 +377,7 @@ export function goalCardHtml(goal, state = {}, helpers, todayISO) {
     </div>
     <div class="goal-stats">
       <span>${t("Saved {saved} of {target}", { saved: money(saved), target: money(target) })}</span>
-      <span class="goal-pct">${pct.toFixed(1)}%</span>
+      <span class="goal-pct">${percentLabel(progress)}</span>
     </div>
     ${planLine}
     <div class="goal-actions">
@@ -342,6 +386,6 @@ export function goalCardHtml(goal, state = {}, helpers, todayISO) {
       <button class="btn btn-danger btn-small" type="button" data-action="delete-goal" data-id="${escapeHtml(goal.id)}" title="${t("Delete this goal and its history")}">${t("Delete goal")}</button>
     </div>
     ${state.formOpen ? contributionFormHtml(goal, state, helpers, todayISO) : ""}
-    ${state.historyOpen ? historyHtml(goal, helpers) : ""}
+    ${state.historyOpen ? historyHtml(goal, state.historyError, helpers) : ""}
   </div>`;
 }

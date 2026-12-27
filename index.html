@@ -165,10 +165,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=19" />
+    <link rel="stylesheet" href="./styles.css?v=20" />
     <!-- Start downloading the Firebase SDK right away; otherwise it is only found
          after app.js and firebase.js have been fetched and parsed. -->
-    <link rel="modulepreload" href="./firebase.js?v=7" />
+    <link rel="modulepreload" href="./firebase.js?v=8" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js" />
@@ -436,7 +436,10 @@
       </section>
 
       <div id="appContent" class="stack" hidden>
-        <div id="appError" class="callout callout-warning" hidden></div>
+        <div id="appError" class="callout callout-warning" role="alert" hidden>
+          <div id="appErrorText"></div>
+          <button id="closeAppError" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
+        </div>
 
         <div id="undoToast" class="callout callout-warning" hidden role="status" aria-live="polite">
           <div class="row wrap">
@@ -445,7 +448,8 @@
           </div>
         </div>
 
-        <div id="confirmToast" class="callout callout-warning" hidden role="dialog" aria-modal="false">
+        <div id="confirmBackdrop" hidden></div>
+        <div id="confirmToast" class="callout callout-warning" hidden role="alertdialog" aria-modal="true" aria-labelledby="confirmText">
           <div class="row wrap">
             <div id="confirmText" class="small"></div>
             <div class="row" style="gap: 8px; justify-content: flex-end; flex: 1;">
@@ -480,7 +484,7 @@
             <div id="templateChips" class="template-chips"></div>
           </div>
 
-          <form id="txForm" class="stack" autocomplete="off">
+          <form id="txForm" class="stack" autocomplete="off" novalidate>
             <label class="field">
               <span data-i18n>Category</span>
               <select id="txCategory" required></select>
@@ -512,11 +516,13 @@
               <input id="txTags" type="text" placeholder="e.g., work, urgent" maxlength="80" />
             </label>
 
-            <label class="field">
-              <span data-i18n><svg class="icon" aria-hidden="true"><use href="#i-paperclip"></use></svg>Photos <span data-i18n class="muted small">(receipt or item, optional)</span></span>
-              <input id="txReceiptInput" type="file" accept="image/*" multiple />
+            <div class="field">
+              <label class="field">
+                <span data-i18n><svg class="icon" aria-hidden="true"><use href="#i-paperclip"></use></svg>Photos <span data-i18n class="muted small">(receipt or item, optional)</span></span>
+                <input id="txReceiptInput" type="file" accept="image/*" multiple />
+              </label>
               <div id="txReceiptPreview" class="receipt-preview-strip"></div>
-            </label>
+            </div>
 
             <div data-i18n id="duplicateWarning" class="callout callout-warning small" hidden role="alert">
               <svg class="icon" aria-hidden="true"><use href="#i-warn"></use></svg>Similar record exists — same date, category & amount. Still add?
@@ -525,7 +531,7 @@
             <label class="field">
               <span data-i18n>Date</span>
               <div class="row" style="gap:8px">
-                <input id="txDate" type="date" required />
+                <input id="txDate" type="date" min="1900-01-01" max="2100-12-31" required />
                 <button data-i18n id="todayBtn" class="btn btn-secondary btn-small" type="button" title="Set to today">Today</button>
               </div>
             </label>
@@ -535,7 +541,6 @@
             <!-- On phones this row sticks to the bottom of the screen, so Record is always in reach. -->
             <div class="row wrap tx-actions">
               <button data-i18n id="txSubmitBtn" class="btn" type="submit">Record</button>
-              <button data-i18n id="cancelTxEdit" class="btn btn-secondary" type="button" hidden>Cancel</button>
               <button id="saveTemplateBtn" class="btn btn-secondary" type="button" title="Save current form as a quick template" aria-label="Save as Template"><svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg><span data-i18n class="btn-label">Save as Template</span></button>
               <button id="scanReceiptBtn" class="btn btn-secondary" type="button" title="Scan a receipt with camera" aria-label="Scan Receipt"><svg class="icon" aria-hidden="true"><use href="#i-camera"></use></svg><span data-i18n class="btn-label">Scan Receipt</span></button>
             </div>
@@ -563,11 +568,11 @@
             <div class="advanced-filters-grid">
               <label class="field inline-sm">
                 <span data-i18n>From date</span>
-                <input id="filterDateFrom" type="date" />
+                <input id="filterDateFrom" type="date" min="1900-01-01" max="2100-12-31" />
               </label>
               <label class="field inline-sm">
                 <span data-i18n>To date</span>
-                <input id="filterDateTo" type="date" />
+                <input id="filterDateTo" type="date" min="1900-01-01" max="2100-12-31" />
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Type</span>
@@ -708,7 +713,7 @@
                 <option data-i18n value="year">Yearly</option>
               </select>
               <label id="statsDateField" class="field inline-sm" hidden>
-                <input id="statsAnchorDate" type="date" required />
+                <input id="statsAnchorDate" type="date" min="1900-01-01" max="2100-12-31" required />
               </label>
               <label id="statsMonthField" class="field inline-sm">
                 <input id="statsMonth" type="month" required />
@@ -900,7 +905,7 @@
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Deadline</span>
-                <input id="goalDeadline" type="date" />
+                <input id="goalDeadline" type="date" min="1900-01-01" max="2100-12-31" />
               </label>
             </div>
             <div class="row">
@@ -991,6 +996,7 @@
           </div>
           <div class="row wrap" style="margin-top:12px;">
             <button data-i18n id="runRecurringBtn" class="btn btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-play"></use></svg>Run Due Recurring Now</button>
+            <div id="recurringStatus" class="small" role="status"></div>
             <div data-i18n class="muted small">Manually trigger any recurring transactions due today.</div>
           </div>
         </section>
@@ -1027,7 +1033,7 @@
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Due Date</span>
-                <input id="debtDueDate" type="date" />
+                <input id="debtDueDate" type="date" min="1900-01-01" max="2100-12-31" />
               </label>
             </div>
             <div class="row">
@@ -1081,7 +1087,7 @@
               </label>
               <label class="field inline-sm">
                 <span data-i18n>Next Renewal</span>
-                <input id="subRenewal" type="date" required />
+                <input id="subRenewal" type="date" min="1900-01-01" max="2100-12-31" required />
               </label>
             </div>
             <div class="row">
@@ -1300,7 +1306,7 @@
               <li data-i18n>Add the service with its amount, whether it bills monthly or yearly, and the next renewal date.</li>
               <li data-i18n>The summary shows what all subscriptions cost per month and per year.</li>
               <li data-i18n-html>When a renewal is due, tap <strong>Pay &amp; Record</strong>: an expense is logged and the renewal date moves forward one cycle.</li>
-              <li data-i18n>Cancel a subscription you stopped so it no longer counts.</li>
+              <li data-i18n>Cancel a subscription you stopped so it no longer counts. Reactivate brings it back.</li>
             </ul>
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="subscriptions">Open Subscriptions</button>
           </article>
@@ -1323,7 +1329,7 @@
               <li data-i18n-html><strong>Quick add:</strong> the purple <strong>+</strong> button (or the N key) jumps to Add Record. Press <strong>/</strong> to search records.</li>
               <li data-i18n-html><strong>Assistant:</strong> the microphone button opens a chat. Type or speak, for example "spent 50 on fuel" or "今天吃鸡饭18块", to add records or ask what you spent.</li>
               <li data-i18n-html><strong>Receipts:</strong> attach photos when adding a record; the paperclip on a record opens them.</li>
-              <li data-i18n-html><strong>Undo:</strong> after deleting a record, or adding money to a goal, an Undo button appears for a few seconds.</li>
+              <li data-i18n-html><strong>Undo:</strong> after you save a record or delete something, an Undo button appears for a few seconds.</li>
               <li data-i18n-html><strong>Offline:</strong> an Offline badge appears in the header when there is no connection. Keep using the app; changes sync when you are back online.</li>
               <li data-i18n-html><strong>Dark mode:</strong> the moon or sun button in the header switches the theme.</li>
               <li data-i18n-html><strong>Language:</strong> the <strong>EN / 中文</strong> button in the header switches between English and Chinese. Your choice is remembered on this device.</li>
@@ -1348,7 +1354,7 @@
           <div class="budget-records-filters">
             <input id="budgetRecordsSearch" class="search" type="search" placeholder="Search by note or date…" />
             <div class="budget-records-date-filter">
-              <input id="budgetRecordsDateFilter" type="date" title="Filter by date" />
+              <input id="budgetRecordsDateFilter" type="date" min="1900-01-01" max="2100-12-31" title="Filter by date" />
               <button data-i18n id="budgetRecordsClearDate" class="btn btn-secondary btn-small" type="button">Clear</button>
             </div>
           </div>
@@ -1383,7 +1389,7 @@
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>Edit Record</h3>
             <button id="closeEditModal" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
           </div>
-          <form id="editTxForm" class="stack" autocomplete="off">
+          <form id="editTxForm" class="stack" autocomplete="off" novalidate>
             <label class="field">
               <span data-i18n>Category</span>
               <select id="editTxCategory" required></select>
@@ -1411,8 +1417,9 @@
             </label>
             <label class="field">
               <span data-i18n>Date</span>
-              <input id="editTxDate" type="date" required />
+              <input id="editTxDate" type="date" min="1900-01-01" max="2100-12-31" required />
             </label>
+            <div id="editTxError" class="form-error small" role="alert" hidden></div>
             <div class="row wrap">
               <button data-i18n id="editTxSaveBtn" class="btn" type="submit">Save</button>
               <button data-i18n id="editTxCancelBtn" class="btn btn-secondary" type="button">Cancel</button>
@@ -1521,8 +1528,8 @@
       </div>
     </div>
 
-    <script type="module" src="./js/boot.js?v=2"></script>
-    <script type="module" src="./app.js?v=24"></script>
+    <script type="module" src="./js/boot.js?v=3"></script>
+    <script type="module" src="./app.js?v=25"></script>
     <script>
       // Desktop sidebar close – inline fallback
       document.addEventListener("DOMContentLoaded", () => {

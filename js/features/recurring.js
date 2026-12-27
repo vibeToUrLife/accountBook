@@ -9,13 +9,14 @@
 // on the 31st lands on the last day of shorter months. The record for one month
 // has a fixed id, written inside a transaction that first checks the server, so
 // two tabs or devices never record the same month twice.
-import { t } from "../i18n.js?v=3"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=4"; // query must match app.js so both share one module instance
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
 const pad2 = (n) => String(n).padStart(2, "0");
 
-function monthAfter(monthKey) {
+/** The month after a "YYYY-MM" one. */
+export function monthAfter(monthKey) {
   let [y, m] = monthKey.split("-").map(Number);
   m += 1;
   if (m > 12) { m = 1; y += 1; }
@@ -38,20 +39,24 @@ export function firstOpenMonth(rule, today) {
   return today.slice(0, 7);
 }
 
+/** The date a rule falls on in a month: its day, or the last one of a shorter month (31 → Feb 28). */
+export function occurrenceDate(rule, monthKey) {
+  const day = Math.min(31, Math.max(1, parseInt(rule.dayOfMonth, 10) || 1));
+  const [y, m] = monthKey.split("-").map(Number);
+  return `${monthKey}-${pad2(Math.min(day, new Date(y, m, 0).getDate()))}`;
+}
+
 /**
  * Dates a "day N of every month" rule is owed for: from firstOpenMonth up to
- * today, oldest first, as { monthKey, dateISO }. A day past the end of a month
- * falls on its last day (31 → Feb 28), and nothing before the rule's startISO
+ * today, oldest first, as { monthKey, dateISO }. Nothing before the rule's startISO
  * counts. At most `max` per run; the rest follow on the next run.
  */
 export function dueOccurrences(rule, today, max = 12) {
-  const day = Math.min(31, Math.max(1, parseInt(rule.dayOfMonth, 10) || 1));
   const start = DATE_RE.test(rule.startISO || "") ? rule.startISO : "";
   const lastMonth = today.slice(0, 7);
   const out = [];
   for (let key = firstOpenMonth(rule, today); key <= lastMonth && out.length < max; key = monthAfter(key)) {
-    const [y, m] = key.split("-").map(Number);
-    const dateISO = `${key}-${pad2(Math.min(day, new Date(y, m, 0).getDate()))}`;
+    const dateISO = occurrenceDate(rule, key);
     if (dateISO > today || (start && dateISO < start)) continue;
     out.push({ monthKey: key, dateISO });
   }
@@ -59,48 +64,57 @@ export function dueOccurrences(rule, today, max = 12) {
 }
 
 /**
- * Whether that date already has this rule's record: its fixed id, or a record
- * that matches it exactly (added by hand, or by an older version of the app).
+ * Whether that date already has this rule's record: its own, or one that was entered by
+ * hand (or by an older version of the app) with the same date, category, amount and note.
+ * A record that belongs to another rule or a subscription doesn't count, and one entered
+ * by hand stands in for one rule only: of two identical rules (two phone lines at the
+ * same price), the second still makes its own record. `rules` are all the rules, oldest
+ * first.
  */
-export function alreadyRecorded(rule, occurrence, transactions) {
-  const id = recurringTxId(rule.id, occurrence.monthKey);
+export function alreadyRecorded(rule, { monthKey, dateISO }, transactions, rules = [rule]) {
   const cents = (v) => Math.round(Number(v) * 100);
-  return transactions.some((t) => t.id === id || (
-    t.dateISO === occurrence.dateISO &&
-    t.categoryId === rule.categoryId &&
-    cents(t.amount) === cents(rule.amount) &&
-    (t.note || "") === (rule.note || "")
-  ));
+  const matches = (x) =>
+    x.categoryId === rule.categoryId && cents(x.amount) === cents(rule.amount) && (x.note || "") === (rule.note || "");
+  const onDay = transactions.filter((t) => t.dateISO === dateISO && matches(t));
+  const hasOwn = (r) =>
+    onDay.some((t) => t.recurringRuleId === r.id) || transactions.some((t) => t.id === recurringTxId(r.id, monthKey));
+  if (hasOwn(rule)) return true;
+
+  // A deleted rule's record counts as entered by hand: the rule may have been set up again.
+  const ruleIds = new Set(rules.map((r) => r.id));
+  const ruleOf = (t) => t.recurringRuleId || /^rec_(.+)_\d{4}-\d{2}$/.exec(t.id)?.[1];
+  const spare = onDay.filter((t) => (ruleOf(t) ? !ruleIds.has(ruleOf(t)) : !String(t.id).startsWith("sub_"))).length;
+
+  const older = rules.slice(0, Math.max(0, rules.findIndex((r) => r.id === rule.id)));
+  const olderTwins = older.filter((r) =>
+    matches(r) && occurrenceDate(r, monthKey) === dateISO && !(r.startISO > dateISO) && !hasOwn(r)
+  ).length;
+  return spare > olderTwins;
 }
 
 export function createRecurring(ctx) {
-  const { money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, clamp, setAppError, friendlyDbError, showUndoToast, userCollections, firestore } = ctx;
-  const { addDoc, deleteDoc, doc, serverTimestamp, batch, runTransaction } = firestore;
+  const { money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, clamp, categoryLabel, friendlyDbError, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
+  const { setDoc, doc, serverTimestamp, batch, runTransaction } = firestore;
 
   let recurringLoaded = false;
   let transactionsLoaded = false;
-  let running = false;
+  let running = null; // the run under way (a promise)
   let retryAfter = 0; // after a failed run (usually offline), wait before trying again
 
   function markRecurringLoaded() { recurringLoaded = true; }
   function markTransactionsLoaded() { transactionsLoaded = true; }
-  function reset() { recurringLoaded = false; transactionsLoaded = false; running = false; retryAfter = 0; }
+  function reset() {
+    recurringLoaded = false;
+    transactionsLoaded = false;
+    running = null;
+    retryAfter = 0;
+    showRunStatus("");
+  }
 
   function renderRecurringRules() {
     const container = document.getElementById("recurringContainer");
     if (!container) return;
-
-    // Populate the category select in the recurring form
-    const recCatSelect = document.getElementById("recurringCategory");
-    if (recCatSelect && recCatSelect.options.length <= 1) {
-      recCatSelect.innerHTML = "";
-      for (const c of ctx.categories) {
-        const opt = document.createElement("option");
-        opt.value = c.id;
-        opt.textContent = c.name;
-        recCatSelect.appendChild(opt);
-      }
-    }
+    ctx.fillCategorySelect(document.getElementById("recurringCategory"));
 
     if (ctx.recurringRules.length === 0) {
       container.innerHTML = `<div class="muted small">${t("No recurring rules yet.")}</div>`;
@@ -108,12 +122,10 @@ export function createRecurring(ctx) {
     }
 
     container.innerHTML = ctx.recurringRules.map((r) => {
-      const cat = ctx.categories.find((c) => c.id === r.categoryId);
-      const catName = cat ? cat.name : t("(Unknown)");
       const typeLabel = r.type === "expense" ? t("Expense") : t("Revenue");
       return `<div class="recurring-card">
         <div class="recurring-info">
-          <div class="recurring-name">${escapeHtml(catName)} — ${escapeHtml(r.note || "")}</div>
+          <div class="recurring-name">${escapeHtml(categoryLabel(r))} — ${escapeHtml(r.note || "")}</div>
           <div class="recurring-detail">${typeLabel} · ${money(r.amount)} · ${t("Day {day} each month", { day: clamp(parseInt(r.dayOfMonth, 10) || 1, 1, 31) })}</div>
         </div>
         <button class="btn btn-danger btn-small" type="button" data-action="delete-recurring" data-id="${escapeHtml(r.id)}">${t("Delete")}</button>
@@ -121,7 +133,7 @@ export function createRecurring(ctx) {
     }).join("");
   }
 
-  async function addRecurringRule() {
+  function addRecurringRule() {
     const catSelect = document.getElementById("recurringCategory");
     const typeSelect = document.getElementById("recurringType");
     const amountInput = document.getElementById("recurringAmount");
@@ -130,50 +142,41 @@ export function createRecurring(ctx) {
 
     if (!catSelect || !amountInput || !dayInput) return;
 
-    const categoryId = catSelect.value;
+    const category = ctx.categories.find((c) => c.id === catSelect.value);
     const type = typeSelect ? typeSelect.value : "expense";
     const amount = parsePositiveAmount(amountInput.value);
     const note = normalizeText(noteInput ? noteInput.value : "");
     const dayOfMonth = clamp(parseInt(dayInput.value, 10) || 1, 1, 31);
 
-    if (!categoryId || amount == null) return;
-
-    const category = ctx.categories.find((c) => c.id === categoryId);
-    const categoryName = category ? category.name : "(Unknown)";
+    if (!category || amount == null) return;
 
     const { recurring: recurringCol } = userCollections(ctx.uid);
     // startISO: a rule only owes days from today on (a day-5 rule added on the
     // 20th first records next month's 5th; one added on its own day records today).
-    await addDoc(recurringCol, { categoryId, categoryName, type, amount, note, dayOfMonth, startISO: todayISO(), createdAt: serverTimestamp() });
+    saveInBackground(setDoc(doc(recurringCol), {
+      categoryId: category.id, categoryName: category.name, type, amount, note, dayOfMonth, startISO: todayISO(), createdAt: serverTimestamp(),
+    }));
 
     amountInput.value = "";
     if (noteInput) noteInput.value = "";
     dayInput.value = "";
   }
 
-  async function deleteRecurringRule(ruleId) {
-    const { recurring: recurringCol } = userCollections(ctx.uid);
-    await deleteDoc(doc(recurringCol, ruleId));
-  }
-
-  // Undo removes the records just added. The rule stays marked as recorded
-  // for those months, so they aren't added back on the next run.
-  function offerUndo(ids, message) {
-    const { transactions: txCol } = userCollections(ctx.uid);
-    showUndoToast({
-      message,
-      onUndo: async () => {
-        const writes = batch();
-        for (const id of ids) writes.delete(doc(txCol, id));
-        writes.commit().catch((err) => setAppError(friendlyDbError(err)));
-      },
+  // Undo puts the rule back as it was, with the last month it was recorded for, so no
+  // month is recorded twice or left out.
+  function deleteRecurringRule(ruleId) {
+    return deleteWithUndo({
+      ref: doc(userCollections(ctx.uid).recurring, ruleId),
+      find: () => ctx.recurringRules.find((r) => r.id === ruleId),
+      question: t("Delete this recurring rule? Records it already added stay."),
+      done: t("Recurring rule deleted. Undo?"),
     });
   }
 
   // Record what one rule owes. The rule and the month records are read from
   // the server inside a transaction, so a stale local copy (another device
-  // already recorded the month) can't produce a second record. Returns the ids
-  // of the records created.
+  // already recorded the month) can't produce a second record. Resolves to the
+  // records created, as document references.
   function catchUpRule(localRule, today) {
     const { recurring: recurringCol, transactions: txCol } = userCollections(ctx.uid);
     const ruleRef = doc(recurringCol, localRule.id);
@@ -183,7 +186,7 @@ export function createRecurring(ctx) {
       const rule = { id: localRule.id, ...ruleSnap.data() };
       const due = dueOccurrences(rule, today);
       if (!due.length) return [];
-      const owed = due.filter((o) => !alreadyRecorded(rule, o, ctx.transactions));
+      const owed = due.filter((o) => !alreadyRecorded(rule, o, ctx.transactions, ctx.recurringRules));
       const refs = owed.map((o) => doc(txCol, recurringTxId(rule.id, o.monthKey)));
       const snaps = [];
       for (const ref of refs) snaps.push(await tr.get(ref)); // every read before any write
@@ -194,7 +197,7 @@ export function createRecurring(ctx) {
         if (snaps[i].exists()) return;
         tr.set(refs[i], {
           categoryId: rule.categoryId,
-          categoryName: category ? category.name : (rule.categoryName || "(Unknown)"),
+          categoryName: category ? category.name : (rule.categoryName || ""),
           type: rule.type === "revenue" ? "revenue" : "expense",
           amount: rule.amount,
           note,
@@ -204,74 +207,106 @@ export function createRecurring(ctx) {
           recurringRuleId: rule.id,
           createdAt: serverTimestamp(),
         });
-        created.push(refs[i].id);
+        created.push(refs[i]);
       });
       const patch = { lastPostedMonth: due[due.length - 1].monthKey };
       if (!rule.startISO) patch.startISO = `${today.slice(0, 7)}-01`;
-      tr.set(ruleRef, patch, { merge: true });
+      tr.update(ruleRef, patch);
       return created;
     });
   }
 
-  /**
-   * Record every month the rules owe (see dueOccurrences). Cheap and safe to
-   * call whenever data changes: with nothing owed it writes nothing. `force`
-   * skips the wait after a failed (offline) run. Resolves to the number of
-   * records added, or null when it couldn't run.
-   */
-  async function autoRun({ manual = false, force = false } = {}) {
-    if (!recurringLoaded || !transactionsLoaded || !ctx.uid || running) return null;
-    if (!manual && !force && Date.now() < retryAfter) return null;
+  // Records every month the rules owe (see dueOccurrences); with nothing owed it writes
+  // nothing. Resolves to the number of records added; fails when the server can't be
+  // reached. `background`: the app started it, not the user.
+  async function recordDue(background) {
     const today = todayISO();
+    const owner = ctx.uid;
     const rules = ctx.recurringRules;
 
     // Rules saved before catch-up existed get a start date the first time they
     // are seen, so this month stays owed even if the app isn't opened on the day.
     const unmarked = rules.filter((r) => !r.startISO && !r.lastPostedMonth && !dueOccurrences(r, today).length);
     if (unmarked.length) {
-      const { recurring: recurringCol } = userCollections(ctx.uid);
+      const { recurring: recurringCol } = userCollections(owner);
       const writes = batch();
-      for (const r of unmarked) writes.set(doc(recurringCol, r.id), { startISO: `${today.slice(0, 7)}-01` }, { merge: true });
+      for (const r of unmarked) writes.update(doc(recurringCol, r.id), { startISO: `${today.slice(0, 7)}-01` });
       writes.commit().catch(() => {});
     }
 
-    const owing = rules.filter((r) => dueOccurrences(r, today).length);
-    if (!owing.length) return 0;
-
-    running = true;
     const created = [];
-    let failed = false;
     try {
-      for (const rule of owing) created.push(...(await catchUpRule(rule, today)));
-      retryAfter = 0;
-    } catch (err) {
-      // Transactions need the server. Offline, try again when the app is back
-      // online or in the foreground (or after a minute).
-      failed = true;
-      retryAfter = Date.now() + 60000;
-      if (manual) setAppError(friendlyDbError(err));
+      for (const rule of rules) {
+        if (!dueOccurrences(rule, today).length) continue;
+        created.push(...(await catchUpRule(rule, today)));
+        if (ctx.uid !== owner) return 0; // signed out meanwhile
+      }
     } finally {
-      running = false;
+      // Undo removes the records just added. The rule stays marked as recorded for those
+      // months, so they aren't added back on the next run.
+      if (created.length && ctx.uid === owner) {
+        showUndoToast({
+          background,
+          message: background
+            ? t("Auto-added {n} recurring transaction(s).", { n: created.length })
+            : t("Added {n} recurring transaction(s).", { n: created.length }),
+          onUndo: () => {
+            const writes = batch();
+            for (const ref of created) writes.delete(ref);
+            saveInBackground(writes.commit());
+          },
+        });
+      }
     }
-    if (created.length) {
-      offerUndo(created, manual
-        ? t("Added {n} recurring transaction(s).", { n: created.length })
-        : t("Auto-added {n} recurring transaction(s).", { n: created.length }));
-    }
-    return failed && !created.length ? null : created.length;
+    return created.length;
+  }
+
+  function run(background) {
+    const started = recordDue(background).finally(() => { if (running === started) running = null; });
+    running = started;
+    return started;
+  }
+
+  /**
+   * Catches up by itself; cheap and safe to call whenever data changes. After a failed run
+   * (transactions need the server) it waits a minute, unless `force`: the app just came
+   * back online or to the foreground.
+   */
+  function autoRun({ force = false } = {}) {
+    if (!recurringLoaded || !transactionsLoaded || !ctx.uid || running) return;
+    if (!force && Date.now() < retryAfter) return;
+    run(true).then(() => { retryAfter = 0; }, () => { retryAfter = Date.now() + 60000; });
+  }
+
+  // The result shows beside the button: the top of the page is out of sight from there.
+  function showRunStatus(text) {
+    const el = document.getElementById("recurringStatus");
+    if (!el) return;
+    el.textContent = text;
+    if (text) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
   async function runDueRecurring() {
-    if (!ctx.recurringRules.length) {
-      setAppError(t("No recurring rules yet."));
-      return;
+    if (!recurringLoaded || !transactionsLoaded) return;
+    if (!ctx.recurringRules.length) return showRunStatus(t("No recurring rules yet."));
+    const btn = document.getElementById("runRecurringBtn");
+    btn.disabled = true;
+    showRunStatus(t("Working…"));
+    try {
+      await running?.catch(() => {}); // one the app started by itself
+      const added = await run(false);
+      showRunStatus(added
+        ? t("Added {n} recurring transaction(s).", { n: added })
+        : t("All recurring transactions are recorded up to today."));
+    } catch (err) {
+      showRunStatus(friendlyDbError(err));
+    } finally {
+      btn.disabled = false;
     }
-    const added = await autoRun({ manual: true });
-    if (added === 0) setAppError(t("All recurring transactions are recorded up to today."));
   }
 
   return {
-    renderRecurringRules, addRecurringRule, deleteRecurringRule, runDueRecurring,
+    renderRecurringRules, addRecurringRule, deleteRecurringRule, runDueRecurring, showRunStatus,
     autoRun, markRecurringLoaded, markTransactionsLoaded, reset,
   };
 }

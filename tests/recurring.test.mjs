@@ -70,6 +70,30 @@ test("alreadyRecorded: the month's fixed id, or an identical record on that date
   assert.equal(alreadyRecorded(r, occ, [{ id: "x", dateISO: "2026-10-05", categoryId: "c1", amount: 1200, note: "other" }]), false);
 });
 
+test("alreadyRecorded: two identical rules (two phone lines) each make their own record", () => {
+  const a = rule({ id: "a", dayOfMonth: 15 });
+  const b = rule({ id: "b", dayOfMonth: 15 });
+  const occ = { monthKey: "2026-10", dateISO: "2026-10-15" };
+  const record = (id, more) => ({ id, dateISO: "2026-10-15", categoryId: "c1", amount: 1200, note: "rent", ...more });
+  const recordOfA = record("rec_a_2026-10", { recurringRuleId: "a" });
+  assert.equal(alreadyRecorded(a, occ, [recordOfA], [a, b]), true);
+  assert.equal(alreadyRecorded(b, occ, [recordOfA], [a, b]), false, "A's record isn't B's");
+  assert.equal(alreadyRecorded(b, occ, [record("sub_s1_2026-10-15")], [b]), false, "nor is a subscription payment");
+  // One record entered by hand stands in for one of them, the older rule.
+  const byHand = record("x");
+  assert.equal(alreadyRecorded(a, occ, [byHand], [a, b]), true);
+  assert.equal(alreadyRecorded(b, occ, [byHand], [a, b]), false);
+  assert.equal(alreadyRecorded(b, occ, [byHand, record("y")], [a, b]), true);
+  assert.equal(alreadyRecorded(b, occ, [recordOfA, byHand], [a, b]), true, "A has its own, so this one is B's");
+});
+
+test("alreadyRecorded: a deleted rule set up again doesn't record the month twice", () => {
+  const again = rule({ id: "new", dayOfMonth: 15 });
+  const occ = { monthKey: "2026-10", dateISO: "2026-10-15" };
+  const old = { id: "rec_gone_2026-10", recurringRuleId: "gone", dateISO: "2026-10-15", categoryId: "c1", amount: 1200, note: "rent" };
+  assert.equal(alreadyRecorded(again, occ, [old], [again]), true);
+});
+
 test("upcoming skips this month's occurrence once the rule recorded it", () => {
   const { items } = computeUpcoming({
     recurringRules: [rule({ dayOfMonth: 5, lastPostedMonth: "2026-10" })],

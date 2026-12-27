@@ -11,6 +11,8 @@ A personal finance tracker built with plain **HTML/CSS/JavaScript** and **Fireba
 - Categories with a budget per category, on a **Monthly**, **Yearly**, or **Lifetime** period
 - Category balance auto-updates within the budget period: `balance = budget + revenue - expense`
 - Tap a budget to see its records for the period (search, filter by date); tap a record to **edit** or **delete** it right there (delete asks first and offers Undo). The list and the budget's totals update straight away, and the list never scrolls sideways
+- Amounts are typed like in a bank app (`1550` is 15.50) or with a decimal point (`15.5` is 15.50); pasted amounts work too
+- Every save shows at once, also offline, and what you delete, pay or cancel can be undone for a few seconds
 - **Tags** on records, plus auto-category suggestions and duplicate-record warnings
 - **Quick templates** — save common records as one-tap chips
 - **Recurring transactions** — auto-add monthly bills/income; months missed while the app was closed are added when it next opens, and a rule on the 31st uses the last day of shorter months
@@ -96,7 +98,7 @@ Pure logic (upcoming-items date math, recurring catch-up, subscription renewal d
 
 - `node --test`
 
-Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase: adding records (also offline), recurring catch-up, subscriptions, budgets, delete/Undo, backup import, the assistant, layout, the launch screen and launch:
+Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, the assistant, layout, the launch screen and launch (`app.spec.mjs`):
 
 - `cd browser-tests && npm ci && npx playwright install chromium && npm test`
 
