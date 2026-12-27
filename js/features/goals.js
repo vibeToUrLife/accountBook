@@ -1,6 +1,6 @@
 // Savings Goals feature module. Progress comes from the goal's own
 // contributions (deposits minus withdrawals), stored on the goal document.
-import { t } from "../i18n.js?v=7"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=8"; // query must match app.js so both share one module instance
 import { dateFromISO, isRealDate } from "../../utils.js?v=10";
 
 export function createGoals(ctx) {
@@ -10,10 +10,10 @@ export function createGoals(ctx) {
   // Inline "Add money" form state lives here so a background re-render
   // (a Firestore snapshot) doesn't close the form or wipe what was typed.
   let formOpenId = null;
-  let formError = "";
+  let formError = () => "";
   let draft = null;
   const historyOpen = new Set();
-  let historyError = null; // { goalId, text }: why an entry couldn't be removed
+  let stuckGoalId = null; // the goal whose entry couldn't be removed; its history says why
   let shown = null; // what the list was last drawn from
 
   const helpers = { money, escapeHtml, icon };
@@ -23,9 +23,9 @@ export function createGoals(ctx) {
     return {
       formOpen: open,
       historyOpen: historyOpen.has(goalId),
-      error: open ? formError : "",
+      error: open ? formError() : "",
       draft: open ? draft : null,
-      historyError: historyError?.goalId === goalId ? historyError.text : "",
+      historyError: stuckGoalId === goalId ? t("Part of this deposit was already withdrawn. Remove that withdrawal first.") : "",
     };
   }
 
@@ -58,7 +58,7 @@ export function createGoals(ctx) {
   function openContribute(goalId) {
     if (formOpenId !== goalId) {
       formOpenId = goalId;
-      formError = "";
+      formError = () => "";
       draft = null;
       renderSavingsGoals();
     }
@@ -68,7 +68,7 @@ export function createGoals(ctx) {
 
   function cancelContribute() {
     formOpenId = null;
-    formError = "";
+    formError = () => "";
     draft = null;
     renderSavingsGoals();
   }
@@ -76,7 +76,7 @@ export function createGoals(ctx) {
   function toggleHistory(goalId) {
     if (historyOpen.has(goalId)) historyOpen.delete(goalId);
     else historyOpen.add(goalId);
-    historyError = null;
+    stuckGoalId = null;
     renderSavingsGoals();
   }
 
@@ -119,9 +119,9 @@ export function createGoals(ctx) {
     const raw = readForm(form);
     draft = raw;
     const amount = parsePositiveAmount(raw.amount);
-    const error = validateContribution(goal, { amount, kind: raw.kind }, money) || (isRealDate(raw.dateISO) ? null : t("Pick a date."));
-    if (error) {
-      formError = error;
+    const problem = () => validateContribution(goal, { amount, kind: raw.kind }, money) || (isRealDate(raw.dateISO) ? "" : t("Pick a date."));
+    if (problem()) {
+      formError = problem;
       renderSavingsGoals();
       return;
     }
@@ -135,7 +135,7 @@ export function createGoals(ctx) {
       createdAtISO: new Date().toISOString(),
     };
     addEntry(goalId, entry);
-    historyError = null;
+    stuckGoalId = null;
     cancelContribute(); // closes the form
 
     showUndoToast({
@@ -152,12 +152,12 @@ export function createGoals(ctx) {
     // Without this deposit the goal would have paid out more than was put in, and
     // later deposits would first disappear into the hole.
     if (entry.kind !== "withdraw" && goalSaved(goal) - signedAmount(entry) < -0.004) {
-      historyError = { goalId, text: t("Part of this deposit was already withdrawn. Remove that withdrawal first.") };
+      stuckGoalId = goalId;
       renderSavingsGoals();
       return;
     }
 
-    historyError = null;
+    stuckGoalId = null;
     removeEntry(goalId, entry);
     showUndoToast({
       message: t("Removed {amount} entry from {goal}.", { amount: money(entry.amount || 0), goal: goal.name || t("goal") }),

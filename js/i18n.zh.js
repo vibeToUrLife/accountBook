@@ -218,7 +218,7 @@ export const zh = {
   "Currency Symbol": "货币符号",
   "Prefix for all amounts (e.g., RM, $, €, £, ¥). Leave empty for no prefix.": "显示在所有金额前面的符号（如 RM、$、€、£、¥）。留空则不显示。",
   "Save Currency": "保存货币",
-  "Get a browser notification when a category reaches 80% or exceeds its monthly budget.": "当某个分类用掉 80% 或超出每月预算时，发送浏览器通知。",
+  "Get a notification when a budget reaches 80%, and when you go over it.": "预算用到 80% 和超支时，发送通知提醒你。",
   "Enable Budget Alerts": "开启预算提醒",
   "Quick Templates": "快捷模板",
   "Saved templates appear as one-tap chips on the Add Record screen. Create them with \"Save as Template\" on that screen.": "保存的模板会以一键按钮的形式出现在「记一笔」页面。在该页面点「存为模板」即可创建。",

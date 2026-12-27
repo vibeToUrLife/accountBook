@@ -8,7 +8,7 @@
 // on the 31st lands on the last day of shorter months. The record for one month
 // has a fixed id, written inside a transaction that first checks the server, so
 // two tabs or devices never record the same month twice.
-import { t } from "../i18n.js?v=7"; // query must match app.js so both share one module instance
+import { t, setText } from "../i18n.js?v=8"; // query must match app.js so both share one module instance
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -268,27 +268,26 @@ export function createRecurring(ctx) {
   }
 
   // The result shows beside the button: the top of the page is out of sight from there.
-  function showRunStatus(text) {
+  function showRunStatus(say) {
     const el = document.getElementById("recurringStatus");
-    if (!el) return;
-    el.textContent = text;
-    if (text) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    setText(el, say);
+    if (el.textContent) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
   async function runDueRecurring() {
     if (!recurringLoaded || !transactionsLoaded) return;
-    if (!ctx.recurringRules.length) return showRunStatus(t("No recurring rules yet."));
+    if (!ctx.recurringRules.length) return showRunStatus(() => t("No recurring rules yet."));
     const btn = document.getElementById("runRecurringBtn");
     btn.disabled = true;
-    showRunStatus(t("Working…"));
+    showRunStatus(() => t("Working…"));
     try {
       await running?.catch(() => {}); // one the app started by itself
       const added = await run(false);
-      showRunStatus(added
+      showRunStatus(() => (added
         ? t("Added {n} recurring transaction(s).", { n: added })
-        : t("All recurring transactions are recorded up to today."));
+        : t("All recurring transactions are recorded up to today.")));
     } catch (err) {
-      showRunStatus(friendlyDbError(err));
+      showRunStatus(() => friendlyDbError(err));
     } finally {
       btn.disabled = false;
     }
