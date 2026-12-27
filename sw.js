@@ -1,4 +1,4 @@
-const CACHE_NAME = "accountbook-v32";
+const CACHE_NAME = "accountbook-v33";
 const CDN_CACHE = "accountbook-cdn-v16";
 // The app shell is cached as "./", never "./index.html": Vercel (cleanUrls) answers
 // /index.html with a 308 to /, and a page load can't be answered with a cached
@@ -7,8 +7,10 @@ const SHELL = "./";
 // How long a page load waits for the network before using the cached shell. Kept
 // short: the launch screen can't appear before the page does.
 const NAV_TIMEOUT_MS = 800;
-// Versioned like the imports in app.js, so a cached copy never mixes with
-// files from another release.
+// Every file the app needs to start and work offline, as one set: saved together when
+// a release is installed, and never written to afterwards. So whichever release is
+// installed, its page and its files belong together. Same ?v= as in index.html and the
+// imports (tests/sw.test.mjs checks that nothing the app loads is missing here).
 const PRECACHE = [
   SHELL,
   "./styles.css?v=19",
@@ -29,6 +31,7 @@ const PRECACHE = [
   "./js/features/targets.js?v=3",
   "./js/features/templates.js?v=4",
   "./js/features/upcoming.js?v=3",
+  "./vendor/chart.umd.js?v=4.4.1", // CHART_JS_URL in app.js
   "./favicon.svg?v=2",
 ];
 
@@ -100,16 +103,25 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Same-origin app files: stale-while-revalidate.
+  // Files with ?v= belong to one release and never change: once cached, always the
+  // cached copy. The server ignores ?v=, so fetching one again after a deploy would
+  // put the next release's file under this release's name.
+  const versioned = url.searchParams.has("v");
+
+  // The rest (icons, manifest): the cached copy now, refreshed for next time.
   e.respondWith(
     caches.match(e.request).then((cached) => {
+      if (cached && versioned) return cached;
       const fetched = fetch(e.request).then((response) => {
-        if (response.ok && !response.redirected) {
+        // A missing file is answered with the app's page (vercel.json); that must not
+        // be kept under a script's name.
+        const isPage = (response.headers.get("content-type") || "").includes("text/html");
+        if (response.ok && !response.redirected && !isPage) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
         }
         return response;
-      }).catch(() => cached);
+      }).catch(() => cached || Response.error());
       return cached || fetched;
     })
   );
@@ -117,22 +129,17 @@ self.addEventListener("fetch", (e) => {
 
 // Network first, so a new deploy shows up on the next launch. The network answer is
 // passed back untouched: a redirect (/index.html -> /) is followed by the browser.
-// Offline, or when the network takes longer than NAV_TIMEOUT_MS, the cached shell
-// answers instead. Every app route serves index.html, so one shell fits them all.
+// Offline, when the server fails, or when the network takes longer than NAV_TIMEOUT_MS,
+// the cached shell answers instead. Every app route serves index.html, so one shell
+// fits them all. The page isn't saved here: a new release's page saved before its files
+// are (they only come with that release's install) could not start offline.
 async function handleNavigation(request) {
+  const network = fetch(request);
+  const usable = network.then((response) => (response.status >= 500 ? null : response), () => null);
+  const timeout = new Promise((resolve) => setTimeout(resolve, NAV_TIMEOUT_MS, null));
+  const response = await Promise.race([usable, timeout]);
+  if (response) return response;
   const cache = await caches.open(CACHE_NAME);
-  const network = fetch(request).then((response) => {
-    const isPage = (response.headers.get("content-type") || "").includes("text/html");
-    if (response.ok && !response.redirected && isPage) cache.put(SHELL, response.clone());
-    return response;
-  });
-  const timeout = new Promise((resolve) => setTimeout(resolve, NAV_TIMEOUT_MS));
-  try {
-    const response = await Promise.race([network, timeout]);
-    if (response) return response;
-  } catch {
-    // offline: use the cached shell below
-  }
   return (await cache.match(SHELL)) || network;
 }
 

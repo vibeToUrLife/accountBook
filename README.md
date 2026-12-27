@@ -92,13 +92,21 @@ From this folder run:
 Then open: http://localhost:5500
 
 ## Tests
-Pure logic (upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, savings-goal progress, backup parsing, the translation layer and its dictionary coverage) has unit tests that run on Node 22+ with no dependencies:
+Pure logic (upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, savings-goal progress, backup parsing, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
 
 - `node --test`
 
 Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase: adding records (also offline), recurring catch-up, subscriptions, budgets, delete/Undo, backup import, the assistant, layout, the launch screen and launch:
 
 - `cd browser-tests && npm ci && npx playwright install chromium && npm test`
+
+## Releasing a change
+The service worker saves each release as one set (`PRECACHE` in `sw.js`): the page and every file it loads, so the app always starts offline with files that belong together. A file named with `?v=` is never fetched again once saved, so when you change one:
+
+1. raise its `?v=` everywhere it is referenced (`index.html`, the `import` lines, `PRECACHE` in `sw.js`), and the `?v=` of the files that import it, up to `app.js`;
+2. raise `CACHE_NAME` in `sw.js`, also when only `index.html` changed.
+
+`tests/sw.test.mjs` fails if `PRECACHE` misses a file the app loads or has a different `?v=`.
 
 ## Continuous integration
 - **App tests** (`.github/workflows/ci.yml`): every push to `master` and every pull request runs the unit tests and the browser checks. Results show as ✓ / ✗ next to each commit and under the repository's Actions tab.
