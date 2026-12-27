@@ -1,8 +1,8 @@
 // Subscriptions feature module. Awareness tracker + "Pay & Record" (logs an
 // expense and rolls the renewal date forward one cycle). Receives the shared
 // `ctx` from the core; reads live state via ctx.* and writes through Firestore.
-import { t } from "../i18n.js?v=6"; // query must match app.js so both share one module instance
-import { isRealDate, doubleTapGuard } from "../../utils.js?v=9";
+import { t } from "../i18n.js?v=7"; // query must match app.js so both share one module instance
+import { daysBetween, isRealDate, doubleTapGuard } from "../../utils.js?v=10";
 
 /**
  * The renewal one cycle after `dateISO` (YYYY-MM-DD, local time). The day of
@@ -30,12 +30,6 @@ export function createSubscriptions(ctx) {
   const paidTwice = doubleTapGuard();
 
   const subRef = (subId) => doc(userCollections(ctx.uid).subscriptions, subId);
-
-  function daysBetween(fromISO, toISO) {
-    const a = new Date(fromISO + "T00:00:00");
-    const b = new Date(toISO + "T00:00:00");
-    return Math.round((b - a) / 86400000);
-  }
 
   function renderSubscriptions() {
     const container = document.getElementById("subsContainer");

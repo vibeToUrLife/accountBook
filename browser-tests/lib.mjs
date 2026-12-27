@@ -54,17 +54,17 @@ export const cat = (id, name, extra = {}) => [U + "categories/" + id, { name, bu
 export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 /**
- * Open the app signed in as users/u1 on a 393×852 phone in UTC+8 at a fixed
+ * Open the app signed in as users/u1 on a 393×852 phone in UTC+8 (or `zone`) at a fixed
  * time. `seed` = [[path, data]] documents; `stale` = what listeners see for a
  * collection (an out-of-date cache); `init` runs before the app (e.g. to start
  * offline); `block` aborts matching URLs (e.g. "/app.js").
  */
 export async function openApp(browser, base, {
   seed = [], stale = null, now = "2026-10-31T10:00:00+08:00", lang = "en", theme = "light",
-  local = {}, block = [], init = null, width = 393, waitSignedIn = true, path: at = "", routes = [],
+  local = {}, block = [], init = null, width = 393, zone = "Asia/Kuala_Lumpur", waitSignedIn = true, path: at = "", routes = [],
 } = {}) {
   const ctx = await browser.newContext({
-    viewport: { width, height: 852 }, timezoneId: "Asia/Kuala_Lumpur", serviceWorkers: "block",
+    viewport: { width, height: 852 }, timezoneId: zone, serviceWorkers: "block",
     isMobile: width < 980, hasTouch: width < 980,
   });
   await ctx.clock.setFixedTime(new Date(now));

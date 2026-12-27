@@ -30,7 +30,7 @@ A personal finance tracker built with plain **HTML/CSS/JavaScript** and **Fireba
 ### Convenience
 - **Receipt scanning** — capture/upload a receipt and auto-extract the amount and text; attach photos to records
 - **Smart assistant** — add records by voice or text in English, Chinese or a mix ("昨天午餐12块5，grab 8"), several in one message, and ask about them ("how much on petrol last month"). The words are read on the device (`js/assistant-parser.js`, `js/assistant-words.js`); only speech goes to the browser's own recognition service
-- **Budget alerts** — browser notifications at 80% and over-budget
+- **Budget alerts** — a notification when a monthly, yearly or lifetime budget reaches 80%, and another when it is over
 - **Help & Guide** view explaining every feature in plain words, a "What's this?" link on each screen, and a first-run tip for new users
 - **English / 简体中文** interface: switch with the EN / 中文 button in the header; the choice is remembered, and a Chinese browser gets Chinese by default
 - Light / **dark mode**
@@ -94,11 +94,11 @@ From this folder run:
 Then open: http://localhost:5500
 
 ## Tests
-Pure logic (upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, savings-goal progress, backup parsing, what the assistant makes of a message, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
+Pure logic (upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, totals per period and the month-end forecast, savings-goal progress, backup parsing, what the assistant makes of a message, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
 
 - `node --test`
 
-Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, layout, the launch screen and launch (`app.spec.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), and signing in and out (`accounts.spec.mjs`):
+Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, layout, the launch screen and launch (`app.spec.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), and what is worked out from the records: budget alerts, statistics, insights, the Dashboard and the monthly report (`reports.spec.mjs`):
 
 - `cd browser-tests && npm ci && npx playwright install chromium && npm test`
 

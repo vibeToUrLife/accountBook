@@ -824,25 +824,6 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
   .budget-stat { align-items: flex-start; }
 }
 
-/* quick repeat chips */
-.quick-repeat-list { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-.quick-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--text-2);
-  padding: 6px 12px;
-  border-radius: 999px;
-  cursor: pointer;
-  font-size: 12px;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-.quick-chip:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
-.quick-chip .chip-cat { color: var(--muted); }
-.quick-chip .chip-amount { font-weight: 600; }
-
 /* trend labels + financial values */
 .trend-label { margin-top: 4px; font-size: 11px; }
 .trend-up { color: var(--danger); }
@@ -888,15 +869,6 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
   .pager { flex-direction: column; gap: 8px; }
   .pager-actions { width: 100%; justify-content: space-between; }
   .pager-actions .btn { flex: 1; text-align: center; }
-
-  .quick-repeat-list {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 4px;
-    scroll-snap-type: x mandatory;
-  }
-  .quick-chip { flex-shrink: 0; scroll-snap-align: start; padding: 10px 14px; }
 
   /* ---- card-based tables on mobile ---- */
   .table-wrap { border: none; border-radius: 0; overflow: visible; box-shadow: none; background: transparent; }
@@ -1603,6 +1575,51 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
 .heatmap-clickable { cursor: pointer; transition: outline 0.12s ease; }
 .heatmap-clickable:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 
+/* Monthly report: white paper whatever the theme, made to be printed or saved as a PDF. */
+.report { position: fixed; inset: 0; z-index: 9999; overflow-y: auto; overscroll-behavior: contain; background: #fff; }
+.report-bar {
+  position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border);
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; background: var(--bg);
+}
+.report-page {
+  max-width: 800px; margin: 0 auto; padding: 24px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+  color: #1f2937; font-size: 13px; overflow-wrap: anywhere;
+}
+.report-page h1 { margin: 0; font-size: 22px; }
+.report-page p { margin: 4px 0; color: #6b7280; }
+.report-totals { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 16px 0 20px; }
+.report-totals dt { color: #6b7280; }
+.report-totals dd { margin: 0; font-size: 18px; font-weight: 700; }
+.report-expense { color: #be123c; }
+.report-revenue { color: #15803d; }
+.report-page table { width: 100%; border-collapse: collapse; }
+.report-page :is(th, td) { padding: 7px 10px; border: 1px solid #d1d5db; text-align: left; vertical-align: top; }
+.report-page th { background: #f3f4f6; }
+.report-page tr > :nth-child(2) { width: 22%; }
+.report-page tr > :is(:nth-child(1), :nth-child(3), :nth-child(4)) { white-space: nowrap; }
+.report-page tr > :nth-child(4) { text-align: right; }
+.report-page .report-date { margin-top: 20px; font-size: 11px; }
+@media screen and (max-width: 560px) {
+  /* Too narrow for five columns: two or three lines a record. */
+  .report-page :is(table, tbody) { display: block; }
+  .report-page thead { display: none; }
+  .report-page tr { display: grid; grid-template: "date amount" "category type" "note note" / 1fr auto; gap: 1px 12px; padding: 8px 0; border-bottom: 1px solid #d1d5db; }
+  .report-page td { padding: 0; border: 0; }
+  .report-page td:nth-child(1) { grid-area: date; color: #6b7280; }
+  .report-page td:nth-child(2) { grid-area: category; width: auto; font-weight: 600; }
+  .report-page td:nth-child(3) { grid-area: type; text-align: right; color: #6b7280; }
+  .report-page td:nth-child(4) { grid-area: amount; font-weight: 600; }
+  .report-page td:nth-child(5) { grid-area: note; }
+}
+@media print {
+  html.report-open body { background: #fff; }
+  html.report-open body > :not(#report) { display: none !important; }
+  .report { position: static; overflow: visible; }
+  .report-bar { display: none; }
+  .report-page { max-width: none; padding: 0; }
+  .report-page tr { break-inside: avoid; }
+}
+
 /* day detail modal */
 .day-detail-summary { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
 .day-detail-stat { flex: 1; min-width: 90px; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
@@ -1633,7 +1650,6 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
 @media (hover: none) {
   .btn:hover { filter: none; }
   .sidebar-item:hover { background: transparent; color: var(--text-2); }
-  .quick-chip:hover { filter: none; }
   .auto-cat-hint:hover { opacity: 1; text-decoration: none; }
   .table tbody tr:hover { background: var(--surface); }
 }
@@ -1727,13 +1743,13 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
    ============================================================ */
 @media (pointer: coarse) {
   button, .btn, select, input[type="submit"], input[type="button"],
-  .sidebar-item, .collapsible-toggle, .quick-chip,
+  .sidebar-item, .collapsible-toggle,
   [data-action], .clickable-row { min-height: 44px; }
 
-  button, .btn, .sidebar-item, .collapsible-toggle, .quick-chip {
+  button, .btn, .sidebar-item, .collapsible-toggle {
     -webkit-user-select: none; user-select: none;
   }
-  a, button, .btn, .sidebar-item, .clickable-row, .quick-chip, [data-action] {
+  a, button, .btn, .sidebar-item, .clickable-row, [data-action] {
     touch-action: manipulation;
   }
   /* Small round buttons stay round (and the one on a photo off the photo). */
@@ -1741,7 +1757,6 @@ body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
 
   .btn:active { transform: scale(0.97); }
   .sidebar-item:active { background: var(--surface-2); transform: scale(0.98); }
-  .quick-chip:active { transform: scale(0.95); }
 }
 
 @media (prefers-reduced-motion: reduce) {

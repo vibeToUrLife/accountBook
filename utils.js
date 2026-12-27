@@ -15,6 +15,12 @@ export function dateObjToISO(d) {
   return `${y}-${m}-${day}`;
 }
 
+/** The day a YYYY-MM-DD string names, at 00:00 local time. (new Date(iso) would be 00:00 UTC.) */
+export function dateFromISO(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 /** Current month as a YYYY-MM string. */
 export function currentMonthValue(date = new Date()) {
   const y = date.getFullYear();
@@ -31,27 +37,16 @@ export function startOfWeek(date) {
   return d;
 }
 
-/** Start of the month at 00:00:00. */
-export function startOfMonth(date) {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  d.setDate(1);
-  return d;
-}
-
-/** Start of the year at 00:00:00. */
-export function startOfYear(date) {
-  const d = new Date(date);
-  d.setHours(0, 0, 0, 0);
-  d.setMonth(0, 1);
-  return d;
-}
-
 /** Return a new Date offset by `days` (can be negative). */
 export function addDays(date, days) {
   const d = new Date(date);
   d.setDate(d.getDate() + days);
   return d;
+}
+
+/** Days from one YYYY-MM-DD date to another. */
+export function daysBetween(fromISO, toISO) {
+  return Math.round((dateFromISO(toISO) - dateFromISO(fromISO)) / 86400000); // rounded: clocks can change in between
 }
 
 /** Debounce a function by `ms` milliseconds. */
