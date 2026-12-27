@@ -1,9 +1,9 @@
 // Monthly report (Settings → PDF Report): a white page over the app, sent to the browser's
 // print dialog, which can save it as a PDF. Not a window of its own: browsers block those,
 // and in an iPhone home-screen app one can't be filled in from here.
-import { t, locale } from "../i18n.js?v=8"; // query must match app.js so both share one module instance
-import { dateFromISO } from "../../utils.js?v=10";
-import { periodOf, recordsIn, sumUp } from "../totals.js?v=1";
+import { t, locale } from "../i18n.js?v=9"; // query must match app.js so both share one module instance
+import { dateFromISO } from "../../utils.js?v=11";
+import { periodOf, recordsIn, sumUp } from "../totals.js?v=2";
 
 export function createReport(ctx) {
   const { money, escapeHtml, categoryLabel, showFormError } = ctx;

@@ -1,6 +1,6 @@
 // Quick Templates feature module. Reads/writes the form via ctx.els.
-import { t as tr } from "../i18n.js?v=8"; // query must match app.js so both share one module instance
-import { isRealDate, doubleTapGuard } from "../../utils.js?v=10";
+import { t as tr } from "../i18n.js?v=9"; // query must match app.js so both share one module instance
+import { isRealDate, doubleTapGuard } from "../../utils.js?v=11";
 
 export function createTemplates(ctx) {
   const { els, money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, categoryLabel, showFormError, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;

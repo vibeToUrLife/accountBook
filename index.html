@@ -1151,7 +1151,7 @@
 
           <div class="stack-compact">
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg>Data Backup</h3>
-            <div data-i18n class="muted small">Export all your data as JSON, or import a backup file.</div>
+            <div data-i18n class="muted small">Export your data as JSON, or import a backup file. Receipt photos aren't in the file.</div>
             <div class="row wrap" style="gap:8px">
               <button data-i18n id="exportJsonBtn" class="btn btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>Export JSON</button>
               <label data-i18n class="btn btn-secondary" style="cursor:pointer;">
@@ -1159,7 +1159,8 @@
                 <input id="importJsonInput" type="file" accept=".json,application/json" hidden />
               </label>
             </div>
-            <div id="importStatus" class="muted small"></div>
+            <div id="backupStatus" class="muted small" role="status" hidden></div>
+            <div id="backupError" class="form-error small" role="alert" hidden></div>
           </div>
 
           <div class="divider-thin"></div>
@@ -1319,7 +1320,7 @@
               <li data-i18n>Set the currency symbol shown in front of amounts.</li>
               <li data-i18n-html>Turn on <strong>Budget Alerts</strong> to get a notification at 80% of a budget and when you go over.</li>
               <li data-i18n>Manage your Quick Templates.</li>
-              <li data-i18n-html><strong>Export JSON</strong> saves a full backup; <strong>Import JSON</strong> restores one. <strong>Generate PDF</strong> makes a monthly report.</li>
+              <li data-i18n-html><strong>Export JSON</strong> saves a backup of everything except receipt photos; <strong>Import JSON</strong> restores one. <strong>Generate PDF</strong> makes a monthly report.</li>
             </ul>
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="settings">Open Settings</button>
           </article>
@@ -1539,8 +1540,8 @@
       <div id="reportPage" class="report-page"></div>
     </div>
 
-    <script type="module" src="./js/boot.js?v=7"></script>
-    <script type="module" src="./app.js?v=29"></script>
+    <script type="module" src="./js/boot.js?v=8"></script>
+    <script type="module" src="./app.js?v=30"></script>
     <script>
       // Desktop sidebar close – inline fallback
       document.addEventListener("DOMContentLoaded", () => {
