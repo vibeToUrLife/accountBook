@@ -27,6 +27,18 @@ service cloud.firestore {
         && (!('note' in data) || (data.note is string && data.note.size() <= 500));
     }
 
+    // Firebase sends a write again when the connection dropped before the phone heard that
+    // it had arrived, maybe days later. A new item sent again would bring back what was
+    // deleted since, and undo what was changed. Two things tell it: the id, which every new
+    // item gets at random, was used before; and `createdAt` is the server's time, while Undo
+    // and a restored backup bring the item's own. Only a payment of a subscription and a
+    // month of a recurring rule are recorded under an id that can come again.
+    function isSentAgain(userId, id) {
+      return request.resource.data.get('createdAt', null) == request.time
+        && !id.matches('(sub|rec)_.*')
+        && (resource != null || existsAfter(/databases/$(database)/documents/users/$(userId)/deleted/$(id)));
+    }
+
     // The currency label is shown before every amount.
     function isValidSettings(data) {
       return !('currencySymbol' in data)
@@ -37,18 +49,26 @@ service cloud.firestore {
     match /users/{userId} {
       match /transactions/{txId} {
         allow read, delete: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidTransaction(request.resource.data);
+        allow create: if isOwner(userId) && isValidTransaction(request.resource.data) && !isSentAgain(userId, txId);
         // No `resource`: deleted on another device meanwhile. Such an update never creates
         // it again; let through, it fails as "not found", which the app can explain.
-        allow update: if isOwner(userId) && (resource == null || isValidTransaction(request.resource.data));
+        allow update: if isOwner(userId)
+          && (resource == null || (isValidTransaction(request.resource.data) && !isSentAgain(userId, txId)));
 
         // Receipt photos: one per document, as the JPEG the app makes of it.
         match /receipts/{receiptId} {
           allow read, delete: if isOwner(userId);
-          allow create, update: if isOwner(userId)
+          allow create, update: if isOwner(userId) && !isSentAgain(userId, receiptId)
             && request.resource.data.dataUrl is string
             && request.resource.data.dataUrl[0:23] == 'data:image/jpeg;base64,';
         }
+      }
+
+      // What was deleted and when, by the id it had: see isSentAgain().
+      match /deleted/{id} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
       }
 
       match /settings/preferences {
@@ -57,11 +77,15 @@ service cloud.firestore {
       }
 
       // The other collections the app uses. Named explicitly: this match also
-      // covers transactions/ and settings/, which must only get the checked
-      // rules above.
+      // covers transactions/, settings/ and deleted/, which must only get the
+      // checked rules above.
       match /{collection}/{docId} {
-        allow read, write: if isOwner(userId)
-          && collection in ['categories', 'savingsGoals', 'targets', 'recurring', 'templates', 'debts', 'subscriptions'];
+        function isListed() {
+          return isOwner(userId)
+            && collection in ['categories', 'savingsGoals', 'targets', 'recurring', 'templates', 'debts', 'subscriptions'];
+        }
+        allow read, delete: if isListed();
+        allow create, update: if isListed() && !isSentAgain(userId, docId);
       }
     }
   }

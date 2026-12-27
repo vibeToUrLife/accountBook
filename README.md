@@ -143,9 +143,10 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - `users/{uid}/categories/{categoryId}`
 - `users/{uid}/transactions/{txId}`
 - (plus collections for goals, recurring rules, debts, and subscriptions under `users/{uid}`)
+- `users/{uid}/deleted/{id}`: a note, with the time, for each item that was deleted (see the rules below)
 
 ## Firestore security rules
-The rules are in `firestore.rules`. Each signed-in user can read and write only their own `users/{uid}/...` data; a record must have a positive number amount, a known type and a `YYYY-MM-DD` date (a change to one that another device deleted fails as "not found" and doesn't bring it back); a receipt photo must be a JPEG data URL; the currency label is at most 5 characters; everything else is denied.
+The rules are in `firestore.rules`. Each signed-in user can read and write only their own `users/{uid}/...` data; a record must have a positive number amount, a known type and a `YYYY-MM-DD` date (a change to one that another device deleted fails as "not found" and doesn't bring it back); a receipt photo must be a JPEG data URL; the currency label is at most 5 characters; everything else is denied. A new item is accepted once: when the connection drops before the phone hears that a write has arrived, Firebase sends it again later, and by then it could undo another device's change or bring back what was deleted there (that is what the notes in `deleted` are for).
 
 - **Tests:** `cd firestore-tests && npm ci && npm test` runs `rules.spec.mjs` against the Firestore emulator (needs Java 11+). It covers the app's own write patterns and checks that other users and signed-out visitors get nothing.
 - **Deploy:** `.github/workflows/firestore-rules.yml` runs those tests on every change to the rules and, on `master`, deploys the rules to Firebase once the tests pass.
