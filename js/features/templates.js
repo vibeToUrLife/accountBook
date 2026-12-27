@@ -1,5 +1,5 @@
 // Quick Templates feature module. Reads/writes the form via ctx.els.
-import { t as tr } from "../i18n.js?v=7"; // query must match app.js so both share one module instance
+import { t as tr } from "../i18n.js?v=8"; // query must match app.js so both share one module instance
 import { isRealDate, doubleTapGuard } from "../../utils.js?v=10";
 
 export function createTemplates(ctx) {
@@ -41,15 +41,15 @@ export function createTemplates(ctx) {
   function saveCurrentAsTemplate() {
     if (tappedTwice("save")) return;
     const category = ctx.categories.find((c) => c.id === els.txCategory.value);
-    if (!category) return showFormError(tr("Pick a category before saving a template."));
+    if (!category) return showFormError(() => tr("Pick a category before saving a template."));
 
     const type = els.txType.value === "revenue" ? "revenue" : "expense";
     const amount = parsePositiveAmount(els.txAmount.value) || 0;
     const note = normalizeText(els.txNote.value);
     if (ctx.templates.some((x) => x.categoryId === category.id && x.type === type && (x.amount || 0) === amount && (x.note || "") === note)) {
-      return showFormError(tr("You already have this template."));
+      return showFormError(() => tr("You already have this template."));
     }
-    showFormError("");
+    showFormError();
 
     const ref = doc(userCollections(ctx.uid).templates);
     saveInBackground(setDoc(ref, {
@@ -80,7 +80,7 @@ export function createTemplates(ctx) {
     }
     // Its category was deleted: ask, rather than record it under whatever was selected.
     els.txCategory.value = hasCategory ? t.categoryId : "";
-    showFormError(hasCategory ? "" : tr("This template's category was deleted. Pick a category."));
+    showFormError(() => (hasCategory ? "" : tr("This template's category was deleted. Pick a category.")));
     els.txType.value = type;
     els.txAmount._bankPrefill(t.amount || 0);
     els.txNote.value = t.note || "";

@@ -476,13 +476,6 @@ test("add record: instant save, feedback, Undo, offline, photos", async () => {
   try {
     const btn = await page.evaluate(() => { const r = document.getElementById("txSubmitBtn").getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
     check("Record is on screen without scrolling", btn.bottom <= 852 && btn.top > 0, JSON.stringify(btn));
-    const fabs = await page.evaluate(() => {
-      const shown = (el) => el && getComputedStyle(el).display !== "none" && !el.hidden;
-      const rec = document.getElementById("txSubmitBtn").getBoundingClientRect();
-      const mic = document.getElementById("assistantFab").getBoundingClientRect();
-      return { plus: shown(document.getElementById("quickAddFab")), overlap: !(mic.right <= rec.left || mic.left >= rec.right || mic.bottom <= rec.top || mic.top >= rec.bottom) };
-    });
-    check("no '+' button on Add Record; the mic doesn't cover Record", !fabs.plus && !fabs.overlap, JSON.stringify(fabs));
     await page.type("#txAmount", "0");
     await page.click("#txSubmitBtn"); await settle(page, 200);
     const err = await page.evaluate(() => { const e = document.getElementById("txFormError"); return e.hidden ? "" : e.textContent; });
@@ -547,7 +540,7 @@ test("assistant: amounts, dates, Chinese numbers, notes, Undo", async () => {
   const check = checks();
   const { ctx, page, errors } = await openApp(browser, base, { seed: formSeed });
   try {
-    await page.click("#assistantFab"); await settle(page, 200);
+    await page.click("#assistantBarBtn"); await settle(page, 200);
     const say = async (text) => {
       const before = new Set(Object.keys(await docs(page, U + "transactions/")));
       await page.fill("#assistantInput", text);
@@ -685,13 +678,10 @@ test("launch screen: the logo first, gone once the records are drawn, never stuc
       }
       check(`${label}: on screen at least ~0.8 s, so it doesn't just flash by`, s.leaving - s.shown >= 750, t);
       check(`${label}: the app is drawn underneath when it goes`, s.atLeaving.ui, t);
-      if (label === "Firebase Auth answers after 6 s") {
-        check(`${label}: waits for it (no page with only the header at 4 s), then goes`, s.leaving > 6000 && s.leaving < 7000, t);
-      } else {
-        check(`${label}: goes right after that once the app is ready`, s.ready != null && s.leaving - Math.max(s.ready, s.shown + 800) < 300, t);
-        if (label === "signed out") check(`${label}: the sign-in form is what's underneath`, s.signIn, t);
-        else check(`${label}: the records are drawn before it goes`, s.rowsAtReady >= 1, t);
-      }
+      check(`${label}: goes right after that once the app is ready`, s.ready != null && s.leaving - Math.max(s.ready, s.shown + 800) < 300, t);
+      if (label === "signed out") check(`${label}: the sign-in form is what's underneath`, s.signIn, t);
+      else check(`${label}: the records are drawn before it goes`, s.rowsAtReady >= 1, t);
+      if (label === "Firebase Auth answers after 6 s") check(`${label}: waits for it (no page with only the header at 4 s)`, s.leaving > 6000, t);
       if (label.endsWith("never answering")) check(`${label}: doesn't wait for it`, s.leaving - s.shown < 2000, t);
       check(`${label}: no "didn't load" message`, !(await page.evaluate(() => document.documentElement.classList.contains("splash-failed"))));
       check(`${label}: no page errors`, errors.length === 0, errors.join(" | "));

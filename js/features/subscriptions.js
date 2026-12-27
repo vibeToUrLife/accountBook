@@ -1,7 +1,7 @@
 // Subscriptions feature module. Awareness tracker + "Pay & Record" (logs an
 // expense and rolls the renewal date forward one cycle). Receives the shared
 // `ctx` from the core; reads live state via ctx.* and writes through Firestore.
-import { t } from "../i18n.js?v=7"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=8"; // query must match app.js so both share one module instance
 import { daysBetween, isRealDate, doubleTapGuard } from "../../utils.js?v=10";
 
 /**

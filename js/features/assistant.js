@@ -1,6 +1,6 @@
 // Assistant feature module: the chat that records what is typed or said, and answers
 // questions about it. js/assistant-parser.js reads the messages.
-import { t, getLang, locale } from "../i18n.js?v=7"; // query must match app.js so both share one module instance
+import { t, getLang, locale } from "../i18n.js?v=8"; // query must match app.js so both share one module instance
 import { isComposingKey } from "../../utils.js?v=10";
 import { answerQuestion, parseMessage } from "../assistant-parser.js?v=3";
 
@@ -254,6 +254,7 @@ export function createAssistant(ctx) {
 
   function wire() {
     els.assistantFab.addEventListener("click", () => toggle(true));
+    els.assistantBarBtn.addEventListener("click", () => toggle(true)); // instead of the floating one on Add Record (phones)
     els.closeAssistant.addEventListener("click", () => toggle(false));
     els.assistantSendBtn.addEventListener("click", sendTyped);
     els.assistantInput.addEventListener("keydown", (e) => {

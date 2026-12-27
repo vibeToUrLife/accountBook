@@ -98,7 +98,7 @@ Pure logic (upcoming-items date math, recurring catch-up, subscription renewal d
 
 - `node --test`
 
-Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, layout, the launch screen and launch (`app.spec.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), and what is worked out from the records: budget alerts, statistics, insights, the Dashboard and the monthly report (`reports.spec.mjs`):
+Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, the launch screen and launch (`app.spec.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), what is worked out from the records: budget alerts, statistics, insights, the Dashboard and the monthly report (`reports.spec.mjs`), and how it looks and reads: nothing wider than a phone, every button within reach, both languages (`layout.spec.mjs`):
 
 - `cd browser-tests && npm ci && npx playwright install chromium && npm test`
 

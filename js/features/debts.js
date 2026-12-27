@@ -2,7 +2,7 @@
 // Self-contained: receives a shared `ctx` (live state getters + helpers + firestore)
 // from the core (app.js). Reads current state via ctx.* getters; writes go through
 // Firestore, and the core's onSnapshot listeners refresh state + re-render.
-import { t } from "../i18n.js?v=7"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=8"; // query must match app.js so both share one module instance
 import { isRealDate } from "../../utils.js?v=10";
 
 export function createDebts(ctx) {

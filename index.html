@@ -165,7 +165,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=23" />
+    <link rel="stylesheet" href="./styles.css?v=24" />
     <!-- Start downloading the Firebase SDK right away; otherwise it is only found
          after app.js and firebase.js have been fetched and parsed. -->
     <link rel="modulepreload" href="./firebase.js?v=9" />
@@ -325,7 +325,7 @@
         <div class="header-left">
           <button id="menuBtn" class="btn btn-secondary menu-btn" type="button" title="Menu"><svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg></button>
           <!-- Same image as the home-screen / browser icon (favicon.svg is icons/icon.svg with rounded corners). -->
-          <h1 data-i18n><img class="app-logo" src="./favicon.svg?v=2" alt="" width="30" height="30" />Account Book</h1>
+          <h1><img class="app-logo" src="./favicon.svg?v=2" alt="" width="30" height="30" /><span data-i18n class="app-name">Account Book</span></h1>
         </div>
         <div class="header-right">
           <span id="offlinePill" class="offline-pill" role="status" aria-label="Offline" title="Offline — changes will sync when you're back online" hidden><svg class="icon icon-sm" aria-hidden="true"><use href="#i-alert"></use></svg><span data-i18n class="offline-pill-text">Offline</span></span>
@@ -480,7 +480,7 @@
           </div>
 
           <div id="templateChipsWrap" class="template-chips-wrap" hidden>
-            <div data-i18n class="muted small"><svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg>Quick templates:</div>
+            <div data-i18n class="muted small"><svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg> Quick templates:</div>
             <div id="templateChips" class="template-chips"></div>
           </div>
 
@@ -518,14 +518,14 @@
 
             <div class="field">
               <label class="field">
-                <span data-i18n><svg class="icon" aria-hidden="true"><use href="#i-paperclip"></use></svg>Photos <span data-i18n class="muted small">(receipt or item, optional)</span></span>
+                <span data-i18n><svg class="icon" aria-hidden="true"><use href="#i-paperclip"></use></svg> Photos <span data-i18n class="muted small">(receipt or item, optional)</span></span>
                 <input id="txReceiptInput" type="file" accept="image/*" multiple />
               </label>
               <div id="txReceiptPreview" class="receipt-preview-strip"></div>
             </div>
 
             <div data-i18n id="duplicateWarning" class="callout callout-warning small" hidden role="alert">
-              <svg class="icon" aria-hidden="true"><use href="#i-warn"></use></svg>Similar record exists — same date, category & amount. Still add?
+              <svg class="icon" aria-hidden="true"><use href="#i-warn"></use></svg> Similar record exists — same date, category & amount. Still add?
             </div>
 
             <label class="field">
@@ -543,6 +543,7 @@
               <button data-i18n id="txSubmitBtn" class="btn" type="submit">Record</button>
               <button id="saveTemplateBtn" class="btn btn-secondary" type="button" title="Save current form as a quick template" aria-label="Save as Template"><svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg><span data-i18n class="btn-label">Save as Template</span></button>
               <button id="scanReceiptBtn" class="btn btn-secondary" type="button" title="Scan a receipt with camera" aria-label="Scan Receipt"><svg class="icon" aria-hidden="true"><use href="#i-camera"></use></svg><span data-i18n class="btn-label">Scan Receipt</span></button>
+              <button id="assistantBarBtn" class="btn btn-secondary" type="button" title="Voice assistant" aria-label="Voice assistant"><svg class="icon" aria-hidden="true"><use href="#i-mic"></use></svg></button>
             </div>
           </form>
         </section>
@@ -564,7 +565,7 @@
           </div>
 
           <details id="advancedFilters" class="advanced-filters">
-            <summary data-i18n><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>Advanced filters</summary>
+            <summary data-i18n><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg> Advanced filters</summary>
             <div class="advanced-filters-grid">
               <label class="field inline-sm">
                 <span data-i18n>From date</span>
@@ -1129,7 +1130,7 @@
 
           <div class="stack-compact">
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg> Budget Alerts</h3>
-            <div data-i18n class="muted small">Get a browser notification when a category reaches 80% or exceeds its monthly budget.</div>
+            <div data-i18n class="muted small">Get a notification when a budget reaches 80%, and when you go over it.</div>
             <div class="row wrap" style="gap:8px">
               <button data-i18n id="toggleBudgetAlertsBtn" class="btn btn-secondary btn-small" type="button">Enable Budget Alerts</button>
               <span id="budgetAlertsStatus" class="muted small"></span>
@@ -1538,8 +1539,8 @@
       <div id="reportPage" class="report-page"></div>
     </div>
 
-    <script type="module" src="./js/boot.js?v=6"></script>
-    <script type="module" src="./app.js?v=28"></script>
+    <script type="module" src="./js/boot.js?v=7"></script>
+    <script type="module" src="./app.js?v=29"></script>
     <script>
       // Desktop sidebar close – inline fallback
       document.addEventListener("DOMContentLoaded", () => {

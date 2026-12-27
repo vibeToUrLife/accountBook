@@ -1,4 +1,4 @@
-const CACHE_NAME = "accountbook-v37";
+const CACHE_NAME = "accountbook-v38";
 const CDN_CACHE = "accountbook-cdn-v16";
 // The app shell is cached as "./", never "./index.html": Vercel (cleanUrls) answers
 // /index.html with a 308 to /, and a page load can't be answered with a cached
@@ -8,34 +8,34 @@ const SHELL = "./";
 // short: the launch screen can't appear before the page does.
 const NAV_TIMEOUT_MS = 800;
 // Every file the app needs to start and work offline, as one set: saved together when
-// a release is installed, and never written to afterwards. So whichever release is
+// a release is installed, and never replaced afterwards. So whichever release is
 // installed, its page and its files belong together. Same ?v= as in index.html and the
 // imports (tests/sw.test.mjs checks that nothing the app loads is missing here).
 const PRECACHE = [
   SHELL,
-  "./styles.css?v=23",
-  "./app.js?v=28",
-  "./js/boot.js?v=6",
+  "./styles.css?v=24",
+  "./app.js?v=29",
+  "./js/boot.js?v=7",
   "./utils.js?v=10",
   "./firebase.js?v=9",
   "./firebase-config.js?v=3",
   "./js/google-signin.js?v=1",
   "./js/totals.js?v=1",
-  "./js/i18n.js?v=7",
-  "./js/i18n.zh.js?v=8",
+  "./js/i18n.js?v=8",
+  "./js/i18n.zh.js?v=9",
   "./js/backup.js?v=4",
   "./js/assistant-parser.js?v=3",
   "./js/assistant-words.js?v=1",
-  "./js/features/assistant.js?v=3",
-  "./js/features/debts.js?v=7",
-  "./js/features/goals.js?v=8",
-  "./js/features/receipts.js?v=8",
-  "./js/features/recurring.js?v=7",
-  "./js/features/subscriptions.js?v=7",
-  "./js/features/targets.js?v=7",
-  "./js/features/templates.js?v=8",
-  "./js/features/upcoming.js?v=7",
-  "./js/features/report.js?v=1",
+  "./js/features/assistant.js?v=4",
+  "./js/features/debts.js?v=8",
+  "./js/features/goals.js?v=9",
+  "./js/features/receipts.js?v=9",
+  "./js/features/recurring.js?v=8",
+  "./js/features/subscriptions.js?v=8",
+  "./js/features/targets.js?v=8",
+  "./js/features/templates.js?v=9",
+  "./js/features/upcoming.js?v=8",
+  "./js/features/report.js?v=2",
   "./vendor/chart.umd.js?v=4.4.1", // CHART_JS_URL in app.js
   "./favicon.svg?v=2",
 ];

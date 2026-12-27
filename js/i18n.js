@@ -2,9 +2,10 @@
 // - t(key, vars)     → translated string with {placeholders} filled in
 // - translateDom()   → swaps the text of elements marked data-i18n / data-i18n-html
 //                      and the placeholder / title / aria-label attributes
+// - setText(el, say) → a text from the code that a language switch changes too
 // Anything without a translation falls back to the English key, so a missing
 // entry can never blank out the UI.
-import { zh } from "./i18n.zh.js?v=8";
+import { zh } from "./i18n.zh.js?v=9";
 
 export { zh };
 
@@ -104,6 +105,18 @@ function translateAttributes(scope) {
   }
 }
 
+const codeTexts = new WeakMap(); // element → `say`
+
+/**
+ * Puts a text on the page that belongs to what just happened, such as an error. `say`
+ * returns it in the current language: translateDom() asks again when that has changed.
+ */
+export function setText(el, say) {
+  codeTexts.set(el, say);
+  el.setAttribute("data-i18n-code", "");
+  el.textContent = say();
+}
+
 export function translateDom(root) {
   if (typeof document === "undefined") return;
   const scope = root || document.body;
@@ -111,6 +124,7 @@ export function translateDom(root) {
   if (scope.matches && scope.matches("[data-i18n]")) translateTextNodes(scope);
   for (const el of scope.querySelectorAll("[data-i18n]")) translateTextNodes(el);
   for (const el of scope.querySelectorAll("[data-i18n-html]")) translateMarkup(el);
+  for (const el of scope.querySelectorAll("[data-i18n-code]")) el.textContent = codeTexts.get(el)();
   translateAttributes(scope);
   if (scope === document.body) document.title = t("Account Book");
 }

@@ -36,18 +36,18 @@ import {
   saveSetting,
 } from "./utils.js?v=10";
 
-import { createDebts } from "./js/features/debts.js?v=7";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=7";
-import { createGoals } from "./js/features/goals.js?v=8";
-import { createTargets } from "./js/features/targets.js?v=7";
-import { createTemplates } from "./js/features/templates.js?v=8";
-import { createReceipts } from "./js/features/receipts.js?v=8";
-import { createRecurring } from "./js/features/recurring.js?v=7";
-import { createUpcoming } from "./js/features/upcoming.js?v=7";
-import { createAssistant } from "./js/features/assistant.js?v=3";
-import { createReport } from "./js/features/report.js?v=1";
+import { createDebts } from "./js/features/debts.js?v=8";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=8";
+import { createGoals } from "./js/features/goals.js?v=9";
+import { createTargets } from "./js/features/targets.js?v=8";
+import { createTemplates } from "./js/features/templates.js?v=9";
+import { createReceipts } from "./js/features/receipts.js?v=9";
+import { createRecurring } from "./js/features/recurring.js?v=8";
+import { createUpcoming } from "./js/features/upcoming.js?v=8";
+import { createAssistant } from "./js/features/assistant.js?v=4";
+import { createReport } from "./js/features/report.js?v=2";
 import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpending } from "./js/totals.js?v=1";
-import { t, initLang, getLang, setLang, translateDom, locale } from "./js/i18n.js?v=7";
+import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=8";
 import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=4";
 
 const firestore = firestoreApi();
@@ -139,6 +139,7 @@ const els = {
   daysLeft: document.getElementById("daysLeft"),
 
   assistantFab: document.getElementById("assistantFab"),
+  assistantBarBtn: document.getElementById("assistantBarBtn"),
   assistantPanel: document.getElementById("assistantPanel"),
   quickAddFab: document.getElementById("quickAddFab"),
   closeAssistant: document.getElementById("closeAssistant"),
@@ -658,21 +659,30 @@ function setWarning(text) {
   if (els.configCard) els.configCard.hidden = !text;
 }
 
-function setAuthError(text) {
-  els.authError.textContent = text;
-  els.authError.hidden = !text;
+/** Shows a message, or hides the last one. `say` returns the text (see setText in i18n.js). */
+function showMessage(el, say = () => "", box = el) {
+  setText(el, say);
+  box.hidden = !el.textContent;
+}
+
+function setAuthError(say) {
+  showMessage(els.authError, say);
+}
+
+function setAppError(say) {
+  showMessage(els.appErrorText, say, els.appError);
+}
+
+// Problems with a form show next to its buttons, where the user is looking (the
+// page-level error line is off-screen on a phone).
+function showFormError(say, el = els.txFormError) {
+  showMessage(el, say);
 }
 
 function setAuthStatus(text) {
   els.authStatus.textContent = text;
   // Phones hide the header label to keep the header on one row; the side menu shows it.
   if (els.sidebarAccount) els.sidebarAccount.textContent = text;
-}
-
-function setAppError(text) {
-  const msg = String(text || "").trim();
-  els.appErrorText.textContent = msg;
-  els.appError.hidden = !msg;
 }
 
 // ─── Undo toast ───
@@ -727,7 +737,7 @@ function undoLastChange() {
   try {
     toast.onUndo();
   } catch (err) {
-    setAppError(friendlyDbError(err));
+    setAppError(() => friendlyDbError(err));
   }
 }
 
@@ -783,7 +793,7 @@ function showConfirmToast(message, { confirmLabel, danger = true } = {}) {
  * twice. A write the server refuses is undone on screen, and the reason shown.
  */
 function saveInBackground(write) {
-  write.catch((err) => setAppError(friendlyDbError(err)));
+  write.catch((err) => setAppError(() => friendlyDbError(err)));
 }
 
 // An item from a listener as a document to write back. One added while offline has no
@@ -801,7 +811,7 @@ function restorable({ id, ...item }) {
  * `find` returns the item as the screen has it. Resolves to whether it was deleted.
  */
 async function deleteWithUndo({ ref, find, question, done, onDelete, onUndo, onExpire }) {
-  setAppError("");
+  setAppError();
   if (!(await showConfirmToast(question))) return false;
   const item = find();
   if (!item) return false; // deleted on another device meanwhile
@@ -853,7 +863,9 @@ function friendlyDbError(err) {
   if (code === "not-found") {
     return t("Item not found (it may have been deleted in another tab).");
   }
-  return err?.message || t("Operation failed.");
+  // Not the error's own text: that is English, and written for developers.
+  const reason = code || err?.name;
+  return t("Operation failed.") + (reason ? ` (${reason})` : "");
 }
 
 /**
@@ -1083,7 +1095,7 @@ function renderTransactionsTable() {
       <td data-label="${escapeHtml(t("Category"))}">${escapeHtml(categoryLabel(tx))}</td>
       <td data-label="${escapeHtml(t("Type"))}">${escapeHtml(typeLabel)}</td>
       <td class="right" data-label="${escapeHtml(t("Amount"))}">${money(tx.amount)}</td>
-      <td data-label="${escapeHtml(t("Note"))}">${escapeHtml(tx.note || "")}${tagsHtml}</td>
+      <td class="tx-note" data-label="${escapeHtml(t("Note"))}">${escapeHtml(tx.note || "")}${tagsHtml}</td>
       <td>
         <div class="row-actions">
           <button class="btn btn-secondary btn-small" type="button" data-action="receipts-tx" data-id="${tx.id}" title="${t("Photos")}" aria-label="${t("Photos")}">${icon("paperclip", "icon-sm")}${tx.receiptCount ? " " + tx.receiptCount : ""}</button>
@@ -1199,7 +1211,7 @@ const LISTEN_AGAIN_MS = 30000;
  */
 function listen(target, onData) {
   onSnapshot(target, onData, (err) => {
-    setAppError(friendlyDbError(err));
+    setAppError(() => friendlyDbError(err));
     signalAppReady(); // nothing more to wait for behind the launch screen
     if (err.code !== "permission-denied") setTimeout(listen, LISTEN_AGAIN_MS, target, onData);
   });
@@ -1281,7 +1293,7 @@ function startListenersForUser(userId) {
     // The record in the edit form was deleted on another device.
     if (editingTransactionId && !transactions.some((tx) => tx.id === editingTransactionId)) {
       closeEditModal();
-      setAppError(t("This record was deleted on another device."));
+      setAppError(() => t("This record was deleted on another device."));
     }
 
     fillStatsYears();
@@ -1301,7 +1313,7 @@ function setSignedInUi(user) {
   els.assistantFab.hidden = false;
   els.quickAddFab.hidden = false;
   els.targetCurrentAge.value = getCurrentAge() ?? "";
-  setAuthError("");
+  setAuthError();
   startListenersForUser(uid);
   flushReceiptPurges();
 }
@@ -1352,12 +1364,12 @@ const storageBlockedText = () => t("This browser is blocking storage/cookies, so
 /** Runs one way of signing in, with the buttons off meanwhile; says so if it fails. */
 async function tryToSignIn(signIn) {
   const buttons = [els.signUpBtn, els.signInBtn, els.googleBtn];
-  setAuthError("");
+  setAuthError();
   buttons.forEach((button) => { button.disabled = true; });
   try {
     await signIn();
   } catch (e) {
-    setAuthError(friendlyAuthError(e));
+    setAuthError(() => friendlyAuthError(e));
   } finally {
     buttons.forEach((button) => { button.disabled = false; });
   }
@@ -1366,7 +1378,7 @@ async function tryToSignIn(signIn) {
 function withEmail(signIn) {
   const email = normalizeText(els.authEmail.value);
   const password = els.authPassword.value;
-  if (!email || !password) setAuthError(t("Please enter email and password."));
+  if (!email || !password) setAuthError(() => t("Please enter email and password."));
   else tryToSignIn(() => signIn(email, password));
 }
 
@@ -1450,7 +1462,7 @@ function startCategoryEdit(id) {
   // editing a monthly category reflects that specific month's amount.
   els.categoryBudget.value = String(effectiveBudgetFor(c, budgetMonthDate()));
   els.categoryPeriod.value = period;
-  if (els.categorySubmitBtn) els.categorySubmitBtn.textContent = t("Save");
+  setText(els.categorySubmitBtn, () => t("Save"));
   if (els.cancelCategoryEdit) els.cancelCategoryEdit.hidden = false;
   updateCategoryBudgetHint();
   els.categoryName.focus();
@@ -1459,7 +1471,7 @@ function startCategoryEdit(id) {
 function cancelCategoryEdit() {
   editingCategoryId = null;
   els.categoryForm.reset();
-  if (els.categorySubmitBtn) els.categorySubmitBtn.textContent = t("Add category");
+  setText(els.categorySubmitBtn, () => t("Add category"));
   if (els.cancelCategoryEdit) els.cancelCategoryEdit.hidden = true;
   updateCategoryBudgetHint();
 }
@@ -1507,13 +1519,6 @@ const LAST_CATEGORY_KEY = "accountBook.lastCategory";
 function rememberCategory(categoryId) {
   lastUsedCategoryId = categoryId;
   saveSetting(LAST_CATEGORY_KEY, categoryId);
-}
-
-// Problems with a form show next to its buttons, where the user is looking (the
-// page-level error line is off-screen on a phone).
-function showFormError(message, el = els.txFormError) {
-  el.textContent = message || "";
-  el.hidden = !message;
 }
 
 // Remove records just added (Undo on the "Saved" toast).
@@ -1581,14 +1586,14 @@ function addTransaction() {
   // The second half of a double tap: the first one saved the record and emptied the form.
   if (amount == null && performance.now() - recordedAt < 600) return;
 
-  if (!categoryId) return showFormError(categories.length ? t("Pick a category.") : t("Add a category first"));
+  if (!categoryId) return showFormError(() => (categories.length ? t("Pick a category.") : t("Add a category first")));
   if (type !== "expense" && type !== "revenue") return;
   if (amount == null) {
-    showFormError(t("Enter an amount greater than 0."));
+    showFormError(() => t("Enter an amount greater than 0."));
     els.txAmount.focus();
     return;
   }
-  if (!isRealDate(dateISO)) return showFormError(t("Pick a date."));
+  if (!isRealDate(dateISO)) return showFormError(() => t("Pick a date."));
 
   saveTransaction({ categoryId, type, amount, note, tags, dateISO, photos: receipts.takePending() });
   recordedAt = performance.now();
@@ -1638,7 +1643,7 @@ function openEditModal(id) {
   els.editTxTags.value = Array.isArray(tx.tags) ? tx.tags.join(", ") : "";
   els.editTxDate.value = tx.dateISO || todayISO();
   editFormStart = readEditForm();
-  showFormError("", els.editTxError);
+  showFormError(undefined, els.editTxError);
 
   els.editTxModal.hidden = false;
   // On a touch screen the keyboard would open over Save and Delete.
@@ -1816,11 +1821,11 @@ function saveEditModal() {
   if (!editingTransactionId) return;
   const values = readEditForm();
   if (values.amount == null) {
-    showFormError(t("Enter an amount greater than 0."), els.editTxError);
+    showFormError(() => t("Enter an amount greater than 0."), els.editTxError);
     els.editTxAmount.focus();
     return;
   }
-  if (!isRealDate(values.dateISO)) return showFormError(t("Pick a date."), els.editTxError);
+  if (!isRealDate(values.dateISO)) return showFormError(() => t("Pick a date."), els.editTxError);
 
   // What the user changed, and anything stored differently from what the form showed.
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -2961,7 +2966,7 @@ function wireEvents() {
 
   function switchView(viewName) {
     clearConfirmToast(); // a prompt belongs to the screen that asked
-    recurring.showRunStatus("");
+    recurring.showRunStatus(() => "");
     // Lets CSS adapt to the screen (e.g. no "+" button on Add Record itself).
     document.body.dataset.view = viewName;
     viewSections.forEach((s) => {
@@ -3142,7 +3147,7 @@ function wireEvents() {
   }
 
   els.signOutBtn.addEventListener("click", async () => {
-    setAppError("");
+    setAppError();
     els.signOutBtn.disabled = true;
     try {
       const sent = await allChangesSent(1500).catch(() => true);
@@ -3152,7 +3157,7 @@ function wireEvents() {
       ));
       if (leave) await signOutUser();
     } catch (e) {
-      setAppError(friendlyDbError(e));
+      setAppError(() => friendlyDbError(e));
     }
     els.signOutBtn.disabled = false;
   });
@@ -3167,7 +3172,7 @@ function wireEvents() {
 
   els.categoryForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    setAppError("");
+    setAppError();
     if (editingCategoryId) updateCategory();
     else addCategory();
   });
@@ -3208,8 +3213,8 @@ function wireEvents() {
 
   els.txForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    setAppError("");
-    showFormError("");
+    setAppError();
+    showFormError();
     addTransaction();
   });
 
@@ -3397,7 +3402,7 @@ function wireEvents() {
   if (els.editTxForm) {
     els.editTxForm.addEventListener("submit", (e) => {
       e.preventDefault();
-      setAppError("");
+      setAppError();
       saveEditModal();
     });
   }
@@ -3535,10 +3540,10 @@ function wireEvents() {
     els.exportCsvBtn.addEventListener("click", () => {
       const data = listedTransactions();
       if (data.length === 0) {
-        setAppError(t("No records to export."));
+        setAppError(() => t("No records to export."));
         return;
       }
-      setAppError("");
+      setAppError();
       const csv = [
         [t("Date"), t("Category"), t("Type"), t("Amount"), t("Note"), t("Tags")].join(","),
         ...data.map((tx) => [
@@ -3855,7 +3860,7 @@ function wireEvents() {
   }
 
   // ── Errors, Undo toast and "Are you sure?" prompt ──
-  document.getElementById("closeAppError").addEventListener("click", () => setAppError(""));
+  document.getElementById("closeAppError").addEventListener("click", () => setAppError());
   els.undoBtn.addEventListener("click", undoLastChange);
   const formDialogs = new MutationObserver(syncUndoToast);
   for (const id of FORM_DIALOGS) formDialogs.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
@@ -3908,6 +3913,8 @@ function applyLanguage(lang) {
   renderBudgetScopeLabel();
   updateCategoryBudgetHint();
   updateBudgetAlertsUi();
+  updateAutoCategorySuggestion();
+  receipts.renderPending();
   if (uid) {
     setAuthStatus(t("Signed in: {label}", { label: authUserLabel || t("Signed in") }));
     renderAll();
@@ -3987,13 +3994,13 @@ async function main() {
   }
 
   if (init.redirectError) {
-    setAuthError(friendlyAuthError(init.redirectError));
+    setAuthError(() => friendlyAuthError(init.redirectError));
   }
 
   if (init.persistenceMode === "memory") {
     // In-memory persistence means auth state is lost on full page reload/redirect.
     // This commonly happens in in-app browsers or when storage/cookies are blocked.
-    setAuthError(storageBlockedText());
+    setAuthError(storageBlockedText);
   }
 
   setWarning("");

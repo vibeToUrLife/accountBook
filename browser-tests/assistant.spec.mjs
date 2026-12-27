@@ -9,7 +9,7 @@ const tx = (id, catId, amount, dateISO, note = "", type = "expense") =>
   [U + "transactions/" + id, { categoryId: catId, categoryName: "", type, amount, note, dateISO, createdAt: ts(dateISO + "T03:00:00Z") }];
 
 const records = async (page) => Object.values(await docs(page, U + "transactions/"));
-const open = async (page) => { await page.click("#assistantFab"); await settle(page, 350); };
+const open = async (page) => { await page.click("#assistantBarBtn"); await settle(page, 350); };
 const say = async (page, text) => { await page.fill("#assistantInput", text); await page.click("#assistantSendBtn"); await settle(page, 200); };
 const reply = (page) => page.evaluate(() => [...document.querySelectorAll("#assistantChat .chat-bot")].at(-1)?.innerText.replace(/\s+/g, " ").trim() ?? "");
 const bubbles = (page) => page.evaluate(() => document.querySelectorAll("#assistantChat .chat-bubble").length);
