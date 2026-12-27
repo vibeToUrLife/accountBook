@@ -60,11 +60,32 @@ test("which of several totals", () => {
   assert.equal(amount("TOTAL 28.62", "ROUNDING ADJ -0.02", "NETT TOTAL 28.60", "TUNAI 30.00", "BAKI 1.40"), 28.6);
   assert.equal(amount("TOTAL QTY 3.00", "TOTAL SAVINGS 40.00", "TOTAL (RM) 28.60"), 28.6);
   assert.equal(amount("TOTAL TAX 1.72", "AMOUNT DUE 30.32", "CASH 50.00"), 30.32);
+  assert.equal(amount("TOTAL 28.60", "SERVICE 2.86", "AMOUNT TO PAY 31.46", "SHOPEEPAY 31.46", "TOTAL 28.60 2.86"), 31.46);
   assert.equal(amount("SUB TOTAL 28.60", "SST 6% 1.72", "TOTAL 30.32", "VISA 30.32", "TAX SUMMARY", "TOTAL 28.60 1.72"), 30.32);
   assert.equal(amount("TOTAL", "RM 28.60", "CASH", "50.00", "CHANGE", "21.40"), 28.6);
   assert.equal(amount("T0TA1 28.60", "CASH 50.00"), 28.6);
   assert.equal(amount("TOTAL 2 ITEMS 28.60", "CASH 50.00"), 28.6);
   assert.equal(amount("ENGINE OIL CHANGE 80.00", "TOTAL 80.00", "CASH 100.00", "CHANGE 20.00"), 80);
+});
+
+test("rounded to 5 sen after the total: what was paid", () => {
+  assert.equal(amount("TOTAL 28.62", "ROUNDING -0.02", "CASH 30.00", "CHANGE 1.40"), 28.6);
+  assert.equal(amount("TOTAL 28.62", "TOTAL ROUNDING 0.02", "VISA 28.60"), 28.6);
+  assert.equal(amount("TOTAL RM 12.72", "ROUNDING ADJUSTMENT -RM 0.02", "TOTAL ROUNDED RM 12.70", "BOOST RM 12.70"), 12.7);
+  assert.equal(amount("TOTAL ROUNDED", "RM 12.70", "TOTAL ROUNDING ADJ 0.02"), 12.7);
+});
+
+test("the tax in the total is not the total", () => {
+  assert.equal(amount("1 BIG MAC M 13.95", "1 MCDELUXE M 18.70", "EAT-IN TOTAL (INCL SST) 32.65", "TOTAL ROUNDED 32.65", "CASHLESS 32.65", "CHANGE 0.00", "TOTAL INCLUDES 6% SST 1.85"), 32.65);
+  assert.equal(amount("TOTAL 28.60", "TOTAL INCLUDES 6% SST 1.62"), 28.6);
+  assert.equal(amount("TOTAL 28.60", "TOTAL SST INCLUDED 1.62"), 28.6);
+  assert.equal(amount("ITEM A 20.00", "ITEM B 8.60", "TOTAL SST INCL 28.60"), 28.6);
+  assert.equal(amount("AMOUNT RM 50.00", "TOTAL POINTS 2,350.00"), 50);
+});
+
+test("a deposit: the part that was paid, not the whole price", () => {
+  assert.equal(amount("SOFA 1,200.00", "TOTAL 1,200.00", "DEPOSIT PAID 200.00", "BALANCE DUE 1,000.00"), 200);
+  assert.equal(amount("TOTAL AMOUNT 120.50", "AMOUNT PAID 120.50", "BALANCE 0.00"), 120.5);
 });
 
 test("without a total: the largest amount that was spent; no amount: null", () => {

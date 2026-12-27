@@ -862,13 +862,23 @@ test("charts: Chart.js loads from the site only when a chart screen opens", asyn
   const { ctx, page, requests, errors } = await openApp(browser, base, { seed: [...formSeed, tx("t1", "c1", 20, "expense", "2026-10-20", { categoryName: "Food" })] });
   try {
     const chartRequests = () => requests.filter((u) => /chart\.umd\.js|esm\.sh|jsdelivr/.test(u));
+    // How much of a chart's canvas has something on it.
+    const inked = (id) => page.evaluate((id) => {
+      const { width, height } = document.getElementById(id);
+      const { data } = document.getElementById(id).getContext("2d").getImageData(0, 0, width, height);
+      return data.filter((_, i) => i % 4 === 3).filter(Boolean).length / (width * height);
+    }, id);
+    await page.clock.setSystemTime(new Date("2026-10-31T02:00:00Z")); // charts grow in by a clock that runs
     check("not downloaded at launch", chartRequests().length === 0, chartRequests().join(", "));
     await view(page, "stats");
     await page.waitForFunction(() => !!window.Chart, null, { timeout: 5000 }).catch(() => {});
     await settle(page, 400);
     const drawn = await page.evaluate(() => !!(window.Chart?.getChart && window.Chart.getChart("statsChart")));
     check("Statistics loads it once from vendor/ and draws the chart", chartRequests().length === 1 && /vendor\/chart\.umd\.js/.test(chartRequests()[0]) && drawn, chartRequests().join(", "));
-    await view(page, "dashboard"); await settle(page, 500);
+    await settle(page, 1200);
+    check("the ring is on screen", (await inked("statsChart")) > 0.2, String(await inked("statsChart")));
+    await view(page, "dashboard"); await settle(page, 1500);
+    for (const id of ["cashflowChart", "trendChart"]) check(`${id} is on screen`, (await inked(id)) > 0.02, String(await inked(id)));
     check("Dashboard reuses it", chartRequests().length === 1 && await page.evaluate(() => !!window.Chart.getChart("trendChart")));
     check("no page errors", errors.length === 0, errors.join(" | "));
   } finally {

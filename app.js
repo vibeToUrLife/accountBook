@@ -45,16 +45,16 @@ import { createTemplates } from "./js/features/templates.js?v=11";
 import { createReceipts } from "./js/features/receipts.js?v=11";
 import { createRecurring } from "./js/features/recurring.js?v=10";
 import { createUpcoming } from "./js/features/upcoming.js?v=10";
-import { createAssistant } from "./js/features/assistant.js?v=6";
+import { createAssistant } from "./js/features/assistant.js?v=7";
 import { createReport } from "./js/features/report.js?v=4";
 import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpending } from "./js/totals.js?v=3";
 import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=10";
-import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=6";
-import { readReceipt } from "./js/receipt-text.js?v=1";
+import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=7";
+import { readReceipt } from "./js/receipt-text.js?v=2";
 import { isIosHomeScreenApp } from "./js/google-signin.js?v=1";
 
 const firestore = firestoreApi();
-const { deleteDoc, doc, getDoc, setDoc, updateDoc, onSnapshot, orderBy, query, serverTimestamp, batch } = firestore;
+const { arrayUnion, deleteDoc, doc, getDoc, setDoc, updateDoc, onSnapshot, orderBy, query, serverTimestamp, batch } = firestore;
 
 const els = {
   authStatus: document.getElementById("authStatus"),
@@ -602,6 +602,7 @@ const ctx = {
   get targets() { return targets; },
   get recurringRules() { return recurringRules; },
   get templates() { return templates; },
+  get categoriesArrived() { return categoriesArrived; },
   get recordsArrived() { return recordsArrived; },
   get uid() { return uid; },
   get currencySymbol() { return currencySymbol; },
@@ -908,7 +909,8 @@ function friendlyDbError(err) {
  */
 function fillCategorySelect(select, preferredId) {
   if (!select) return;
-  const options = categories.length ? categories.map((c) => [c.name, c.id]) : [[t("Add a category first"), ""]];
+  const options = categories.length ? categories.map((c) => [c.name, c.id])
+    : [[categoriesArrived ? t("Add a category first") : t("Loading…"), ""]];
   const filledWith = JSON.stringify(options);
   if (select.dataset.filledWith === filledWith) return;
   select.dataset.filledWith = filledWith;
@@ -929,7 +931,7 @@ function renderCategoriesTable() {
 
   if (categories.length === 0) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td colspan="7" class="muted">${t("No categories yet.")}</td>`;
+    tr.innerHTML = `<td colspan="7" class="muted">${categoriesArrived ? t("No categories yet.") : t("Loading…")}</td>`;
     els.categoryTbody.appendChild(tr);
     return;
   }
@@ -1231,6 +1233,7 @@ function categoryLabel({ categoryId, categoryName }) {
 
 const LISTEN_AGAIN_MS = 30000;
 const notArrived = new Set(); // the listeners that haven't had an answer yet
+let categoriesArrived = false;
 let recordsArrived = false; // until then every total is 0
 const stillLoading = () => t("Your data is still loading. Try again in a moment.");
 
@@ -1321,6 +1324,7 @@ function startListenersForUser(userId) {
 
   listen(query(categoriesCol, orderBy("createdAt", "asc")), (snap) => {
     categories = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    categoriesArrived = true;
 
     // The category being edited was deleted on another device.
     if (editingCategoryId && !categories.some((c) => c.id === editingCategoryId)) cancelCategoryEdit();
@@ -1637,7 +1641,9 @@ function addTransaction() {
   // The second half of a double tap: the first one saved the record and emptied the form.
   if (amount == null && performance.now() - recordedAt < 600) return;
 
-  if (!categoryId) return showFormError(() => (categories.length ? t("Pick a category.") : t("Add a category first")));
+  if (!categoryId) {
+    return showFormError(() => (categories.length ? t("Pick a category.") : categoriesArrived ? t("Add a category first") : stillLoading()));
+  }
   if (type !== "expense" && type !== "revenue") return;
   if (amount == null) {
     showFormError(() => t("Enter an amount greater than 0."));
@@ -2868,15 +2874,24 @@ async function importDataFromJson(file) {
 
   const ok = await showConfirmToast(t("Restore this backup? Its records replace the same records in your account; nothing else is deleted. Receipt photos aren't in a backup."), { confirmLabel: t("Restore"), danger: false });
   if (!ok) return;
+  if (notArrived.size) return fail(stillLoading); // the account's own deposits are needed below
 
   // Records keep their ids from the file, so they link to their categories again and a
   // second import overwrites instead of duplicating. What the file has replaces what is
-  // there; fields it doesn't have stay (such as a record's photo count).
+  // there; fields it doesn't have stay (such as a record's photo count), and so do the
+  // deposits made since: a goal's are one list.
+  const goals = parsed.savingsGoals.map((goal) => {
+    const here = savingsGoals.find((g) => g.id === goal.id);
+    if (!here) return goal;
+    const { contributions, ...data } = goal.data;
+    const missing = missingContributions(contributions, here.contributions);
+    return { ...goal, data: missing.length ? { ...data, contributions: arrayUnion(...missing) } : data };
+  });
   // Up to 450 writes per batch (Firestore allows 500).
   const groups = [
     [cols.categories, parsed.categories],
     [cols.transactions, parsed.transactions],
-    [cols.savingsGoals, parsed.savingsGoals],
+    [cols.savingsGoals, goals],
     [cols.targets, parsed.targets],
     [cols.recurring, parsed.recurringRules],
     [cols.debts, parsed.debts],

@@ -2,7 +2,7 @@
 // ("这个月加油花了多少"), in Chinese, English and a mix of both. No DOM and no Firebase, and
 // the caller says what day it is, so all of it is unit tested (tests/assistant.test.mjs).
 import { addDays, dateFromISO, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=12";
-import { HAN, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=1";
+import { HAN, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=2";
 
 const MAX_AMOUNT = 999_999_999.99; // what an amount field takes
 
@@ -98,6 +98,9 @@ const numberIn = (text) => readNumber(text, 0).value;
 
 const plusDays = (iso, days) => dateObjToISO(addDays(dateFromISO(iso), days));
 const isoDate = (y, m, d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+/** The first day of the month `months` after the one `iso` is in. */
+const monthFrom = (iso, months) => dateObjToISO(new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1 + months, 1));
+const lastDay = (iso) => plusDays(monthFrom(iso, 1), -1);
 
 const HAN_MONTH = "十[一二]?|[一二三四五六七八九]";
 const HAN_DAY = "三十一?|二?十[一二三四五六七八九]?|[一二三四五六七八九]";
@@ -109,22 +112,40 @@ const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "satur
 // The longest first: 大前天 isn't 前天, "day before yesterday" isn't "yesterday".
 const RELATIVE_DAYS = [
   [/大前天/g, -3],
-  [/(?:the )?day before yesterday|前天|前晚|前日/g, -2],
-  [/yesterday|last night|昨天|昨日|昨晚|昨夜/g, -1],
-  [/today|tonight|this (?:morning|afternoon|evening)|今天|今日|今晚|今早/g, 0],
+  [/(?:the )?day before yesterday(?:'s)?|前天|前晚|前日/g, -2],
+  [/(?:yesterday|last night)(?:'s)?|ytd|ystd|yest|yday|昨天|昨日|昨晚|昨夜/g, -1],
+  [/(?:today|tonight|this (?:morning|afternoon|evening))(?:'s)?|今天|今日|今晚|今早/g, 0],
   [/大后天/g, 3],
   [/后天/g, 2],
-  [/tomorrow|明天|明日|明晚/g, 1],
+  [/tomorrow(?:'s)?|tmrw?|明天|明日|明晚/g, 1],
 ];
+
+// "3 days", 两个星期, "a month": how long ago, or how long the time asked about is.
+const COUNT_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12 };
+const SPAN = `(\\d{1,3}|[一两二三四五六七八九十]{1,3}|${Object.keys(COUNT_WORDS).join("|")})\\s?个?\\s?(天|日|周|星期|礼拜|月|年|(?:day|week|month|year)s?(?![a-z]))`;
+const AGO = `(?!(?:\\d+|[一二三四五六七八九十]+)月)${SPAN}\\s?(?:以前|之前|前(?![台面往])|ago)`; // 5月前 is before May
+/** What SPAN found: { n, unit } with a unit of day, week, month or year. */
+const spanOf = ([, n, unit]) => ({
+  n: COUNT_WORDS[n] ?? numberIn(n),
+  unit: { 天: "day", 日: "day", 周: "week", 星期: "week", 礼拜: "week", 月: "month", 年: "year" }[unit] ?? unit.replace(/s$/, ""),
+});
+/** The day that is so long before `iso`; the last of the month when that is shorter. */
+function dayBefore(iso, { n, unit }) {
+  if (unit === "day" || unit === "week") return plusDays(iso, -n * (unit === "day" ? 1 : 7));
+  const last = lastDay(monthFrom(iso, -n * (unit === "month" ? 1 : 12)));
+  return iso.slice(8) < last.slice(8) ? last.slice(0, 8) + iso.slice(8) : last;
+}
 
 // What makes the number after a month an amount and not a day: "10月 20块", "3月 5个".
 const NOT_A_DAY = /^\s?(?:[\d.%]|块|元|毛|角|令吉|rm|ringgit|k(?![a-z])|千|万|百|个|杯|碗|份|包|瓶|张|次)/;
-const NOT_THE_DAY = { 号: /^(?:电池|码|线|楼|店|房|位|球|公路)/, 日: /^(?:本|用|常|元|系|式|料|语|文|租|游|\d|[一二两三四五六七]夜)/ }; // 5号电池, 15日本餐
-const HALF = /^(?:1\/2|1\/4|3\/4)\s?(?:kg|kilo|dozen|chicken|ayam|day|hour|只|个|斤|公斤|打|天|鸡)/;
+const NOT_THE_DAY = { 号: /^(?:电池|码|线|楼|店(?!租)|房(?!租|贷|东|子)|位|桌|球|公路)/, 日: /^(?:本|用|常|元|系|式|料|语|文|租|游|\d|[一二两三四五六七]夜)/ }; // 5号电池, 15日本餐
+const NOT_THE_MONTH = /^(?:(?:1\/2|1\/4|3\/4)\s?(?:kg|kilo|dozen|chicken|ayam|day|hour|只|个|斤|公斤|打|天|鸡)|24\/7\s?(?:gym|fitness|mart|store|shop|clinic|klinik)|\d+\/\d+\s?(?:instal|ansuran|期))/;
+const INSTALMENT = /(?:instal\w*|ansuran|分期(?:付款)?|第)\s?$/; // "laptop instalment 3/12"
 
 /**
- * The dates in a message, in order: [{ start, end, iso, bad, unsure }]. `bad`: there is no
- * such day (2月30日). `unsure`: it may as well be a month and an amount ("10月 12").
+ * The dates in a message, in order: [{ start, end, iso, bad, unsure, loose }]. `bad`: there is
+ * no such day (2月30日). `unsure`: it may as well be a month and an amount ("10月 12").
+ * `loose`: only the day of the month or of the week is said, so it is the one nearest.
  * Without a year, a record's date is the last one that isn't more than two months ahead
  * (12/25 in November is this year's, 12月30日 in January last year's), and a question
  * (`past`) is never about a day to come.
@@ -135,8 +156,8 @@ export function findDates(s, today, { past = false } = {}) {
   const latest = plusDays(today, past ? 0 : 60);
   const possible = (d, m) => d >= 1 && d <= 31 && m >= 1 && m <= 12;
 
-  const add = (m, iso, unsure = false) => {
-    const date = { ...span(m), iso, bad: !isRealDate(iso), unsure };
+  const add = (m, iso, { unsure = false, loose = false } = {}) => {
+    const date = { ...span(m), iso, bad: !isRealDate(iso), unsure, loose };
     if (!found.some((f) => overlaps(f, date))) found.push(date);
   };
   const each = (re, use) => {
@@ -167,28 +188,28 @@ export function findDates(s, today, { past = false } = {}) {
   each(new RegExp(`(?:(\\d{4}|今年|去年|明年)年?的?\\s?)?(\\d{1,2}|${HAN_MONTH})\\s?月\\s?(\\d{1,2}|${HAN_DAY})(\\s?[日号])?`, "g"), (m, rest) => {
     const [month, day] = [numberIn(m[2]), numberIn(m[3])];
     if (!m[4] && (HAN.test(m[3]) || !possible(day, month) || NOT_A_DAY.test(rest))) return;
-    add(m, dated(m[1], month, day), !m[4]);
+    add(m, dated(m[1], month, day), { unsure: !m[4] });
   });
   // 5 March, 5th of March 2026, March 5
   each(new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?\\s?(?:of )?(${MONTH_NAME})(?:,?\\s(\\d{4}))?`, "g"), (m) => {
-    if (possible(Number(m[1]), 1)) add(m, dated(m[3], monthOfName(m[2]), Number(m[1])), true);
+    if (possible(Number(m[1]), 1)) add(m, dated(m[3], monthOfName(m[2]), Number(m[1])), { unsure: true });
   });
   each(new RegExp(`(${MONTH_NAME})\\s?(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s(\\d{4}))?`, "g"), (m, rest) => {
-    if (possible(Number(m[2]), 1) && !NOT_A_DAY.test(rest)) add(m, dated(m[3], monthOfName(m[1]), Number(m[2])), true);
+    if (possible(Number(m[2]), 1) && !NOT_A_DAY.test(rest)) add(m, dated(m[3], monthOfName(m[1]), Number(m[2])), { unsure: true });
   });
   // 5/3
   each(/(\d{1,2})\/(\d{1,2})(?!\/)/g, (m) => {
     const [a, b] = [Number(m[1]), Number(m[2])];
-    if ((!possible(a, b) && !possible(b, a)) || HALF.test(s.slice(m.index))) return;
+    if ((!possible(a, b) && !possible(b, a)) || NOT_THE_MONTH.test(s.slice(m.index)) || INSTALMENT.test(s.slice(0, m.index))) return;
     add(m, possible(a, b) ? dated(null, b, a) : dated(null, a, b));
   });
   // 5号, 上个月25号, on the 5th. Without a month: this month's, or if that is still to
   // come, last month's when that is nearer (28号 on the 2nd)
-  const inMonth = (offset, day) => dateObjToISO(new Date(thisYear, Number(today.slice(5, 7)) - 1 + offset, 1)).slice(0, 8) + String(day).padStart(2, "0");
+  const inMonth = (offset, day) => monthFrom(today, offset).slice(0, 8) + String(day).padStart(2, "0");
   const nearest = (m, day) => {
     const [before, now] = [inMonth(-1, day), inMonth(0, day)];
     const sooner = dateFromISO(today) - dateFromISO(before) < dateFromISO(now) - dateFromISO(today);
-    add(m, isRealDate(before) && (now > today && (past || sooner) || !isRealDate(now)) ? before : now);
+    add(m, isRealDate(before) && (now > today && (past || sooner) || !isRealDate(now)) ? before : now, { loose: true });
   };
   each(new RegExp(`(?:(上个?月|这个?月|本月)的?\\s?)?(?:(\\d{1,2})\\s?([日号])|(${HAN_DAY})(号))`, "g"), (m, rest) => {
     const day = numberIn(m[2] || m[4]);
@@ -199,6 +220,11 @@ export function findDates(s, today, { past = false } = {}) {
   each(/on (?:the )?(\d{1,2})(?:st|nd|rd|th)/g, (m) => {
     if (possible(Number(m[1]), 1)) nearest(m, Number(m[1]));
   });
+  // 3 days ago, 两个星期前; but not what was bought long ago (两年前买的手机)
+  each(new RegExp(AGO, "g"), (m, rest) => {
+    const span = spanOf(m);
+    if (span.unit !== "year" && !/^\s?买的/.test(rest)) add(m, dayBefore(today, span));
+  });
   for (const [re, days] of RELATIVE_DAYS) each(re, (m) => add(m, plusDays(today, days)));
   // 周五: the last one, today included. 上周五: last week's.
   const monday = dateObjToISO(startOfWeek(dateFromISO(today)));
@@ -207,12 +233,13 @@ export function findDates(s, today, { past = false } = {}) {
     if (/^[福次个杯回趟顿起]/.test(rest)) return; // 周六福, 每周一次
     const weekday = m[2] === "天" ? 6 : "一二三四五六日".indexOf(m[2]);
     const weeks = { 上上: -2, 上: -1, 这: 0, 本: 0, 下: 1 }[m[1]];
-    add(m, m[1] ? plusDays(monday, weekday + 7 * weeks) : lastBefore(weekday, plusDays(today, 1)));
+    if (m[1]) add(m, plusDays(monday, weekday + 7 * weeks));
+    else add(m, lastBefore(weekday, plusDays(today, 1)), { loose: true });
   });
   each(new RegExp(`(?:(last|this|past|next) )?(${WEEKDAYS.join("|")})`, "g"), (m) => {
     const weekday = WEEKDAYS.indexOf(m[2]);
     if (m[1] === "this" || m[1] === "next") add(m, plusDays(monday, weekday + (m[1] === "next" ? 7 : 0)));
-    else add(m, lastBefore(weekday, m[1] ? today : plusDays(today, 1)));
+    else add(m, lastBefore(weekday, m[1] ? today : plusDays(today, 1)), { loose: !m[1] });
   });
 
   return found.sort((a, b) => a.start - b.start);
@@ -225,13 +252,14 @@ const MONTHS_AND_YEARS = [
   /20\d\d\s?年/g,
   new RegExp(`${MONTH_NAME}\\s20\\d\\d(?!\\d)|20\\d\\d\\s${MONTH_NAME}(?![a-z])`, "g"),
 ];
-// "2026 total", "report for 2026"
-const YEAR_ASKED = /(?:^|\s)(20\d\d)(?=\s+(?:total|summary|report|spending|expenses?|income)(?![a-z]))|(?:total|summary|report|spending|expenses?|income|in|for|of|year)\s+(?:for |in |of )?(20\d\d)(?![\d.]|\s?(?:年|rm|ringgit))/;
+// "2026 total", "report for 2024", "how much in 2025"
+const REPORT = "total|summary|report|spending|expenses?|income";
+const YEAR_ASKED = new RegExp(`(?:^|\\s)(20\\d\\d)(?=\\s+(?:${REPORT})(?![a-z]))|(?:(${REPORT})|in|for|of|year)\\s+(?:for |in |of )?(20\\d\\d)(?![\\d.]|\\s?(?:年|rm|ringgit))`);
 function yearAsked(s) {
   const m = YEAR_ASKED.exec(s);
   if (!m) return null;
-  const start = m.index + m[0].lastIndexOf(m[1] || m[2]);
-  return { year: Number(m[1] || m[2]), start, end: start + 4 };
+  const start = m.index + m[0].lastIndexOf(m[1] || m[3]);
+  return { year: Number(m[1] || m[3]), start, end: start + 4, report: !!(m[1] || m[2]) };
 }
 
 // ── Amounts ─────────────────────────────────────────────────────────────────
@@ -243,23 +271,42 @@ const SEN_AFTER = /^\s?(?:仙(?!草|人|女)|(?:sen|cents?)(?![a-z]))/;
 // What comes in pieces (块): "两块鸡 15" is two pieces for 15.
 const IN_PIECES = /^(?:小|大)?(?:蛋糕|炸鸡|鸡(?!饭|蛋|粥|丝)|牛(?!奶|肉面|杂)|猪|羊|鱼(?!丸|片)|肉(?!骨茶|包)|豆腐|豆干|面包|披萨|pizza|饼|曲奇|巧克力|糖(?!水)|肥皂|香皂|布|地|电池|手表|表|屏|板|石|玉|西瓜|芝士|三明治|cake|chicken)/;
 
+// Shops with a number for a name.
+const NAMED = /^(?:1 ?utama(?![a-z])|99 ?speed ?mart|7 11(?!\.?\d))/;
 // What a number counts, if not money.
 const COUNTED = /^\s?(?:个|杯(?!面|子)|碗(?!面|粿)|份|包(?!子|包)|瓶|张|位|人(?!民币)|只|件|条|双(?!人)|本(?!田|地|月|周|子)|盒(?!饭|子)|箱(?!子)|袋(?!子)|罐(?!头)|盘|串(?!烧)|颗|粒|片|支(?!付|出)|套(?!餐|装)|次|天(?!猫|然|堂)|晚(?!餐|饭|上)|年(?!费|货|糕|夜)|岁|级|楼(?!下|上)|层(?!糕)|点(?!心|数)|分(?!期)|小时|分钟|公里|公斤|斤|克|升(?!级)|米(?!粉|饭|线)|寸|倍|折|期|%|(?:pax|pcs?|pieces?|x(?!\s?\d)|kg|kilos?|g|mg|km|m|cm|mm|ml|l|lit(?:re|er)s?|oz|lbs?|inch(?:es)?|ft|feet|sets|packs?|packets?|box(?:es)?|bottles?|cups?|bowls?|plates?|slices?|pairs?|persons?|people|adults?|kids|child(?:ren)?|tickets?|items?|units?|days?|nights?|hours?|hrs?|mins?|minutes?|weeks?|months?|years?|yrs?|times?|gb|mb|tb|mbps|am|pm|in 1|eleven)(?![a-z]))/;
-// "Form 4", "iPhone 15": part of a name if small, and else the least likely amount.
-const NUMBERED = /(?:^|[^a-z])(?:form|std|standard|grade|darjah|tingkatan|tahun|term|sem|semester|level|lvl|lv|floor|phase|section|seksyen|chapter|episode|ep|season|vol|volume|version|dorm|hostel|iphone|ipad|galaxy|redmi|ps|xbox|windows|klia|terminal)\.?\s?$/;
+// These may stand after the price as well: "kfc 25 set".
+const PERHAPS_COUNTED = /^\s(?:set|bungkus|biji|pkts?|orang|friends?|colleagues?|classmates?|cousins?|others?)(?![a-z])/;
+const PLURAL = /^\s(?!groceries)[a-z]+[^su\s]s(?![a-z])/; // 2 burgers
+// "Form 4", "size 38": part of a name if small, and else the least likely amount.
+const NUMBERED = /(?:^|[^a-z])(?:form|std|standard|grade|darjah|tingkatan|tahun|term|sem|semester|level|lvl|lv|floor|phase|section|seksyen|chapter|episode|ep|season|vol|volume|version|size|saiz|step|windows|klia|terminal)\.?\s?$/;
+const MODEL = /(?:^|[^a-z])(?:dorm|hostel|iphone|ipad|galaxy|redmi|ps|xbox)\s?$/; // iPhone 15, but iPhone 4999
 const NEVER_AFTER = /(?:^|[^a-z])(?:ron|no)\.?\s?$|[#第初]\s?$/; // RON95, no. 5, 第3
+const PETROL = /(?:^|[^a-z])(?:petrol|unleaded|primax|v-?power)\s?$|(?:[打加入]油|汽油)\s?$/; // petrol 95
 // "15 for 2", "split 4": how many share it, if there is another number.
-const SHARED = /(?:^|[^a-z])(?:for|x|by|split|share|of|unit|block|blk|lot|gate|bay|lane|platform|code|pin|under|free)\s?$|[*×/]\s?$/;
+const SHARED = /(?:^|[^a-z])(?:for|on|x|by|split|share|of|unit|block|blk|lot|gate|bay|lane|platform|code|pin|under|free)\s?$|[*×/]\s?$/;
+// "hall 5", "with 3 friends", "ss 15": a place or people, if small and there is another number.
+const BESIDE = /(?:^|[^a-z])(?:from|to|with|w|hall|table|pump|counter|zone|seat|row|basement|set|jalan|jln|lorong|lrg|ss|usj)\.?\s?$/;
+const SHOP = /(?:(?:^|[^a-z])(?:at|from|in|near|to)|[在去到])\s?$/; // at 711, 在99
 
-// The sen after 块: "12块5" 12.50, "12块50", "12块05", "12块半", "12块5毛". What follows may
-// also begin the next thing: "18块5杯", "午餐18块20块晚餐". Returns { sen, end }.
+// "2 x 2.50", "RM8 x 3", "3杯 x 8": so many times. Not a size (4x6, 2 x 4 ft).
+const TIMES = /^(?:\s?(?:pcs?|pax|sets?|个|杯|碗|份|包|瓶|张|盒|件))?(\s?)([x×*])(\s?)(rm\s?)?(\d+(?:\.\d+)?)(?:\s?(?:块钱?|元|令吉|rm(?![a-z])))?(?![\d.]|\s?(?:cm|mm|m|ft|feet|inch|in|kg|g|ml|l)(?![a-z])|[a-z])/;
+// "3 shirts at 20 each", "买了3杯奶茶，每杯8块": how many, up to the price of one.
+const EACH = [
+  /(?:^|[,;\n]|(?:^|[^a-z])(?:bought|buy|got|get|order(?:ed)?|tapau))\s*(\d{1,2})\s[a-z][^\d,;\n]*?\s(?=(?:rm\s?)?\d+(?:\.\d{1,2})?\s?each(?![a-z]))/g,
+  /(\d{1,2}|[一两二三四五六七八九十]{1,2})([个杯碗份包瓶张只件条双本盒袋罐串颗粒片套])(?!人)[^\d一二两三四五六七八九十百千]*?(?:每|一)\2\s?(?=(?:rm\s?)?[\d一两二三四五六七八九十])(?!.*一\2\s?[\d一两二三四五六七八九十])/g,
+];
+
+// The sen after 块: "12块5" 12.50, "12块50", "12块05", "12块半", "12块5毛", "四块九十仙". What
+// follows may also begin the next thing: "18块5杯", "午餐18块20块晚餐". Returns { sen, end }.
 function readSen(s, end) {
   const rest = s.slice(end);
   if (/^半(?![价天年个只])/.test(rest)) return { sen: 50, end: end + 1 };
-  let m = /^\s?(\d|[一二三四五六七八九])\s?(?:毛钱?|角)/.exec(rest);
-  if (m) return { sen: numberIn(m[1]) * 10, end: end + m[0].length };
-  m = /^\s?(\d{1,2})\s?(?:仙|(?:sen|cents?)(?![a-z]))/.exec(rest);
-  if (m) return { sen: Number(m[1]), end: end + m[0].length };
+  let m = /^\s?(\d|[一二三四五六七八九])\s?(?:毛钱?|角)(?:([五5])(?:[分仙]|(?![\u3400-\u9fff\d])))?/.exec(rest);
+  if (m) return { sen: numberIn(m[1]) * 10 + (m[2] ? 5 : 0), end: end + m[0].length };
+  m = /^\s?(\d{1,2}|[二三四五六七八九]?十[一二三四五六七八九]?)\s?(?:仙|分(?![钟期之])|(?:sen|cents?)(?![a-z]))/.exec(!/^十分/.test(rest) && rest)
+    || /^([二三四五六七八九]十[一二三四五六七八九]?)(?![\u3400-\u9fff\d])/.exec(rest);
+  if (m) return { sen: numberIn(m[1]), end: end + m[0].length };
   m = /^(?:(\d{1,2})(?![\d.,:%/-]|\s?[a-z])|([一二三四五六七八九]))/.exec(rest);
   const next = m && rest.slice(m[0].length);
   if (!m || NUMERAL_WORDS.test(rest) || NUMERAL.test(next[0] || "") || COUNTED.test(next) || CURRENCY_AFTER.test(next)) return { sen: 0, end };
@@ -267,14 +314,17 @@ function readSen(s, end) {
 }
 
 /**
- * The numbers in a message that can be an amount: [{ start, end, value, rank, priced }].
- * `rank` 3: it has a currency (RM12, 12块); 2: a plain number; 1: only if there is no other
+ * The numbers in a message that can be an amount: [{ start, end, value, rank, priced, plain,
+ * plural, exact }]. `rank` 3: it has a currency (RM12, 12块); 2: a number; 1.5: only if there
+ * is no other for the same thing ("petrol 95 shell 50"); 1: only if there is no other at all
  * ("lunch 15 for 2"). Quantities, model numbers, times and phone numbers are left out, and
  * so are the `taken` ranges (dates). `isKnown` tells whether a word in small letters means
- * something: "lunch12" is lunch for 12, "PS5" no amount.
+ * something: "lunch12" is lunch for 12, "PS5" no amount. `plain`: whole, without a currency;
+ * `plural`: more than one of something may follow it (2 burgers); `exact`: written with sen.
  */
-export function findAmounts(s, { taken = [], today = "", isKnown = () => false } = {}) {
+function findAmounts(s, { taken, today, isKnown }) {
   const found = [];
+  const each = EACH.flatMap((re) => [...s.matchAll(re)]).map((m) => ({ end: m.index + m[0].length, times: numberIn(m[1]) }));
   let last = 0; // where the number before it ended
   let i = 0;
   while (i < s.length) {
@@ -282,6 +332,8 @@ export function findAmounts(s, { taken = [], today = "", isKnown = () => false }
     if (date) { i = last = date.end; continue; }
     const word = NUMERAL_WORDS.exec(s.slice(i, i + 4));
     if (word) { i += word[0].length; continue; }
+    const named = !/[a-z\d.]/.test(s[i - 1] || "") && NAMED.exec(s.slice(i, i + 14));
+    if (named) { i = last = i + named[0].length; continue; }
     const number = /[\d.]/.test(s[i]) || NUMERAL.test(s[i]) ? readNumber(s, i) : null;
     if (!number) { i++; continue; }
 
@@ -335,30 +387,56 @@ export function findAmounts(s, { taken = [], today = "", isKnown = () => false }
       end += (tenSen || sen)[0].length;
     }
 
+    const typed = s.slice(i, number.end);
+    const exact = /\.\d\d$/.test(typed);
+    const times = TIMES.exec(s.slice(end));
+    const product = times && (rank === 3 || times[2] !== "x" || times[1] || (!times[3] && /\./.test(typed + times[5])));
+    if (product) {
+      value *= Number(times[5]);
+      end += times[0].length;
+      if (times[4]) rank = 3;
+    }
+    const one = each.find((m) => m.end === start);
+    if (one) {
+      value *= one.times;
+      end += /^\s?each/.exec(s.slice(end))?.[0].length ?? 0;
+    }
+
     const after = s.slice(end);
-    if (rank === 2 && number.han) {
+    const plain = !product && !one && rank === 2 && Number.isInteger(value) && !typed.includes(".") && !thousand && !number.units;
+    const small = plain && value <= 20;
+    let plural = false;
+    if (product || one) {
+      // sure to be a price
+    } else if (rank === 2 && number.han) {
       // Inside a word (千层蛋糕, 七喜) it isn't a number. At the end of a phrase it is, unless
       // it is a single digit that ends a name (张三, 统一), and after 花了 (花了三十打车).
       let run = end;
       while (NUMERAL.test(s[run] || "")) run++;
       const ends = !/[\u3400-\u9fffa-z0-9]/.test(s[end] || "") || (number.units && (after[0] === "的" || (/(?:花|用|付|给|交)了?$/.test(before) && !COUNTED.test(after))));
-      if (run > end || !ends || /[第初双]$/.test(before) || (!number.units && HAN.test(s[i - 1] || ""))) rank = 0;
+      if (run > end || !ends || typed === "两" || /[第初双]$/.test(before) || (!number.units && HAN.test(s[i - 1] || ""))) rank = 0;
       end = run;
     } else if (rank === 2) {
       const glued = /[a-z]+$/.exec(before)?.[0];
       const joined = /^[a-z]+/.exec(after)?.[0];
-      const plain = Number.isInteger(value) && !thousand && !number.units;
-      if (NEVER_AFTER.test(before) || /^0\d/.test(s.slice(i)) || COUNTED.test(after)) rank = 0;
+      const beside = found.at(-1)?.end === last && /^\s*at\s*$/.test(before) && found.at(-1).value;
+      plural = plain && value <= 10 && PLURAL.test(after);
+      if (NEVER_AFTER.test(before) || /^0\d/.test(typed) || COUNTED.test(after)) rank = 0;
       else if (NUMBERED.test(before)) rank = value > 20 ? 1 : 0;
+      else if (small && MODEL.test(before)) rank = 0;
       else if (joined && !isKnown(joined)) rank = 0; // 5G, 2x, 1st
-      else if (glued && !isKnown(glued)) rank = glued.length > 2 ? 1 : 0; // PS5
-      else if (SHARED.test(before)) rank = 1;
-      else if (plain && value <= 10 && /^\s[a-z]+[^su\s]s(?![a-z])/.test(after)) rank = 1; // 2 burgers
+      else if (glued && !isKnown(glued)) rank = glued.length > 2 ? 1.5 : 0; // lego50, ss2
+      else if (plural || SHARED.test(before) || PERHAPS_COUNTED.test(after) || (small && BESIDE.test(before))) rank = 1;
+      else if ((value === 99 || value === 711) && SHOP.test(before)) rank = 1;
+      else if (beside > value || (beside > 10 && /^(?:[01]\d|2[0-3])[0-5]\d$/.test(typed))) rank = 1; // dinner 60 at 8, lunch 12 at 1230
       else if (plain && Math.abs(value - Number(today.slice(0, 4))) <= 1) rank = 1; // the year
+      else if (plain && [95, 97, 100].includes(value) && PETROL.test(before)) rank = 1.5;
+      else if (/^(\d|1[0-2])\.\1$/.test(typed) && (/(?:shopee|lazada|taobao|双)\s?$/.test(before) || /^\s?(?:sale|deals?|promo|大促|特价)/.test(after))) rank = 1.5; // 11.11 sale
     }
 
     if (rank && roundMoney(value) > 0 && value <= MAX_AMOUNT) {
-      found.push({ start, end, value: roundMoney(value), rank, priced: rank === 3 || /^\s?(?:on|for)(?![a-z])/.test(after) });
+      const priced = rank === 3 || /^\s?(?:on|for)(?![a-z])/.test(after);
+      found.push({ start, end, value: roundMoney(value), rank, priced, plain, plural, exact });
     }
     i = last = end;
   }
@@ -367,7 +445,7 @@ export function findAmounts(s, { taken = [], today = "", isKnown = () => false }
     const a = list.at(-1);
     const between = a && s.slice(a.end, b.start);
     if (/^\s*[+加]\s*$/.test(between)) { // "lunch 12+3"
-      list.splice(-1, 1, { ...a, end: b.end, value: roundMoney(a.value + b.value), rank: Math.max(a.rank, b.rank), priced: b.priced });
+      list.splice(-1, 1, { ...a, end: b.end, value: roundMoney(a.value + b.value), rank: Math.max(a.rank, b.rank), priced: b.priced, plain: false });
     } else if (/^\sfor\s$/.test(between) && a.value < b.value) { // "3 for 10", not "15 for 2"
       list.splice(-1, 1, { ...b, rank: 2 });
     } else {
@@ -417,9 +495,13 @@ function noteFrom(text, range, amounts, dates) {
 // ── Income or expense ───────────────────────────────────────────────────────
 
 const AFTER_TAX = /(?:after|before)[- ]tax|税[后前]/g;
-const RECEIVED = /(?:^|[^a-z])(?:refund(?:ed)?(?! to)|rebate|cash\s?back|reimburse\w*|received?|(?:got|get|was|been) paid|paid me|gave me|got (?:rm ?)?\d[\d.,]* (?:ringgit )?from|(?:take[- ]home|overtime|ot|monthly) pay|pay\s?day)(?![a-z])|退(?:款(?!给)|税|钱|回|还|了|货|押金|票)|返现|报销|收到(?!.{0,2}(?:账单|罚单))|收了|收回|入账|到账|进账|[跟向问].{1,6}借|给了?我|还了?钱?给?我|朋友还[了钱]/;
-const PAYING = /(?:^|[^a-z])(?:tax(?:es)?|cukai|paid|pay|paying|gave|give|hire[ds]?|hiring|loan|mortgage|repay|bought|buy|spent|spend|donat\w*|overdue)(?![a-z])|税|付(?!宝)|给|请|还(?!有|是|剩|没|要|可|不|好)|贷|买|花[了费掉]|用了|捐|借给|借出|交(?=了|[租费税保学])|缴|[发包送]了?个?.{0,3}红包|发(?!了?(?:工资|薪)).{1,3}(?:工资|薪)|(?:wedding|婚礼|结婚|喜酒).*(?:ang\s?p|红包)/;
-const EARNED = /(?:^|[^a-z])(?:salar(?:y|ies)|wages?|paycheck|bonus(?:es)?|dividends?|commission|income|revenue|earn(?:ed|s|ings)?|pension|allowance|ang\s?(?:pao|pau|pow)s?|sold|won(?![- ]?ton)|freelance|part[- ]?time|side (?:job|income|hustle)|interest|profit)(?![a-z])|工资|薪水|薪资|薪金|月薪|出粮|发薪|奖金|花红|股息|分红|佣金|收入|收益|赚|赢|红包|利息|兼职|副业|退休金|养老金|津贴|中了?(?:奖|大奖|彩|马票|万字|4d|toto)|(?:^|[^外])卖(?!场|单)/;
+// Whom the money was for in 给我妈, 还我朋友, 给我的猫: nobody gave or returned it to "me".
+const SOMEBODY = "\\s?(?:的\\s?)?(?:[妈爸爹娘哥姐弟妹嫂婆爷叔姨舅姑伯婶侄甥孙岳女孩猫狗]|儿子?|老[婆公爸妈师]|男[友朋]|朋友|同[学事]|外[婆公甥孙]|公公|奶奶|小(?:孩|弟|妹|姨|舅|姑|叔)|[大二三四][哥姐嫂弟妹伯叔舅姨姑]|家(?!用)|房东|员工|工人|学生|客户|阿|表|堂|干[妈爸儿女]|父|母|太太|先生|丈夫|媳妇|宝|自己|邻居|亲戚|宠物|手机|车(?![钱费]))";
+const RECEIVED = new RegExp("(?:^|[^a-z])(?:refund(?:ed)?(?! to)|rebate|cash\\s?back|reimburse\\w*|received?(?!.{0,20}(?:bill|invoice|saman|summons))|(?:got|get|was|been) paid|(?:paid|gave|sent|transferred|returned|lent) me|got (?:rm ?)?\\d[\\d.,]* (?:ringgit )?from|(?:take[- ]home|overtime|ot|monthly) pay)(?![a-z])"
+  + "|退(?:款(?!给)|税|钱|回|还|了|货|押金|票)|返现|报销|收到(?!.{0,8}(?:账单|罚单|saman|bill))|收了|收回|入账|到账|进账|[跟向问](?!我\\s?借).{1,6}借"
+  + `|给了?我(?!${SOMEBODY}|\\s?买(?!菜?.{0,2}钱))|还了?钱?给?我(?!${SOMEBODY}|\\s?(?:的\\s?)?(?:欠|信用|[卡房贷债]))|借了?我(?!${SOMEBODY})|朋友还[了钱]`);
+const PAYING = /(?:^|[^a-z])(?:tax(?:es)?|cukai|paid|pay|paying|gave|give|hire[ds]?|hiring|loan|mortgage|repay|bought|buy|spent|spend|donat\w*|overdue|(?:maid|helper|cleaner|nanny|babysitter|staff|worker|employee)s?(?:'s?)? (?:salary|salaries|wages?|bonus|allowance)|(?:salary|salaries|wages?|bonus|allowance)s? (?:for|to)|(?:credit card|cc|late|overdue).{0,12} interest|interest (?:charge[sd]?|on credit|on card))(?![a-z])|ang\s?(?:pao|pau|pow)s?(?![a-z]).* (?:for|to) (?!me(?![a-z]))|税|付(?!宝)|给|请|还(?!有|是|剩|没|要|可|不|好)|贷|买|花[了费掉]|用了|捐|借给|借出|[跟向问]我\s?借|信用卡.{0,4}利息|卡债|(?:女佣|佣人|保姆|员工|工人|钟点工|帮佣)的?(?:工资|薪|奖金|花红)|交(?=了|[租费税保学])|缴|[发包送]了?个?.{0,3}红包|发(?!了?(?:工资|薪)).{1,3}(?:工资|薪)|(?:wedding|婚礼|结婚|喜酒).*(?:ang\s?p|红包)/;
+const EARNED = /(?:^|[^a-z])(?:salar(?:y|ies)|gaji|wages?|paycheck|bonus(?:es)?|dividends?|commission|income|revenue|earn(?:ed|s|ings)?|pension|allowance|ang\s?(?:pao|pau|pow)s?|sold|won(?![- ]?ton)|freelance|part[- ]?time|side (?:job|income|hustle)|interest|profit)(?![a-z])|^\W*(?:(?:rm\s?)?[\d.,]+\s*)?pay\s?day(?!\s*[a-z]{3})|工资|薪水|薪资|薪金|月薪|出粮|发薪|奖金|花红|股息|分红|佣金|收入|收益|赚|赢|红包|利息|兼职|副业|退休金|养老金|津贴|中了?(?:奖|大奖|彩|马票|万字|4d|toto)|(?:^|[^外烧小专大热特甩义售贩叫买])卖(?![场单部店家点相机])/;
 
 const CAME_BACK = /(?:^|[^a-z])(?:refund|rebate|cash\s?back|reimburse)|退|返现|报销/;
 
@@ -478,10 +560,58 @@ function categoryFor(note, type, { categories, transactions, lastCategoryId }) {
 
 const SEPARATORS = /[,、;\n。]|\.(?=\s|$)|\s(?:and|then)(?=\s)|而且|并且|还有|以及|和(?!牛|风)|[跟且及&+]/g;
 const COMMA = /^[,、;\n。.]$/;
-const TOTAL = /^(?:一共|总共|共|合计|总计|总数|(?:in |grand )?total|altogether)$/;
+const TOTAL = /^(?:一共|总共|共|总|合计|总计|总数|总额|加起来|(?:in |grand )?total|jumlah|altogether)\s?(?:是|为|is)?$/;
+// "shoes 100, after discount 80", "原价100现在80": what it came to in the end.
+const IN_THE_END = /^(?:(?:but |and )?(?:after(?: (?:discount|disc|tax|[sg]st|voucher|rebate|promo))?|now|nett?|finally|discounted)(?![a-z])|折后|打折后?|优惠后?|减后|税后|现在|实付)/;
+// What comes on top is small, and yet a price: "lunch 15 sst 1".
+const EXTRA = /(?:^|[^a-z])(?:[sg]st|tax|service charge|delivery|shipping|postage|tips?|surcharge|fees?)(?![a-z])|运费|小费|服务费|手续费|税/;
+// What a number of things follows: 2 in "bought 2 pizza 30". "tapau 12 kopi 5" has two prices.
+const BOUGHT = /(?:^|[^a-z])(?:bought|buy|order(?:ed)?)\s?$|买了?\s?$/;
+const TOOK = /(?:^|[^a-z])(?:tapau|bungkus|take\s?away|ate|eat|makan)\s?$|(?:打包|外带|点了?|吃了?|喝了?|叫了?)\s?$/;
 
 // The likeliest amount; of equals the last one ("dorm 3 rent 400").
 const best = (amounts) => amounts.reduce((a, b) => (b.rank >= a.rank ? b : a));
+/** Whether a price is what the one before it came to in the end: "now dinner 20" isn't. */
+const endsUp = (text, isAbout) => IN_THE_END.test(text) && !isAbout(text.replace(IN_THE_END, ""));
+const sumOf = (list) => roundMoney(list.reduce((sum, { amount }) => sum + amount.value, 0));
+
+/** The known word that ends last in `text`, of those that name a thing or a place. */
+const lastKnown = (text) => knownWords(text).filter((w) => w.level > 1)
+  .reduce((last, w) => (last && last.at + last.length >= w.at + w.length ? last : w), null);
+
+/**
+ * The amounts from `start` on, without those that say how many of something: "lunch 2 chicken
+ * rice 17", "tapau 3 nasi lemak 2 teh 25". They follow a meal, a place or "bought", a dish
+ * follows them, and what comes next is a price for so many. The other way round, 8 is a
+ * price in "lunch 8 snacks 5".
+ */
+function withoutCounts(s, start, amounts, isAbout) {
+  const ranks = amounts.map((a) => a.rank);
+  const before = (i) => s.slice(i ? amounts[i - 1].end : start, amounts[i].start).trim();
+  const isDish = (text, any) => {
+    const known = lastKnown(text);
+    return text && !/^(?:(?:at|with|for|from|to|on|in|by|via)(?![a-z])|[@在去跟和给])/.test(text) && !known?.meal && (any || !known || known.group === "food" || known.group === "groceries");
+  };
+  for (let i = 0; i < amounts.length; i++) {
+    const said = before(i);
+    const known = lastKnown(said);
+    const next = amounts[i + 1];
+    if (amounts[i].plural && known && amounts[i].value > 4 && !(next?.value >= 3 * amounts[i].value)) ranks[i] = 2;
+    // "airmax 90 shoes 400": an unknown name before what it is a name of
+    if (next && amounts[i].plain && said && !isAbout(said) && next.value > amounts[i].value && lastKnown(before(i + 1))?.group === "shopping") ranks[i] = Math.min(ranks[i], 1.5);
+
+    const bought = BOUGHT.test(said);
+    const took = bought || TOOK.test(said);
+    if (!took && !(known && (known.meal || known.level === 2 || isCategoryName({ word: known.word, group: "food" })))) continue;
+    let count = 0;
+    let j = i;
+    while (j < amounts.length - 1 && amounts[j].plain && amounts[j].value <= (took ? 10 : 4) && isDish(before(j + 1), bought)) count += amounts[j++].value;
+    if (j === i || ranks[j] < 2 || amounts[j].value < count * (bought ? 0 : took ? 1.2 : 2)) continue;
+    ranks.fill(1, i, j);
+    i = j;
+  }
+  return amounts.map((a, i) => (a.rank === ranks[i] ? a : { ...a, rank: ranks[i] }));
+}
 
 /**
  * Cuts a message into one part per record: [{ start, end, amount }]. A separator only
@@ -489,33 +619,41 @@ const best = (amounts) => amounts.reduce((a, b) => (b.rank >= a.rank ? b : a));
  * `words(range, amounts)` gives what a range says without them.
  */
 function splitRecords(s, amounts, dates, words, isAbout) {
-  const top = Math.max(...amounts.map((a) => a.rank));
-  const good = top > 1 ? amounts.filter((a) => a.rank > 1) : amounts;
+  const least = Math.max(...amounts.map((a) => a.rank)) > 1 ? 1.5 : 1;
+  const likely = (list) => (list.some((a) => a.rank >= 2) ? list.filter((a) => a.rank >= 2) : list.filter((a) => a.rank >= least));
   const cuts = [...s.matchAll(SEPARATORS)].filter((m) => !amounts.some((a) => a.start <= m.index && m.index < a.end));
+  const textOf = (range, own) => (s.slice(range.start, own.start) + s.slice(own.end, range.end)).replace(EDGES, "");
 
-  const parts = [];
+  let parts = [];
   let waiting = null; // where text without an amount began: it goes with the next amount
   let from = 0;
   let comma = true;
   for (const cut of [...cuts, null]) {
     const end = cut ? cut.index : s.length;
-    const own = good.filter((a) => within(a, { start: from, end }));
+    const inside = withoutCounts(s, from, amounts.filter((a) => within(a, { start: from, end })), isAbout);
+    let own = likely(inside);
+    const isLeading = (list) => !words({ start: waiting ?? from, end: list[0].start }, []);
+    // "12 lunch, 5 drinks": as the first one, so not five of them
+    if (!own.length && inside.length === 1 && inside[0].plural && parts[0]?.leading && isLeading(inside)) own = inside;
     if (!own.length) {
       waiting ??= from;
     } else {
       const part = { start: waiting ?? from, end, amounts: own };
       const plain = own.every((a) => !a.priced);
-      // "午餐12，咖啡5，一共17": the total isn't one more thing
-      const last = own.at(-1);
-      if (parts.length && TOTAL.test((s.slice(part.start, last.start) + s.slice(last.end, end)).replace(EDGES, ""))) {
-        if (cut) from = cut.index + cut[0].length;
-        waiting = null;
-        continue;
-      }
-      // "2 fish", "12 lunch": the number comes first
-      part.leading = plain && !words({ start: part.start, end: own[0].start }, []);
       const previous = parts.at(-1);
-      if (previous && plain && !words(part, own)) {
+      const [text, last] = [words(part, own), previous?.amounts.at(-1)];
+      // "2 fish", "12 lunch": the number comes first
+      part.leading = plain && isLeading(own);
+      if (previous && TOTAL.test(textOf(part, own.at(-1)))) {
+        // "午餐12，咖啡5，一共17": the total isn't one more thing, but in "2 nasi lemak, 3 teh, total 15" all there is
+        const counts = parts.every((p) => p.leading && p.amounts.every((a) => a.plain && a.value <= 10));
+        if (counts && parts.reduce((sum, p) => sum + p.amounts[0].value, 0) !== own.at(-1).value) parts = [{ ...part, start: parts[0].start }];
+      } else if (previous && endsUp(text, isAbout)) {
+        Object.assign(previous, { end, amounts: own });
+      } else if (previous && !text && last.plain && last.value <= 10 && own[0].value >= 2 * last.value && words({ start: last.end, end: previous.end }, [])) {
+        const together = withoutCounts(s, previous.start, [...previous.amounts, ...own], isAbout);
+        Object.assign(previous, { end, amounts: likely(together) }); // "2 chicken rice, 17"
+      } else if (previous && plain && !text) {
         previous.end = end; // "lunch 12, 5": it doesn't say what the 5 is for
       } else if (previous?.leading && !comma && !part.leading) {
         previous.end = end; // "2 fish and chips 30" is one thing
@@ -532,19 +670,22 @@ function splitRecords(s, amounts, dates, words, isAbout) {
   }
   if (waiting !== null) parts.at(-1).end = s.length;
 
-  return parts.flatMap((part) => splitAmounts(s, part, dates, words, isAbout));
+  const records = parts.flatMap((part) => splitAmounts(s, part, dates, words, isAbout));
+  // "一共17，午餐12，咖啡5"
+  const [first, ...rest] = records;
+  return rest.length && TOTAL.test(textOf(first, first.amount)) && sumOf(rest) === first.amount.value ? rest : records;
 }
 
 /**
  * Several amounts in a row are several records if they carry a currency (午餐18块晚餐20块) or
- * each goes with something known (午餐18晚餐20). Otherwise only the likeliest counts
+ * go with things that are known (午餐18晚餐20). Otherwise only the likeliest counts
  * ("iPhone 15 case 49").
  */
 function splitAmounts(s, part, dates, words, isAbout) {
-  const whole = [{ start: part.start, end: part.end, amount: best(part.amounts) }];
+  const whole = (amount = best(part.amounts)) => [{ start: part.start, end: part.end, amount }];
   const marked = part.amounts.filter((a) => a.rank === 3);
   const amounts = marked.length > 1 ? marked : part.amounts;
-  if (amounts.length < 2) return whole;
+  if (amounts.length < 2) return whole();
 
   // Each amount follows its words (午餐18块 晚餐20块) or comes before them (18块午餐 20块晚餐).
   // Where two amounts have nothing between them, the one turns into the other.
@@ -552,14 +693,31 @@ function splitAmounts(s, part, dates, words, isAbout) {
   let turn = 0;
   while (turn < amounts.length && between(turn)) turn++;
   const startOf = (amount) => dates.find((d) => d.end <= amount.start && !s.slice(d.end, amount.start).trim())?.start ?? amount.start;
-  const pieces = amounts.map((amount, i) => ({
-    start: i === 0 ? part.start : i <= turn ? amounts[i - 1].end : startOf(amount),
-    end: i === amounts.length - 1 ? part.end : i < turn ? amount.end : startOf(amounts[i + 1]),
-    amount,
-  }));
-  const texts = pieces.map((p) => words(p, [p.amount]));
-  const separate = marked.length > 1 ? texts.filter(Boolean).length > 1 : texts.every((text) => text && isAbout(text));
-  return separate ? pieces : whole;
+  let pieces = amounts.map((amount, i) => {
+    const start = i === 0 ? part.start : i <= turn ? amounts[i - 1].end : startOf(amount);
+    const end = i === amounts.length - 1 ? part.end : i < turn ? amount.end : startOf(amounts[i + 1]);
+    return { start, end, amount, text: words({ start, end }, [amount]), raw: s.slice(start, amount.start) + s.slice(amount.end, end) };
+  });
+
+  // "lunch 12 coffee 5 total 17"
+  const isTotal = ({ raw }) => TOTAL.test(raw.replace(EDGES, "")) || /^\s*=\s*$/.test(raw);
+  const total = pieces.length > 2 && [pieces.at(-1), pieces[0]].find(isTotal);
+  if (total) {
+    pieces = pieces.filter((p) => p !== total);
+    const counts = marked.length < 2 && sumOf(pieces) !== total.amount.value; // how many, not how much
+    if (counts || pieces.some((p) => /^(?:sub[- ]?total|小计)$/.test(normalize(p.text)))) return whole(total.amount);
+  }
+  const paid = pieces.slice(1).find((p) => endsUp(p.text, isAbout));
+  if (paid) return whole(paid.amount);
+
+  const known = (p) => isAbout(p.text) || EXTRA.test(p.text);
+  const unknown = pieces.filter((p) => !known(p));
+  const separate = marked.length > 1
+    ? pieces.filter((p) => p.text).length > 1
+    : pieces.every((p) => p.text) && (pieces.every((p) => p.amount.exact)
+      // One that isn't known may be counted (3 dish 45), but not the last one
+      || (unknown.length < pieces.length && unknown.every((p) => p === pieces.at(-1) || !p.amount.plain || p.amount.value > 4)));
+  return separate ? pieces : whole(total?.amount);
 }
 
 function readRecords(text, s, { today, categories, transactions, lastCategoryId }) {
@@ -569,7 +727,9 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId 
   };
   const year = yearAsked(s);
   const others = MONTHS_AND_YEARS.flatMap((re) => [...s.matchAll(re)].map(span));
-  if (year && Math.abs(year.year - Number(today.slice(0, 4))) <= 1) others.push(year);
+  // "laptop for 2050" has a price, "report for 2024" a year.
+  const ago = year && Number(today.slice(0, 4)) - year.year;
+  if (year && (Math.abs(ago) <= 1 || (year.report && ago > 0 && ago < 15))) others.push(year);
   let dates = findDates(s, today);
   const amountsBeside = () => findAmounts(s, { taken: [...dates, ...others], today, isKnown: isAbout });
   let amounts = amountsBeside();
@@ -609,7 +769,17 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId 
 const ASKS = /多少|几多|(?:^|[^十好])几(?:块钱?|钱|元|毛钱?)\s*(?:$|[^\u3400-\u9fff\d\s]|[了啊呀呢吗])|how\s?much|how\s?many|(?:^|[^a-z])(?:what (?:did|do|have|has|was|is|were|are)|what'?s|did i|have i)(?![a-z])|\?|吗\s*$/;
 // These ask only in a message without an amount: "这个月支出" does, "停车花费 5" doesn't.
 const MAY_ASK = /花了|用了|花费|支出|开销|开支|消费|收入|总|一共|合计|查|看看|什么|(?:^|[^a-z])(?:what|spent|spend|spending|expenses?|total|sum|summary|report|income|earn(?:ed)?|balance|costs?)(?![a-z])/;
-const NO_SUCH_PERIOD = /季度|quarter|半年|half[- ]year|周末|weekend/;
+const NO_SUCH_PERIOD = /季度|第[一二三四1-4]季|quarter|(?:^|[^a-z])q[1-4](?![a-z\d])|半年|half[- ]year|周末|weekend|几个?(?:天|周|星期|礼拜|月)|(?:few|couple of) (?:day|week|month)s?/;
+const LATELY = new RegExp(`(?:过去|最近|近|前|上|这|(?:last|past|previous|recent)\\s)\\s?${SPAN}`);
+const MONTH_IN_WORDS = new RegExp(`(?:(20\\d\\d|今年|去年|前年)年?的?\\s?)?(1[0-2]|0?[1-9]|${HAN_MONTH})\\s?月份?`);
+const YEAR_SAID = "20\\d\\d|(?:last|this) year";
+const MONTH_BY_NAME = new RegExp(`(?:(${YEAR_SAID})\\s)?(${MONTH_NAME})(?![a-z])(?:,?\\s(${YEAR_SAID}))?`, "g");
+// 10月5日到10日, 5-10 oct, oct 5 to 10
+const DAYS_OF_MONTH = [
+  [/(?:(20\d\d)年)?(1[0-2]|0?[1-9])月(\d{1,2})[日号]?\s?(?:到|至|[-–~])\s?(\d{1,2})[日号]/, (m) => [m[1], numberIn(m[2]), m[3], m[4]]],
+  [new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?\\s?(?:to|until|till|[-–~])\\s?(\\d{1,2})(?:st|nd|rd|th)?\\s?(?:of )?(${MONTH_NAME})(?![a-z])(?:\\s(20\\d\\d))?`), (m) => [m[4], monthOfName(m[3]), m[1], m[2]]],
+  [new RegExp(`(${MONTH_NAME})\\s(\\d{1,2})(?:st|nd|rd|th)?\\s?(?:to|until|till|[-–~])\\s?(\\d{1,2})(?:st|nd|rd|th)?(?!\\d|\\s?(?:${MONTH_NAME}))(?:,?\\s(20\\d\\d))?`), (m) => [m[4], monthOfName(m[1]), m[2], m[3]]],
+];
 
 /**
  * The time a question is about: { unit, from, to, at } with `at` the ranges of the words
@@ -617,23 +787,88 @@ const NO_SUCH_PERIOD = /季度|quarter|半年|half[- ]year|周末|weekend/;
  * { bad } for a day there isn't.
  */
 function findPeriod(s, today) {
+  return someDaysOfMonth(s, today) || fromOneToAnother(s, today) || upToNow(s, today);
+}
+
+/** 10月5日到10日, "5-10 oct"; or null. */
+function someDaysOfMonth(s, today) {
+  for (const [re, read] of DAYS_OF_MONTH) {
+    const m = re.exec(s);
+    if (!m) continue;
+    const [year, month, ...days] = read(m);
+    const first = isoDate(year || today.slice(0, 4), month, 1);
+    const since = !year && first > today ? monthFrom(first, -12) : first; // still to come: last year's
+    const [from, to] = days.map((day) => since.slice(0, 8) + day.padStart(2, "0"));
+    if (!isRealDate(from) || !isRealDate(to)) return { bad: span(m) };
+    return { unit: "range", from, to, at: [span(m)] };
+  }
+  return null;
+}
+
+/** 8月到10月, "from august to october", 昨天和今天; or null. */
+function fromOneToAnother(s, today) {
+  for (const m of s.matchAll(/\s*(?:(到|至|[-–~]|(?:to|until|till)(?![a-z]))|和|跟|与|及|[&,、+]|and(?![a-z]))\s*/g)) {
+    const [left, next] = [s.slice(0, m.index), m.index + m[0].length];
+    const years = [/(?:^|\D)(20\d\d)\s?年?$/.exec(left), /^()(20\d\d)\s?年?(?![\d月./-])/.exec(s.slice(next))]; // 2024到2025
+    const [a, b] = years.every(Boolean)
+      ? [yearOf(years[0][1], [{ start: years[0].index + years[0][0].indexOf("20"), end: m.index }]), yearOf(years[1][2], [{ start: next, end: next + years[1][0].length }])]
+      : [onePeriod(left, today), onePeriod(" ".repeat(next) + s.slice(next), today)];
+    if (a.at?.at(-1)?.end !== m.index || b.at?.[0]?.start !== next) continue;
+
+    const [, between] = /(?:从|自|(between)|from)?\s*$/.exec(s.slice(0, a.at[0].start));
+    const isRange = m[1] || between || /^\s*之间/.test(s.slice(b.at.at(-1).end));
+    const at = { start: a.at[0].start, end: b.at.at(-1).end };
+    let [from, to] = [a.from, b.to];
+    if (a.unit === "month" && b.unit === "month") { // one without a year is in the year of the other
+      if (a.dated && !b.dated) to = lastDay(isoDate(from.slice(0, 4) - (to.slice(5) < from.slice(5) ? -1 : 0), Number(to.slice(5, 7)), 1));
+      else if (!a.dated && from > to) from = monthFrom(from, -12);
+    }
+    if (!isRange) { // 上个月和这个月, but not 6月和8月
+      if (plusDays(to, 1) !== b.from && plusDays(a.to, 1) !== b.from && plusDays(b.to, 1) !== a.from) return { unknown: s.slice(at.start, at.end) };
+      [from, to] = [a.from, b.from].sort()[0] === a.from ? [a.from, b.to] : [b.from, a.to];
+    } else if (from > to) {
+      [from, to] = b.loose ? [from, today] : [b.from, a.to]; // 周一到周五, asked on a Wednesday
+    }
+    return { unit: "range", from, to, at: [at] };
+  }
+  return null;
+}
+
+/** The time named, up to now if it says since when: "since august", 从8月到现在. */
+function upToNow(s, today) {
+  const period = onePeriod(s, today);
+  if (!period.at?.length) return period;
+  const [start, end] = [period.at[0].start, period.at.at(-1).end];
+  const before = /(?:(since|从|自从?)|(before))\s*$/.exec(s.slice(0, start));
+  const after = /^\s*(?:((?:到|至)?(?:现在|目前|如今|今为止|今)|以来|开始|起|(?:until|till|up to|to)\s(?:now|date)(?![a-z]))|(以前|之前))/.exec(s.slice(end));
+  if (!before && !after) return period;
+  const at = { start: before ? before.index : start, end: end + (after?.[0].length ?? 0) };
+  if (before?.[2] || after?.[2]) return { unknown: s.slice(at.start, at.end).trim() }; // 8月之前
+  return { unit: "range", from: period.from, to: period.from > today ? period.to : today, at: [at] };
+}
+
+const yearOf = (y, at) => ({ unit: "year", from: `${y}-01-01`, to: `${y}-12-31`, at });
+
+/** The one time that is named, or this month without `at`. */
+function onePeriod(s, today) {
   const [year, month] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
-  const monthOf = (y, m, at) => ({ unit: "month", from: isoDate(y, m, 1), to: dateObjToISO(new Date(y, m, 0)), at });
-  const yearOf = (y, at) => ({ unit: "year", from: `${y}-01-01`, to: `${y}-12-31`, at });
+  const monthOf = (first, at, dated = true) => ({ unit: "month", from: first, to: lastDay(first), at, dated });
+  const weekOf = (iso, at) => {
+    const from = dateObjToISO(startOfWeek(dateFromISO(iso)));
+    return { unit: "range", from, to: plusDays(from, 6), at };
+  };
   const back = (m) => ({ 上上: 2, 上: 1, last: 1 })[m[1] || m[2]] || 0;
 
+  let m = new RegExp(AGO).exec(s);
+  if (m && spanOf(m).unit !== "day") {
+    const { n, unit } = spanOf(m);
+    if (unit === "week") return weekOf(plusDays(today, -7 * n), [span(m)]);
+    return unit === "month" ? monthOf(monthFrom(today, -n), [span(m)]) : yearOf(year - n, [span(m)]);
+  }
   // The last 7 days, 最近三个月, the past week
-  const since = (n, unit, at) => {
-    const start = dateFromISO(today);
-    if (/^[天日d]/.test(unit)) start.setDate(start.getDate() - n + 1);
-    else if (/^[周星礼w]/.test(unit)) start.setDate(start.getDate() - 7 * n + 1);
-    else start.setMonth(start.getMonth() - n * (/^[月m]/.test(unit) ? 1 : 12), start.getDate() + 1);
-    return { unit: "range", from: dateObjToISO(start), to: today, at };
-  };
-  let m = /(?:过去|最近|近|last|past)\s?(\d+|[一二两三四五六七八九十]+)\s?个?\s?(天|日|周|星期|礼拜|月|年|(?:day|week|month|year)s?(?![a-z]))/.exec(s);
-  if (m) return since(numberIn(m[1]), m[2], [span(m)]);
-  m = /past (week|month|year)(?![a-z])/.exec(s);
-  if (m) return since(1, m[1], [span(m)]);
+  const since = (length, at) => ({ unit: "range", from: plusDays(dayBefore(today, length), 1), to: today, at });
+  m = LATELY.exec(s) || /past ()(week|month|year)(?![a-z])/.exec(s);
+  if (m) return since(m[1] ? spanOf(m) : { n: 1, unit: m[2] }, [span(m)]);
   m = NO_SUCH_PERIOD.exec(s);
   if (m) return { unknown: m[0] };
 
@@ -641,28 +876,18 @@ function findPeriod(s, today) {
   const bad = dates.find((d) => d.bad);
   if (bad) return { bad };
   if (dates.length) {
-    const [a, b] = dates;
-    if (b && /^\s*(?:到|至|-|~|–|to|until|till)\s*$/.test(s.slice(a.end, b.start))) {
-      const [from, to] = [a.iso, b.iso].sort();
-      return { unit: "range", from, to, at: [{ start: a.start, end: b.end }] };
-    }
-    return { unit: "day", from: a.iso, to: a.iso, at: [a] };
+    const [{ iso, loose, start, end }] = dates;
+    return { unit: "day", from: iso, to: iso, at: [{ start, end }], loose };
   }
 
   m = /(上上|上|这|本)个?\s?(?:周|星期|礼拜)|(last|this) week(?![a-z])/.exec(s);
-  if (m) {
-    const from = plusDays(dateObjToISO(startOfWeek(dateFromISO(today))), -7 * back(m));
-    return { unit: "range", from, to: plusDays(from, 6), at: [span(m)] };
-  }
+  if (m) return weekOf(plusDays(today, -7 * back(m)), [span(m)]);
   m = /(上上|上|这|本|当)个?月|(last|this) month(?![a-z])/.exec(s);
-  if (m) {
-    const first = new Date(year, month - 1 - back(m), 1);
-    return monthOf(first.getFullYear(), first.getMonth() + 1, [span(m)]);
-  }
+  if (m) return monthOf(monthFrom(today, -back(m)), [span(m)]);
 
   // 9月, 九月, 2025年9月, 9/2025, 2025-09, September 2025. A month still to come is last year's.
-  const named = (y, mon, at) => monthOf(y || (mon > month ? year - 1 : year), mon, at);
-  m = new RegExp(`(?:(20\\d\\d|今年|去年|前年)年?的?\\s?)?(1[0-2]|0?[1-9]|${HAN_MONTH})\\s?月份?`).exec(s);
+  const named = (y, mon, at) => monthOf(isoDate(y || (mon > month ? year - 1 : year), mon, 1), at, !!y);
+  m = MONTH_IN_WORDS.exec(s);
   if (m && !/[\d第十个]/.test(s[m.index - 1] || "")) {
     return named({ 今年: year, 去年: year - 1, 前年: year - 2 }[m[1]] ?? Number(m[1] || 0), numberIn(m[2]), [span(m)]);
   }
@@ -670,35 +895,40 @@ function findPeriod(s, today) {
   if (m) return named(Number(m[1]), Number(m[2]), [span(m)]);
   m = /(1[0-2]|0?[1-9])\/(20\d\d)/.exec(s);
   if (m) return named(Number(m[2]), Number(m[1]), [span(m)]);
-  for (m of s.matchAll(new RegExp(`(?:(20\\d\\d)\\s)?(${MONTH_NAME})(?![a-z])(?:,?\\s(20\\d\\d))?`, "g"))) {
+  for (m of s.matchAll(MONTH_BY_NAME)) {
     const before = s.slice(0, m.index);
-    const y = Number(m[1] || m[3] || 0);
     if (/[a-z]$/.test(before)) continue;
+    const mon = monthOfName(m[2]);
+    const said = m[1] || m[3];
+    const y = { "last year": year - 1, "this year": year }[said] ?? Number(said || 0);
     if (!y && /^ (?:i|we|be|not|have)(?![a-z])/.test(s.slice(m.index + m[0].length))) continue; // how much may I spend
-    return named(y || (/last $/.test(before) ? year - 1 : 0), monthOfName(m[2]), [span(m)]);
+    const last = /last $/.test(before); // the one before this month, if it is the same
+    const { start, end } = span(m);
+    return named(y || (last && mon === month ? year - 1 : 0), mon, [{ start: last ? start - 5 : start, end }]);
   }
 
-  m = /今年|this year(?![a-z])/.exec(s);
+  m = /今年|this year(?![a-z])|year[- ]to[- ]date/.exec(s);
   if (m) return yearOf(year, [span(m)]);
   m = /去年|last year(?![a-z])/.exec(s);
   if (m) return yearOf(year - 1, [span(m)]);
   m = /前年/.exec(s);
   if (m) return yearOf(year - 2, [span(m)]);
-  m = /(20\d\d)\s?年/.exec(s);
-  if (m) return yearOf(Number(m[1]), [span(m)]);
+  m = /(20\d\d)\s?年|(?:from|since|从|自)\s?(20\d\d)(?!\d)/.exec(s);
+  if (m) return yearOf(Number(m[1] || m[2]), [{ start: m.index + m[0].indexOf(m[1] || m[2]), end: m.index + m[0].length }]);
   const asked = yearAsked(s);
   if (asked) return yearOf(asked.year, [asked]);
   m = /一直以来|有史以来|all[- ]time(?![a-z])/.exec(s);
   if (m) return { unit: "all", from: "0000-01-01", to: "9999-12-31", at: [span(m)] };
   m = /最近|近来|recently|lately/.exec(s);
-  if (m) return since(30, "days", [span(m)]);
-  return monthOf(year, month, []);
+  if (m) return since({ n: 30, unit: "day" }, [span(m)]);
+  return monthOf(monthFrom(today, 0), []);
 }
 
-const INCOME_ASKED = /收入|赚|进账|入账|(?:^|[^a-z])(?:income|earn(?:ed|ings)?|revenue|make|made)(?![a-z])/;
-const FILLER_BEFORE = /^(?:早上|上午|中午|下午|晚上|我们?|在|到底|究竟|请问|帮我|告诉我|看看|看一下|查询|查一下|查查|查|一共|总共|花了|花费|花在|用在|用了|买了?|吃了?|喝了?|的)/;
-const FILLER_AFTER = /(?:早上|上午|中午|下午|晚上|多少钱?|几多钱?|几(?:块钱?|钱|元)|花了|花费了?|花掉了?|花|用了|用掉了?|用|支出|开销|开支|消费|收入|赚了?|总共|一共|合计|总|共|了|的|上面?|钱|吗|呢|啊|呀|吧|过|都|是|有|也|到底|究竟|什么|我们?)$/;
-const FILLER = new Set("what what's whats which how how's much many did do does have has had i i've i'm we we've my our me the a an is was are were been be to of on in at for from by with and so far until now total sum summary report altogether all money cash rm ringgit spend spent spending expense expenses cost costs pay paid pays buy bought use used earn earned make made income revenue tell show give check see please can could may you this that it balance eat ate during month months year time times".split(" "));
+const INCOME_ASKED = /收入|赚|进账|入账|(?:^|[^a-z])(?:income(?! tax)|earn(?:ed|ings)?|revenue|make(?![ -]?up)|made|(?:get|got|been|was i) paid)(?![a-z])/;
+const SPENDING_ASKED = /花|支出|开销|开支|消费|(?:^|[^a-z])(?:spen[dt]|spending|expenses?)(?![a-z])/;
+const FILLER_BEFORE = /^(?:[和跟与及从自]|之间|早上|上午|中午|下午|晚上|我们?|在|到底|究竟|请问|帮我|告诉我|看看|看一下|查询|查一下|查查|查|一共|总共|花了|花费|花在|用在|用了|买了?|吃了?|喝了?|的)/;
+const FILLER_AFTER = /(?:早上|上午|中午|下午|晚上|多少钱?|几多钱?|几(?:块钱?|钱|元)|花了|花费了?|花掉了?|花|用了|用掉了?|用|支出|开销|开支|消费|收入|赚了?|总共|一共|合计|总|共|了|的|上面?|钱|吗|呢|啊|呀|吧|过|都|是|有|也|和|跟|与|及|到底|究竟|什么|还?剩下?|余额|结余|从|我们?)$/;
+const FILLER = new Set("what what's whats which how how's much many did do does have has had i i've i'm we we've my our me the a an is was are were been be to of on in at for from by with and so far until now total sum summary report altogether all money cash rm ringgit between left remaining spend spent spending expense expenses cost costs pay paid pays get got buy bought use used earn earned make made income revenue tell show give check see please can could may you this that it balance eat ate during month months year time times".split(" "));
 
 /** `s` with the words that every question has blanked out: what is left is what it is about. */
 function withoutFiller(s) {
@@ -715,37 +945,46 @@ function withoutFiller(s) {
   });
 }
 
-function readQuestion(text, s, { today, categories }) {
+function readQuestion(text, s, { today, categories, transactions }) {
   const { unknown, bad, at, ...period } = findPeriod(s, today);
   if (unknown) return { kind: "unclear", why: "period", text: unknown };
   if (bad) return { kind: "unclear", why: "date", text: text.slice(bad.start, bad.end) };
   const rest = at.reduce((r, { start, end }) => r.slice(0, start) + " ".repeat(end - start) + r.slice(end), s);
   const subject = withoutFiller(rest);
-  const question = { kind: "question", period, income: INCOME_ASKED.test(rest), about: null };
-  const inCategory = (c) => ({ ...question, about: { categoryId: c.id, name: c.name } });
+  const income = INCOME_ASKED.test(rest) && !SPENDING_ASKED.test(rest);
+  const question = { kind: "question", period, income, about: null };
+  const inCategory = (...list) => ({ ...question, about: { categoryIds: list.map((c) => c.id), name: list.map((c) => c.name).join(" + ") } });
+  const searching = (word, thing, category) => ({ ...question, about: { word, thing, categoryIds: category ? [category.id] : [], name: category?.name ?? null } });
+  const typed = (w) => text.slice(w.at, w.at + w.length);
 
-  const named = categoryNamedIn(rest, categories) || categoryNamedIn(subject, categories);
-  // "收入" asks for all of it, even with a category of that name.
-  if (named && !INCOME_ASKED.test(named.category.name.toLowerCase())) return inCategory(named.category);
+  const several = new Set(rest.split(/\s(?:and|&)\s|[&,、+和跟与及]/).map((part) => categoryNamedIn(part, categories)?.category).filter(Boolean));
+  if (several.size > 1) return inCategory(...several); // food and transport
 
   const things = (words) => words.filter((w) => w.level > 1 && !INCOME_ASKED.test(w.word));
+  const named = categoryNamedIn(rest, categories) || categoryNamedIn(subject, categories);
+  // "收入" asks for all of it, even with a category of that name.
+  if (named && !INCOME_ASKED.test(named.category.name.toLowerCase())) {
+    // "phone bill" and "birthday food" say more than the names of Bills and Food.
+    const more = things(knownWords(rest)).find((w) => w.at <= named.at && w.at + w.length >= named.at + named.length && w.length > named.length);
+    if (more) return searching(typed(more), more.thing, named.category);
+    const phrase = subject.trim().replace(/\s+/g, " ");
+    const isNote = phrase.length > named.length && transactions.some((tx) => normalize(String(tx.note || "")).includes(phrase));
+    return isNote ? searching(phrase, null, named.category) : inCategory(named.category);
+  }
+
   let words = things(knownWords(rest));
   if (!words.length) words = things(knownWords(subject)); // 买药花了多少: 药 ends the phrase only here
   if (words.length) {
     const main = mainWord(words);
     // 加油 is in the category "Petrol", if there is one; a whole kind (交通) in the one for it.
-    const own = categoryNamedIn(main.thing.join(" "), categories)?.category;
+    const own = main.thing.map((word) => ({ word, hit: categoryNamedIn(word, categories) })).find(({ word, hit }) => hit?.length === word.length);
     const kind = categoryAbout(words, categories);
-    if (own || (kind && isCategoryName(main))) return inCategory(own || kind);
-    question.about = { word: text.slice(main.at, main.at + main.length), thing: main.thing, categoryId: kind?.id ?? null, name: kind?.name ?? null };
-  } else if (subject.trim()) {
-    const typed = subject.replace(/\S+/g, (word, start) => text.slice(start, start + word.length)).trim().replace(/\s+/g, " ");
-    question.about = { word: typed, thing: null, categoryId: null, name: null };
-  } else {
-    const verb = categoryAbout(knownWords(rest).filter((w) => w.level === 1), categories); // 这个月吃了多少
-    if (verb) return inCategory(verb);
+    if (own || (kind && isCategoryName(main))) return inCategory(own?.hit.category || kind);
+    return searching(typed(main), main.thing, kind);
   }
-  return question;
+  if (subject.trim()) return searching(subject.replace(/\S+/g, (word, start) => text.slice(start, start + word.length)).trim().replace(/\s+/g, " "), null, null);
+  const verb = categoryAbout(knownWords(rest).filter((w) => w.level === 1), categories); // 这个月吃了多少
+  return verb ? inCategory(verb) : question;
 }
 
 /**
@@ -763,7 +1002,7 @@ export function answerQuestion({ period, income, about }, { transactions, nameOf
     return { expense, revenue, net: roundMoney(revenue - expense), count: list.length };
   };
   if (!about) return { ...sum(inPeriod), by: "all" };
-  const inCategory = () => sum(inPeriod.filter((tx) => tx.categoryId === about.categoryId));
+  const inCategory = () => sum(inPeriod.filter((tx) => about.categoryIds.includes(tx.categoryId)));
   if (!about.word) return { ...inCategory(), by: "category", name: about.name };
 
   const parts = normalize(about.word).split(" ");
@@ -773,7 +1012,7 @@ export function answerQuestion({ period, income, about }, { transactions, nameOf
     // 奶茶 isn't 茶, so not only whether one of the words is there
     return about.thing.some((word) => findWord(text, word)) && knownWords(text).some((w) => w.thing === about.thing);
   });
-  if (!said.length && about.categoryId) return { ...inCategory(), by: "category", name: about.name, unsaid: about.word };
+  if (!said.length && about.categoryIds.length) return { ...inCategory(), by: "category", name: about.name, unsaid: about.word };
   return { ...sum(said), by: "words", word: about.word, all: sum(inPeriod) };
 }
 
@@ -788,10 +1027,10 @@ export function answerQuestion({ period, income, about }, { transactions, nameOf
 export function parseMessage(message, { today, categories = [], transactions = [], lastCategoryId = null }) {
   const text = withoutListNumbers(String(message ?? "").trim().slice(0, 1000));
   const s = normalize(text);
-  if (ASKS.test(s)) return readQuestion(text, s, { today, categories });
+  if (ASKS.test(s)) return readQuestion(text, s, { today, categories, transactions });
   const records = readRecords(text, s, { today, categories, transactions, lastCategoryId });
   if (records.why !== "amount") return records;
   const period = findPeriod(s, today);
   const asks = MAY_ASK.test(s) || period.unknown || (period.at?.length && period.unit !== "day");
-  return asks ? readQuestion(text, s, { today, categories }) : records;
+  return asks ? readQuestion(text, s, { today, categories, transactions }) : records;
 }

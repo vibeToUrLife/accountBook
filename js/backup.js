@@ -96,6 +96,16 @@ function contributions(value, newId) {
 }
 
 /**
+ * The deposits a goal has in the file (`inFile`, from parseBackup) and not in the account
+ * (`here`). Only these are added: the deposits made since the backup stay.
+ */
+export function missingContributions(inFile, here) {
+  const what = (c) => [c.createdAtISO, c.dateISO, c.kind, c.amount].join(" ");
+  const known = new Set(contributions(here, () => "").flatMap((c) => [c.id, what(c)]));
+  return inFile.filter((c) => !known.has(c.id) && !known.has(what(c)));
+}
+
+/**
  * Parse a backup into { categories, transactions, savingsGoals, targets,
  * recurringRules, debts, subscriptions, templates } — arrays of
  * { id, data, createdAt } where createdAt is a Date or null — plus
