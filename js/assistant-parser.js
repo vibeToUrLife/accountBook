@@ -1,7 +1,7 @@
 // Reads a chat message: records to add ("今天吃鸡饭18块", "lunch 12, coffee 5") or a question
 // ("这个月加油花了多少"), in Chinese, English and a mix of both. No DOM and no Firebase, and
 // the caller says what day it is, so all of it is unit tested (tests/assistant.test.mjs).
-import { addDays, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=9";
+import { addDays, dateFromISO, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=10";
 import { HAN, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=1";
 
 const MAX_AMOUNT = 999_999_999.99; // what an amount field takes
@@ -95,8 +95,7 @@ const numberIn = (text) => readNumber(text, 0).value;
 
 // ── Dates ───────────────────────────────────────────────────────────────────
 
-const toDate = (iso) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
-const plusDays = (iso, days) => dateObjToISO(addDays(toDate(iso), days));
+const plusDays = (iso, days) => dateObjToISO(addDays(dateFromISO(iso), days));
 const isoDate = (y, m, d) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
 const HAN_MONTH = "十[一二]?|[一二三四五六七八九]";
@@ -187,7 +186,7 @@ export function findDates(s, today, { past = false } = {}) {
   const inMonth = (offset, day) => dateObjToISO(new Date(thisYear, Number(today.slice(5, 7)) - 1 + offset, 1)).slice(0, 8) + String(day).padStart(2, "0");
   const nearest = (m, day) => {
     const [before, now] = [inMonth(-1, day), inMonth(0, day)];
-    const sooner = toDate(today) - toDate(before) < toDate(now) - toDate(today);
+    const sooner = dateFromISO(today) - dateFromISO(before) < dateFromISO(now) - dateFromISO(today);
     add(m, isRealDate(before) && (now > today && (past || sooner) || !isRealDate(now)) ? before : now);
   };
   each(new RegExp(`(?:(上个?月|这个?月|本月)的?\\s?)?(?:(\\d{1,2})\\s?([日号])|(${HAN_DAY})(号))`, "g"), (m, rest) => {
@@ -201,7 +200,7 @@ export function findDates(s, today, { past = false } = {}) {
   });
   for (const [re, days] of RELATIVE_DAYS) each(re, (m) => add(m, plusDays(today, days)));
   // 周五: the last one, today included. 上周五: last week's.
-  const monday = dateObjToISO(startOfWeek(toDate(today)));
+  const monday = dateObjToISO(startOfWeek(dateFromISO(today)));
   const lastBefore = (weekday, iso) => plusDays(monday, plusDays(monday, weekday) < iso ? weekday : weekday - 7);
   each(/(上上|上|这|本|下)?个?(?:周|星期|礼拜)([一二三四五六日天])/g, (m, rest) => {
     if (/^[福次个杯回趟顿起]/.test(rest)) return; // 周六福, 每周一次
@@ -624,7 +623,7 @@ function findPeriod(s, today) {
 
   // The last 7 days, 最近三个月, the past week
   const since = (n, unit, at) => {
-    const start = toDate(today);
+    const start = dateFromISO(today);
     if (/^[天日d]/.test(unit)) start.setDate(start.getDate() - n + 1);
     else if (/^[周星礼w]/.test(unit)) start.setDate(start.getDate() - 7 * n + 1);
     else start.setMonth(start.getMonth() - n * (/^[月m]/.test(unit) ? 1 : 12), start.getDate() + 1);
@@ -651,7 +650,7 @@ function findPeriod(s, today) {
 
   m = /(上上|上|这|本)个?\s?(?:周|星期|礼拜)|(last|this) week(?![a-z])/.exec(s);
   if (m) {
-    const from = plusDays(dateObjToISO(startOfWeek(toDate(today))), -7 * back(m));
+    const from = plusDays(dateObjToISO(startOfWeek(dateFromISO(today))), -7 * back(m));
     return { unit: "range", from, to: plusDays(from, 6), at: [span(m)] };
   }
   m = /(上上|上|这|本|当)个?月|(last|this) month(?![a-z])/.exec(s);

@@ -14,10 +14,8 @@ import {
   todayISO,
   dateObjToISO,
   currentMonthValue,
-  startOfWeek,
-  startOfMonth,
-  startOfYear,
-  addDays,
+  dateFromISO,
+  daysBetween,
   debounce,
   parsePositiveAmount,
   normalizeText,
@@ -36,19 +34,21 @@ import {
   isComposingKey,
   readSetting,
   saveSetting,
-} from "./utils.js?v=9";
+} from "./utils.js?v=10";
 
-import { createDebts } from "./js/features/debts.js?v=6";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=6";
-import { createGoals } from "./js/features/goals.js?v=7";
-import { createTargets } from "./js/features/targets.js?v=6";
-import { createTemplates } from "./js/features/templates.js?v=7";
-import { createReceipts } from "./js/features/receipts.js?v=7";
-import { createRecurring } from "./js/features/recurring.js?v=6";
-import { createUpcoming } from "./js/features/upcoming.js?v=6";
-import { createAssistant } from "./js/features/assistant.js?v=2";
-import { t, initLang, getLang, setLang, translateDom, locale } from "./js/i18n.js?v=6";
-import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=3";
+import { createDebts } from "./js/features/debts.js?v=7";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=7";
+import { createGoals } from "./js/features/goals.js?v=8";
+import { createTargets } from "./js/features/targets.js?v=7";
+import { createTemplates } from "./js/features/templates.js?v=8";
+import { createReceipts } from "./js/features/receipts.js?v=8";
+import { createRecurring } from "./js/features/recurring.js?v=7";
+import { createUpcoming } from "./js/features/upcoming.js?v=7";
+import { createAssistant } from "./js/features/assistant.js?v=3";
+import { createReport } from "./js/features/report.js?v=1";
+import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpending } from "./js/totals.js?v=1";
+import { t, initLang, getLang, setLang, translateDom, locale } from "./js/i18n.js?v=7";
+import { parseBackup, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=4";
 
 const firestore = firestoreApi();
 const { deleteDoc, doc, getDoc, setDoc, updateDoc, onSnapshot, orderBy, query, serverTimestamp, batch } = firestore;
@@ -131,8 +131,6 @@ const els = {
   todayBtn: document.getElementById("todayBtn"),
   noteSuggestions: document.getElementById("noteSuggestions"),
   duplicateWarning: document.getElementById("duplicateWarning"),
-  quickRepeatSection: null,
-  quickRepeatList: null,
   expenseTrend: document.getElementById("expenseTrend"),
   revenueTrend: document.getElementById("revenueTrend"),
   projectionRow: document.getElementById("projectionRow"),
@@ -233,9 +231,7 @@ let templates = [];
 let debts = [];
 let subscriptions = [];
 
-// Budget notification tracking (avoid repeat alerts in one session)
 let budgetAlertsEnabled = readSetting("accountBook.budgetAlerts") === "on";
-const _notifiedBudgets = new Set();
 
 // Chart.js 4.4.1 (UMD build, MIT licence, unmodified from npm) is served from
 // this site, so charts don't depend on a CDN and work offline once the service
@@ -318,8 +314,10 @@ function applyTheme(theme) {
     themeColorMeta.setAttribute("content", headerBg || (isDark ? "#121826" : "#ffffff"));
   }
 
-  // Update chart colors to match the theme.
+  // The charts take their colours from the theme.
   renderStats();
+  renderTrendChart();
+  renderCashflowChart();
 }
 
 function initTheme() {
@@ -354,26 +352,14 @@ function categoryColor(id) {
   return `hsl(${hue} ${sat}% ${light}%)`;
 }
 
-function budgetMonthRefDate() {
-  const monthValue = els.budgetMonth.value || currentMonthValue();
-  const [y, m] = monthValue.split("-").map((x) => Number(x));
-  const d = new Date(y, (m || 1) - 1, 1);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
+/**
+ * The month a month field holds, or this month. (Where a browser has no month picker, the
+ * field is plain text and holds whatever was typed.)
+ */
+const monthIn = (field) => (/^(19|20)\d\d-(0[1-9]|1[0-2])$/.test(field.value) ? field.value : currentMonthValue());
 
-function budgetReferenceDateForPeriod(budgetPeriod) {
-  if (budgetPeriod !== "month" && budgetPeriod !== "year") return null;
-
-  const monthRefDate = budgetMonthRefDate();
-  if (budgetPeriod === "year") {
-    const yearRefDate = new Date(monthRefDate.getFullYear(), 0, 1);
-    yearRefDate.setHours(0, 0, 0, 0);
-    return yearRefDate;
-  }
-
-  return monthRefDate;
-}
+/** The month chosen on the Budget page, as the date budgets are looked at from. */
+const budgetMonthDate = () => dateFromISO(`${monthIn(els.budgetMonth)}-01`);
 
 /**
  * The first month a monthly budget applies to, as a "YYYY-MM" string. Derived
@@ -390,201 +376,89 @@ function budgetStartMonthValue(category) {
 }
 
 /**
- * Whether a category's budget applies to the month being viewed. A monthly
- * budget only applies from its start month onward: adding a budget this month
- * leaves earlier months untouched (not shown, not counted), while the current
- * and future months keep it. Yearly/lifetime budgets always apply.
+ * Whether a category's budget applies in the month of `date`. A monthly budget applies from
+ * the month it was first set, so one added this month doesn't show up in earlier months.
+ * Yearly and lifetime budgets always apply.
  */
-function isBudgetActiveForReference(category, budgetPeriod, referenceDate) {
-  if ((budgetPeriod || "month") !== "month") return true;
+function isBudgetActive(category, date) {
   const start = budgetStartMonthValue(category);
-  if (!start) return true;
-  const ref = referenceDate || budgetMonthRefDate();
-  return currentMonthValue(ref) >= start;
+  return !start || (category.budgetPeriod || "month") !== "month" || currentMonthValue(date) >= start;
 }
 
 /**
- * Effective budget amount for a category in the period being viewed.
- * Monthly categories carry per-month amounts in `monthlyBudgets` (keyed
- * "YYYY-MM"). A month without its own amount uses the latest earlier month's,
- * so changing October changes October onward but never September. Months
- * before the budget's start month get 0 so a budget added this month doesn't
- * retroactively appear in earlier months. Categories without per-month amounts
- * (and yearly/lifetime budgets) use the base `budget`.
+ * A category's budget in the month of `date`. Monthly categories carry an amount per month
+ * in `monthlyBudgets` (keyed "YYYY-MM"). A month without its own uses the latest earlier
+ * month's, so changing October changes October onward but never September; before its first
+ * month there is no budget (0). Categories saved without amounts per month, and yearly and
+ * lifetime budgets, use the base `budget`.
  */
-function effectiveBudgetFor(category, budgetPeriod, referenceDate) {
-  const base = Number(category?.budget) || 0;
-  if ((budgetPeriod || "month") !== "month") return base;
-  const map = category?.monthlyBudgets;
-  if (map && typeof map === "object") {
-    const ref = referenceDate || budgetMonthRefDate();
-    // Months earlier than when the budget was first set predate it.
-    if (!isBudgetActiveForReference(category, "month", ref)) return 0;
-    const amount = monthlyBudgetFor(map, currentMonthValue(ref));
-    if (amount != null) return amount;
-  }
-  return base;
+function effectiveBudgetFor(category, date) {
+  const base = Number(category.budget) || 0;
+  if ((category.budgetPeriod || "month") !== "month") return base;
+  if (!isBudgetActive(category, date)) return 0;
+  return monthlyBudgetFor(category.monthlyBudgets, currentMonthValue(date)) ?? base;
 }
 
-function budgetRangeForPeriod(budgetPeriod, referenceDate) {
-  if (budgetPeriod === "month") {
-    const ref = referenceDate || new Date();
-    const start = startOfMonth(ref);
-    const endExclusive = new Date(start.getFullYear(), start.getMonth() + 1, 1);
-    return {
-      start,
-      endExclusive,
-      periodLabel: t("Monthly"),
-      scopeLabel: currentMonthValue(start),
-      rangeLabel: `${dateObjToISO(start)} → ${dateObjToISO(addDays(endExclusive, -1))}`,
-    };
-  }
-
-  if (budgetPeriod === "year") {
-    const ref = referenceDate || new Date();
-    const start = startOfYear(ref);
-    const endExclusive = new Date(start.getFullYear() + 1, 0, 1);
-    return {
-      start,
-      endExclusive,
-      periodLabel: t("Yearly"),
-      scopeLabel: String(start.getFullYear()),
-      rangeLabel: `${dateObjToISO(start)} → ${dateObjToISO(addDays(endExclusive, -1))}`,
-    };
-  }
-
-  return {
-    start: null,
-    endExclusive: null,
-    periodLabel: t("Lifetime"),
-    scopeLabel: t("All time"),
-    rangeLabel: t("All records"),
-  };
+/**
+ * Where a category's budget stands in the period that `date` is in: that month, that year
+ * or all time (no `period`). Income in the category (a refund) gives back what was spent.
+ */
+function budgetStatus(category, date) {
+  const unit = category.budgetPeriod || "month";
+  const period = unit === "lifetime" ? null : periodOf(unit, date);
+  const records = recordsIn(period, transactions.filter((tx) => tx.categoryId === category.id));
+  const { expense: spent, revenue: income, net } = sumUp(records);
+  const budget = effectiveBudgetFor(category, date);
+  const used = Math.max(0, roundMoney(spent - income));
+  return { category, unit, period, records, spent, income, net, budget, used, pct: budget > 0 ? (used / budget) * 100 : 0, left: roundMoney(budget + net) };
 }
 
-function isTransactionInBudgetRange(tx, budgetRange) {
-  if (!budgetRange.start || !budgetRange.endExclusive) return true;
-  if (!tx?.dateISO) return false;
+/** Every budget, as it stands now: this month's, this year's, or the lifetime one. */
+const currentBudgets = () => categories.map((c) => budgetStatus(c, new Date())).filter((b) => b.budget > 0);
 
-  const d = new Date(tx.dateISO);
-  return d >= budgetRange.start && d < budgetRange.endExclusive;
+const periodName = (unit) => (unit === "month" ? t("Monthly") : unit === "year" ? t("Yearly") : t("Lifetime"));
+
+/** The category's name, with the period unless that is the month, as elsewhere on the Dashboard. */
+const budgetName = ({ category, unit }) => (unit === "month" ? category.name : `${category.name} · ${periodName(unit)}`);
+
+/** "Over by RM5.00", "Fully used" or "85% used" with the CSS class that goes with it; no text below 80%. */
+function budgetLevel({ budget, used, pct }) {
+  if (pct > 100) return { level: "over", text: t("Over by {amount}", { amount: money(used - budget) }) };
+  if (pct >= 100) return { level: "full", text: t("Fully used") };
+  if (pct >= 80) return { level: "warn", text: t("{pct}% used", { pct: Math.floor(pct) }) };
+  return { level: "ok", text: "" };
 }
 
-function getBudgetTransactions(categoryId, budgetRange) {
-  return transactions
-    .filter((tx) => tx.categoryId === categoryId && isTransactionInBudgetRange(tx, budgetRange))
-    .sort((a, b) => {
-      const ta = a?.dateISO ? new Date(a.dateISO).getTime() : 0;
-      const tb = b?.dateISO ? new Date(b.dateISO).getTime() : 0;
-      return tb - ta;
-    });
-}
+const LEVEL_ICONS = { warn: "zap", full: "check", over: "warn" };
 
-function setStatsRangeLabel(range, start, endExclusive) {
-  if (!els.statsRangeLabel) return;
-  const endInclusive = addDays(endExclusive, -1);
-  const startISO = dateObjToISO(start);
-  const endISO = dateObjToISO(endInclusive);
-  const prefix = range === "week" ? t("Week") : range === "month" ? t("Month") : t("Year");
-  els.statsRangeLabel.textContent = t("{prefix} range: {start} → {end}", { prefix, start: startISO, end: endISO });
-}
-
-
-
-async function renderStatsChart(range, start, endExclusive) {
-  if (!els.statsChart) return;
-
-  // Lazy-load chart library only when needed.
-  let Chart;
-  try {
-    Chart = await ensureChartJs();
-  } catch {
-    // If the CDN is blocked, show a friendly message instead of a blank area.
-    if (statsChartInstance) {
-      statsChartInstance.destroy();
-      statsChartInstance = null;
-    }
-    setStatsChartMessage(t("Chart couldn’t load (network/CDN blocked). Try another network or disable ad-block for this site."));
-    return;
-  }
-
-  // Aggregate expenses by category
-  const categoryTotals = {};
-  let totalExpense = 0;
-
-  for (const tx of transactions) {
-    const d = new Date(tx.dateISO);
-    if (!(d >= start && d < endExclusive)) continue;
+/**
+ * Spending per category, largest first. Records of a deleted category count under the name
+ * they were saved with.
+ */
+function spendingByCategory(records) {
+  const byName = new Map();
+  for (const tx of records) {
     if (tx.type !== "expense") continue;
-
-    const catId = tx.categoryId || "uncategorized";
-    categoryTotals[catId] = (categoryTotals[catId] || 0) + tx.amount;
-    totalExpense += tx.amount;
-  }
-
-  // Prepare data for Chart.js
-  const labels = [];
-  const dataPoints = [];
-  const backgroundColors = [];
-
-  // Helper to get category name
-  const getCatName = (id) => {
-    if (id === "uncategorized") return t("Uncategorized");
-    const c = categories.find((cat) => cat.id === id);
-    if (!c) return null; // deleted category – skip
-    return c.name || t("Unnamed");
-  };
-
-  // Sort categories by amount desc
-  const sortedCatIds = Object.keys(categoryTotals).sort(
-    (a, b) => categoryTotals[b] - categoryTotals[a]
-  );
-
-  // Filter out deleted categories and zero amounts
-  const validCatIds = sortedCatIds.filter((id) => {
-    const name = getCatName(id);
-    return name !== null && categoryTotals[id] > 0;
-  });
-
-  if (validCatIds.length === 0 || totalExpense <= 0) {
-    if (statsChartInstance) {
-      statsChartInstance.destroy();
-      statsChartInstance = null;
+    const name = categoryLabel(tx);
+    if (!byName.has(name)) {
+      byName.set(name, { id: categories.find((c) => c.name === name)?.id ?? tx.categoryId, name, amount: 0 });
     }
-    setStatsChartMessage(t("No expense data in this range."));
+    byName.get(name).amount += tx.amount;
+  }
+  return [...byName.values()].map((c) => ({ ...c, amount: roundMoney(c.amount) })).sort((a, b) => b.amount - a.amount);
+}
+
+const amountsByName = (records) => new Map(spendingByCategory(records).map((c) => [c.name, c.amount]));
+
+/** The doughnut: `spending` as spendingByCategory returns it, adding up to `total`. */
+async function renderStatsChart(spending, total) {
+  const Chart = await ensureChartJs().catch(() => null);
+  statsChartInstance?.destroy();
+  statsChartInstance = null;
+  if (!Chart || !spending.length) {
+    setStatsChartMessage(Chart ? t("No expense data in this range.") : t("Chart unavailable."));
     return;
   }
-
-  const withAlpha = (color, alpha) => {
-    const a = Math.max(0, Math.min(1, alpha));
-    if (!color) return `rgba(0,0,0,${a})`;
-    const c = String(color).trim();
-    if (c.startsWith("rgba(")) {
-      return c.replace(/rgba\(([^,]+),([^,]+),([^,]+),[^\)]+\)/, `rgba($1,$2,$3,${a})`);
-    }
-    if (c.startsWith("hsl(")) {
-      return c.replace(/^hsl\(([^)]+)\)$/, `hsl($1 / ${a})`);
-    }
-    if (c.startsWith("rgb(")) {
-      return c.replace(/rgb\(([^,]+),([^,]+),([^\)]+)\)/, `rgba($1,$2,$3,${a})`);
-    }
-    if (c.startsWith("#") && (c.length === 7 || c.length === 4)) {
-      const hex = c.length === 4 ? `#${c[1]}${c[1]}${c[2]}${c[2]}${c[3]}${c[3]}` : c;
-      const r = parseInt(hex.slice(1, 3), 16);
-      const g = parseInt(hex.slice(3, 5), 16);
-      const b = parseInt(hex.slice(5, 7), 16);
-      return `rgba(${r},${g},${b},${a})`;
-    }
-    return c;
-  };
-
-  // One stable colour per category (not per rank), so a slice keeps its colour
-  // as amounts change and every user category stays distinguishable.
-  validCatIds.forEach((id) => {
-    labels.push(getCatName(id));
-    dataPoints.push(Math.round(categoryTotals[id] * 100) / 100);
-    backgroundColors.push(withAlpha(categoryColor(id), 0.85));
-  });
 
   const text = cssVar("--text", "rgba(255,255,255,0.92)");
   const border = cssVar("--border", "rgba(255,255,255,0.12)");
@@ -593,11 +467,11 @@ async function renderStatsChart(range, start, endExclusive) {
   if (!ctx) return;
 
   const data = {
-    labels,
+    labels: spending.map((c) => c.name),
     datasets: [
       {
-        data: dataPoints,
-        backgroundColor: backgroundColors,
+        data: spending.map((c) => c.amount),
+        backgroundColor: spending.map((c) => categoryColor(c.id).replace(")", " / 0.85)")),
         borderColor: border,
         borderWidth: 1,
       },
@@ -617,18 +491,12 @@ async function renderStatsChart(range, start, endExclusive) {
         callbacks: {
           label: (context) => {
             const val = context.parsed;
-            const pct =
-              totalExpense > 0 ? Math.round((val / totalExpense) * 100) : 0;
-            return `${context.label}: ${money(val)} (${pct}%)`;
+            return `${context.label}: ${money(val)} (${Math.round((val / total) * 100)}%)`;
           },
         },
       },
     },
   };
-
-  if (statsChartInstance) {
-    statsChartInstance.destroy();
-  }
 
   // "Total" and the amount in the doughnut's hole, sized from the hole itself
   // so the amount never runs over the ring, whatever the screen size or total.
@@ -640,7 +508,7 @@ async function renderStatsChart(range, start, endExclusive) {
       const { x, y, innerRadius } = arc.getProps(["x", "y", "innerRadius"], true);
       if (!(innerRadius > 0)) return;
       const c = chart.ctx;
-      const amount = money(totalExpense);
+      const amount = money(total);
       const numberFont = (px) => `700 ${px}px 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace`;
       const maxWidth = innerRadius * 1.6; // stays inside the hole with a margin
       let size = Math.min(28, Math.floor(innerRadius * 0.4));
@@ -671,53 +539,28 @@ async function renderStatsChart(range, start, endExclusive) {
     });
     setStatsChartMessage("");
   } catch {
-    statsChartInstance = null;
-    setStatsChartMessage(t("Chart failed to render. Please refresh and try again."));
+    setStatsChartMessage(t("Chart unavailable."));
   }
 }
 
-function yearsWithRecords() {
-  const set = new Set();
+/** Fills the year list: this year, and every other year that has records. */
+function fillStatsYears() {
+  const thisYear = String(new Date().getFullYear());
+  const found = new Set([thisYear]);
   for (const tx of transactions) {
-    const y = Number(String(tx.dateISO || "").slice(0, 4));
-    if (Number.isFinite(y)) set.add(y);
+    const [, year] = /^((?:19|20)\d\d)-/.exec(tx.dateISO) || [];
+    if (year) found.add(year);
   }
-  return [...set].sort((a, b) => b - a);
-}
-
-function ensureStatsYearOptions() {
-  const years = yearsWithRecords();
-  const prev = els.statsYear.value;
-  els.statsYear.innerHTML = "";
-
-  if (years.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = t("No years yet");
-    opt.disabled = true;
-    opt.selected = true;
-    els.statsYear.appendChild(opt);
-    return;
-  }
-
-  for (const y of years) {
-    const opt = document.createElement("option");
-    opt.value = String(y);
-    opt.textContent = String(y);
-    els.statsYear.appendChild(opt);
-  }
-
-  if (prev && years.includes(Number(prev))) {
-    els.statsYear.value = prev;
-  } else {
-    els.statsYear.value = String(years[0]);
-  }
+  const years = [...found].sort().reverse();
+  if (years.join() === [...els.statsYear.options].map((o) => o.value).join()) return;
+  const chosen = found.has(els.statsYear.value) ? els.statsYear.value : thisYear;
+  els.statsYear.replaceChildren(...years.map((y) => new Option(y, y)));
+  els.statsYear.value = chosen;
 }
 
 function renderBudgetScopeLabel() {
-  const monthValue = els.budgetMonth.value || currentMonthValue();
-  const yearValue = String(budgetMonthRefDate().getFullYear());
-  els.budgetScope.textContent = t("Budget month: {month} • Yearly budgets: {year}", { month: monthValue, year: yearValue });
+  const month = monthIn(els.budgetMonth);
+  els.budgetScope.textContent = t("Budget month: {month} • Yearly budgets: {year}", { month, year: month.slice(0, 4) });
 }
 
 function setStatsInputVisibility() {
@@ -725,29 +568,6 @@ function setStatsInputVisibility() {
   els.statsDateField.hidden = range !== "week";
   els.statsMonthField.hidden = range !== "month";
   els.statsYearField.hidden = range !== "year";
-}
-
-function rangeForUi(range) {
-  if (range === "week") {
-    const anchorISO = els.statsAnchorDate.value || todayISO();
-    const anchor = new Date(anchorISO);
-    const start = startOfWeek(anchor);
-    return { start, endExclusive: addDays(start, 7) };
-  }
-
-  if (range === "month") {
-    const monthValue = els.statsMonth.value || currentMonthValue();
-    const [y, m] = monthValue.split("-").map((x) => Number(x));
-    const start = new Date(y, (m || 1) - 1, 1);
-    start.setHours(0, 0, 0, 0);
-    return { start, endExclusive: new Date(start.getFullYear(), start.getMonth() + 1, 1) };
-  }
-
-  const y = Number(els.statsYear.value);
-  const year = Number.isFinite(y) ? y : new Date().getFullYear();
-  const start = new Date(year, 0, 1);
-  start.setHours(0, 0, 0, 0);
-  return { start, endExclusive: new Date(year + 1, 0, 1) };
 }
 
 // In-memory state
@@ -816,6 +636,7 @@ const recurring = createRecurring(ctx);
 const { renderRecurringRules, addRecurringRule, deleteRecurringRule, runDueRecurring } = recurring;
 const { renderUpcoming } = createUpcoming(ctx);
 const assistant = createAssistant(ctx);
+const report = createReport(ctx);
 
 // Advanced Record List filters
 let filters = {
@@ -1035,33 +856,6 @@ function friendlyDbError(err) {
   return err?.message || t("Operation failed.");
 }
 
-function computeCategoryTotals(categoryId, budgetPeriod, referenceDate) {
-  let spent = 0;
-  let income = 0;
-
-  const budgetRange = budgetRangeForPeriod(budgetPeriod, referenceDate);
-
-  for (const tx of transactions) {
-    if (tx.categoryId !== categoryId) continue;
-    if (!isTransactionInBudgetRange(tx, budgetRange)) continue;
-
-    if (tx.type === "expense") spent += tx.amount;
-    else income += tx.amount;
-  }
-  spent = roundMoney(spent);
-  income = roundMoney(income);
-  return { spent, income, balance: roundMoney(income - spent), budgetRange };
-}
-
-/**
- * How much of a budget is used: spending minus income in the same category
- * (refunds), never below 0. This matches Balance = budget + income − spent, so
- * a card can't show a positive balance and "Over by" at the same time.
- */
-function budgetUsed(spent, income) {
-  return Math.max(0, roundMoney(spent - income));
-}
-
 /**
  * Fills a form's category list, keeping what is chosen (else `preferredId`, else the
  * first). An unchanged list is left alone: replacing its options disturbs a picker that
@@ -1083,6 +877,8 @@ function renderCategorySelect() {
   fillCategorySelect(els.txCategory, lastUsedCategoryId);
 }
 
+const progressColor = { ok: "var(--primary)", warn: "var(--warning)", full: "var(--primary-strong, var(--primary))", over: "var(--danger)" };
+
 function renderCategoriesTable() {
   els.categoryTbody.innerHTML = "";
 
@@ -1093,74 +889,39 @@ function renderCategoriesTable() {
     return;
   }
 
+  const date = budgetMonthDate();
   let renderedCount = 0;
   for (const c of categories) {
-    const period = c.budgetPeriod || "month";
-    const referenceDate = budgetReferenceDateForPeriod(period);
     // A monthly budget added later shouldn't appear in months before it existed.
-    if (!isBudgetActiveForReference(c, period, referenceDate)) continue;
+    if (!isBudgetActive(c, date)) continue;
     renderedCount += 1;
-    const { spent, income, balance } = computeCategoryTotals(
-      c.id,
-      period,
-      referenceDate
-    );
-    const budgetAmount = effectiveBudgetFor(c, period, referenceDate);
-    const effectiveBudgetBalance = roundMoney(budgetAmount + balance);
-    const used = budgetUsed(spent, income);
-
-    const periodLabel =
-      period === "month"
-        ? t("Monthly")
-        : period === "year"
-          ? t("Yearly")
-          : t("Lifetime");
-
-    const hasBudget = budgetAmount > 0;
-    // Raw (uncapped) percentage so we can tell "fully used" (=100%) apart from "over" (>100%).
-    const rawUsedPct = hasBudget ? (used / (budgetAmount || 1)) * 100 : 0;
-    const budgetUsedPct = Math.min(rawUsedPct, 100); // for the progress bar width
-    const overAmount = roundMoney(used - budgetAmount);
-    let statusClass = 'budget-ok';
-    let statusLabel = '';
-    if (hasBudget && used > 0) {
-      if (rawUsedPct > 100) {
-        statusClass = 'budget-over';
-        statusLabel = `<span class="budget-badge over">${t("Over by {amount}", { amount: money(overAmount) })}</span>`;
-      } else if (rawUsedPct >= 100) {
-        statusClass = 'budget-full';
-        statusLabel = `<span class="budget-badge full">${t("Fully used")}</span>`;
-      } else if (rawUsedPct >= 80) {
-        statusClass = 'budget-warn';
-        statusLabel = `<span class="budget-badge warn">${t("{pct}% used", { pct: Math.round(rawUsedPct) })}</span>`;
-      }
-    }
-
-    const progressColor = rawUsedPct > 100 ? 'var(--danger)' : rawUsedPct >= 100 ? 'var(--primary-strong, var(--primary))' : rawUsedPct >= 80 ? 'var(--warning)' : 'var(--primary)';
-    const pctDisplay = hasBudget ? Math.round(rawUsedPct) : 0;
-    const net = balance;
+    const status = budgetStatus(c, date);
+    const { unit, budget, spent, income, net, left, pct } = status;
+    const { level, text: levelText } = budgetLevel(status);
+    const hasBudget = budget > 0;
 
     const tr = document.createElement("tr");
     tr.dataset.categoryId = c.id;
-    tr.classList.add("clickable-row", statusClass, "budget-card-row");
+    tr.classList.add("clickable-row", `budget-${level}`, "budget-card-row");
     tr.tabIndex = 0;
     tr.setAttribute("aria-label", t("{name} budget. Press Enter to view records.", { name: c.name }));
     if (c.id === activeCategoryId) tr.classList.add("selected");
 
+    // Rounded away from 100: "100%" means exactly used up.
     const progressHtml = hasBudget ? `
           <div class="budget-progress-wrap">
             <div class="budget-progress-bar">
-              <div class="budget-progress-fill" style="width:${Math.round(budgetUsedPct)}%;background:${progressColor}"></div>
+              <div class="budget-progress-fill" style="width:${Math.min(pct, 100)}%;background:${progressColor[level]}"></div>
             </div>
-            <div class="budget-progress-label">${pctDisplay}%</div>
+            <div class="budget-progress-label">${pct < 100 ? Math.floor(pct) : Math.ceil(pct)}%</div>
           </div>` : '';
 
     const statsHtml = hasBudget ? `
           <div class="budget-card-stats">
-            <div class="budget-stat"><span class="budget-stat-label">${t("Budget")}</span><span class="budget-stat-val">${money(budgetAmount)}</span></div>
+            <div class="budget-stat"><span class="budget-stat-label">${t("Budget")}</span><span class="budget-stat-val">${money(budget)}</span></div>
             <div class="budget-stat"><span class="budget-stat-label">${t("Spent")}</span><span class="budget-stat-val val-negative">${money(spent)}</span></div>
             <div class="budget-stat"><span class="budget-stat-label">${t("Income")}</span><span class="budget-stat-val val-positive">${money(income)}</span></div>
-            <div class="budget-stat"><span class="budget-stat-label">${t("Balance")}</span><span class="budget-stat-val ${effectiveBudgetBalance > 0 ? 'val-positive' : effectiveBudgetBalance < 0 ? 'val-negative' : ''}">${money(effectiveBudgetBalance)}</span></div>
+            <div class="budget-stat"><span class="budget-stat-label">${t("Balance")}</span><span class="budget-stat-val ${left > 0 ? 'val-positive' : left < 0 ? 'val-negative' : ''}">${money(left)}</span></div>
           </div>` : `
           <div class="budget-card-stats budget-card-stats-3">
             <div class="budget-stat"><span class="budget-stat-label">${t("Spent")}</span><span class="budget-stat-val val-negative">${money(spent)}</span></div>
@@ -1172,8 +933,8 @@ function renderCategoriesTable() {
       <td colspan="7" class="budget-card-cell">
         <div class="budget-card-inner">
           <div class="budget-card-top">
-            <div class="budget-card-name">${escapeHtml(c.name)} ${statusLabel}${!hasBudget ? `<span class="budget-badge no-limit">${t("NO LIMIT")}</span>` : ''}</div>
-            <div class="budget-card-period">${escapeHtml(periodLabel)}</div>
+            <div class="budget-card-name">${escapeHtml(c.name)} ${levelText ? `<span class="budget-badge ${level}">${levelText}</span>` : ''}${!hasBudget ? `<span class="budget-badge no-limit">${t("NO LIMIT")}</span>` : ''}</div>
+            <div class="budget-card-period">${periodName(unit)}</div>
           </div>
           ${progressHtml}
           ${statsHtml}
@@ -1344,75 +1105,37 @@ function renderTransactionsTable() {
 // on screen; switching to it draws it with the latest data.
 function renderStats() {
   if (document.body.dataset.view !== "stats") return;
-  const range = els.statsRange.value;
-  const { start, endExclusive } = rangeForUi(range);
+  const unit = els.statsRange.value;
+  const day =
+    unit === "week" ? els.statsAnchorDate.value || todayISO()
+    : unit === "month" ? `${monthIn(els.statsMonth)}-01`
+    : `${els.statsYear.value}-01-01`;
+  const period = periodOf(unit, dateFromISO(day));
+  const records = recordsIn(period, transactions);
+  const { expense, revenue, net } = sumUp(records);
+  const before = sumUp(recordsIn(periodBefore(unit, period), transactions));
+  const spending = spendingByCategory(records);
 
-  setStatsRangeLabel(range, start, endExclusive);
-  // Chart updates async (doesn't block the rest of the UI).
-  renderStatsChart(range, start, endExclusive);
-
-  const byCategory = new Map();
-  let totalExpense = 0;
-  let totalRevenue = 0;
-
-  for (const tx of transactions) {
-    const d = new Date(tx.dateISO);
-    if (!(d >= start && d < endExclusive)) continue;
-
-    const entry = byCategory.get(tx.categoryId) || {
-      categoryId: tx.categoryId || "uncategorized",
-      categoryName: categoryLabel(tx),
-      expense: 0,
-      revenue: 0,
-    };
-
-    if (tx.type === "expense") {
-      entry.expense += tx.amount;
-      totalExpense += tx.amount;
-    } else {
-      entry.revenue += tx.amount;
-      totalRevenue += tx.amount;
-    }
-
-    byCategory.set(tx.categoryId, entry);
-  }
-
-  els.totalExpense.textContent = money(totalExpense);
+  const prefix = unit === "week" ? t("Week") : unit === "month" ? t("Month") : t("Year");
+  els.statsRangeLabel.textContent = t("{prefix} range: {start} → {end}", { prefix, start: period.from, end: period.to });
+  els.totalExpense.textContent = money(expense);
   els.totalExpense.className = 'stat-value val-negative';
-  els.totalRevenue.textContent = money(totalRevenue);
+  els.totalRevenue.textContent = money(revenue);
   els.totalRevenue.className = 'stat-value val-positive';
-  const net = totalRevenue - totalExpense;
   els.netTotal.textContent = money(net);
   els.netTotal.className = `stat-value ${net > 0 ? 'val-positive' : net < 0 ? 'val-negative' : ''}`;
 
-  renderTrend(range, start, endExclusive);
-  renderProjection(range, start, endExclusive);
+  renderTrend(els.expenseTrend, expense, before.expense, { upIsGood: false });
+  renderTrend(els.revenueTrend, revenue, before.revenue, { upIsGood: true });
+  renderProjection(period);
 
-  els.statsTbody.innerHTML = "";
-
-  const rows = [...byCategory.values()].sort((a, b) => {
-    const netA = a.revenue - a.expense;
-    const netB = b.revenue - b.expense;
-    return Math.abs(netB) - Math.abs(netA);
-  });
-
-  if (rows.length === 0) {
-    els.statsTbody.innerHTML = `<div class="muted small">${t("No records in this range.")}</div>`;
-    return;
-  }
-
-  rows.forEach((r) => {
-    const dotColor = categoryColor(r.categoryId);
-    const netVal = r.revenue - r.expense;
-    const chip = document.createElement("div");
-    chip.className = "stats-cat-chip";
-    chip.innerHTML = `
-      <span class="cat-dot" style="background:${dotColor}"></span>
-      <span class="cat-chip-name">${escapeHtml(r.categoryName)}</span>
-      <span class="cat-chip-amount">${money(r.expense)}</span>
-    `;
-    els.statsTbody.appendChild(chip);
-  });
+  // Chart updates async (doesn't block the rest of the UI). The chips below it are its legend.
+  renderStatsChart(spending, expense);
+  els.statsTbody.innerHTML = spending.map((c) => `<div class="stats-cat-chip">
+      <span class="cat-dot" style="background:${categoryColor(c.id)}"></span>
+      <span class="cat-chip-name">${escapeHtml(c.name)}</span>
+      <span class="cat-chip-amount">${money(c.amount)}</span>
+    </div>`).join("") || `<div class="muted small">${t("No expense data in this range.")}</div>`;
 }
 
 // The launch screen (index.html) stays up until this says the first screen is
@@ -1438,9 +1161,10 @@ function renderAll() {
     renderTransactionsTable();
     syncBudgetRecordsModal();
     renderStats();
+    renderInsights();
     updateNoteSuggestions();
-    renderQuickRepeat();
     renderDashboard();
+    sendBudgetAlerts();
     renderSavingsGoals();
     renderTargets();
     renderRecurringRules();
@@ -1560,8 +1284,7 @@ function startListenersForUser(userId) {
       setAppError(t("This record was deleted on another device."));
     }
 
-    ensureStatsYearOptions();
-    renderBudgetScopeLabel();
+    fillStatsYears();
     renderAll();
     // Queued after renderAll's frame, so the records are drawn when the logo goes.
     requestAnimationFrame(signalAppReady);
@@ -1668,8 +1391,7 @@ function addCategory() {
   // Monthly budgets are stored per-month so history is preserved: the amount
   // entered applies to the currently-selected Budget month.
   if (budgetPeriod === "month") {
-    const monthValue = els.budgetMonth.value || currentMonthValue();
-    docData.monthlyBudgets = { [monthValue]: roundedBudget };
+    docData.monthlyBudgets = { [monthIn(els.budgetMonth)]: roundedBudget };
   }
   saveInBackground(setDoc(doc(categoriesCol), docData));
 
@@ -1699,7 +1421,7 @@ function updateCategory() {
   // `budget` only changes when the category wasn't monthly before, so earlier months
   // stay as they were.
   if (budgetPeriod === "month") {
-    const monthValue = els.budgetMonth.value || currentMonthValue();
+    const monthValue = monthIn(els.budgetMonth);
     patch[`monthlyBudgets.${monthValue}`] = roundedBudget;
     const before = categories.find((x) => x.id === editingCategoryId);
     if (before && (before.budgetPeriod || "month") === "month") {
@@ -1726,7 +1448,7 @@ function startCategoryEdit(id) {
   els.categoryName.value = c.name || "";
   // Prefill with the budget effective for the currently-selected month, so
   // editing a monthly category reflects that specific month's amount.
-  els.categoryBudget.value = String(effectiveBudgetFor(c, period, budgetReferenceDateForPeriod(period)));
+  els.categoryBudget.value = String(effectiveBudgetFor(c, budgetMonthDate()));
   els.categoryPeriod.value = period;
   if (els.categorySubmitBtn) els.categorySubmitBtn.textContent = t("Save");
   if (els.cancelCategoryEdit) els.cancelCategoryEdit.hidden = false;
@@ -1747,9 +1469,8 @@ function updateCategoryBudgetHint() {
   if (!els.categoryBudgetHint) return;
   const period = els.categoryPeriod ? els.categoryPeriod.value : "month";
   if (period === "month") {
-    const monthValue = els.budgetMonth.value || currentMonthValue();
     els.categoryBudgetHint.textContent =
-      t("Budget applies to {month}. Change “Budget month” below to set a different amount for another month.", { month: monthValue });
+      t("Budget applies to {month}. Change “Budget month” below to set a different amount for another month.", { month: monthIn(els.budgetMonth) });
   } else if (period === "year") {
     els.categoryBudgetHint.textContent = t("Yearly budget applies to the whole year.");
   } else {
@@ -1759,11 +1480,9 @@ function updateCategoryBudgetHint() {
 
 /** When editing a monthly category, reload the Budget input for the selected month. */
 function refreshEditingBudgetField() {
-  if (!editingCategoryId) return;
-  if (!els.categoryPeriod || els.categoryPeriod.value !== "month") return;
   const c = categories.find((x) => x.id === editingCategoryId);
-  if (!c) return;
-  els.categoryBudget.value = String(effectiveBudgetFor(c, "month", budgetMonthRefDate()));
+  if (!c || (c.budgetPeriod || "month") !== "month" || els.categoryPeriod.value !== "month") return;
+  els.categoryBudget.value = String(effectiveBudgetFor(c, budgetMonthDate()));
 }
 
 // Deletes the category only: its records stay, under its name.
@@ -1943,23 +1662,14 @@ function renderBudgetRecordsModal(category) {
     return;
   }
 
-  const period = category.budgetPeriod || "month";
-  const referenceDate = budgetReferenceDateForPeriod(period);
-  const { spent, income, balance, budgetRange } = computeCategoryTotals(
-    category.id,
-    period,
-    referenceDate
-  );
-  const budgetAmount = effectiveBudgetFor(category, period, referenceDate);
-  const effectiveBudgetBalance = budgetAmount + balance;
-  const allBudgetTransactions = getBudgetTransactions(category.id, budgetRange);
-  const recordLabel = allBudgetTransactions.length === 1 ? t("1 record") : t("{n} records", { n: allBudgetTransactions.length });
-  const hasBudget = budgetAmount > 0;
-  const summaryValue = hasBudget ? effectiveBudgetBalance : balance;
+  const { unit, period, records, spent, income, net, budget, left } = budgetStatus(category, budgetMonthDate());
+  const recordLabel = records.length === 1 ? t("1 record") : t("{n} records", { n: records.length });
+  const hasBudget = budget > 0;
+  const summaryValue = hasBudget ? left : net;
   const summaryItems = [
     {
       label: t("Budget"),
-      value: hasBudget ? money(budgetAmount) : t("No limit"),
+      value: hasBudget ? money(budget) : t("No limit"),
       className: "",
     },
     {
@@ -1980,7 +1690,7 @@ function renderBudgetRecordsModal(category) {
   ];
 
   els.budgetRecordsTitle.textContent = t("{name} Records", { name: category.name });
-  els.budgetRecordsMeta.textContent = `${budgetRange.periodLabel} • ${budgetRange.rangeLabel} • ${recordLabel}`;
+  els.budgetRecordsMeta.textContent = `${periodName(unit)} • ${period ? `${period.from} → ${period.to}` : t("All records")} • ${recordLabel}`;
   els.budgetRecordsSummary.innerHTML = `
     <div class="budget-card-stats">
       ${summaryItems
@@ -1996,10 +1706,11 @@ function renderBudgetRecordsModal(category) {
     </div>
   `;
 
-  // Filter by search term and date
+  // Newest first, filtered by search term and date
   const term = budgetRecordsSearchTerm.toLowerCase();
   const dateFilter = budgetRecordsDateFilter;
-  const filtered = allBudgetTransactions.filter((tx) => {
+  const newestFirst = [...records].sort((a, b) => (a.dateISO < b.dateISO ? 1 : a.dateISO > b.dateISO ? -1 : 0));
+  const filtered = newestFirst.filter((tx) => {
     if (term) {
       const note = (tx.note || "").toLowerCase();
       const date = (tx.dateISO || "").toLowerCase();
@@ -2210,89 +1921,26 @@ function updateNoteSuggestions() {
   }
 }
 
-function renderQuickRepeat() {
-  /* Quick repeat removed */
-  return;
+/** "↑ 20% vs prev" next to a total: compared with the week, month or year before. */
+function renderTrend(el, now, before, { upIsGood }) {
+  const change = before ? Math.round(((now - before) / before) * 100) : Math.sign(now);
+  const arrow = change > 0 ? "↑" : change < 0 ? "↓" : "→";
+  el.textContent = before ? t("{arrow} {pct}% vs prev", { arrow, pct: Math.abs(change) }) : now ? `${arrow} ${t("new")}` : "";
+  el.className = `trend-label muted small ${!change ? "" : (change > 0) === upIsGood ? "trend-down" : "trend-up"}`;
 }
 
-function computeTrend(range, start, endExclusive) {
-  // Calculate the previous period of same length
-  const durationMs = endExclusive.getTime() - start.getTime();
-  const prevStart = new Date(start.getTime() - durationMs);
-  const prevEnd = start;
+/** Where this month is heading; only shown for the current month. */
+function renderProjection(period) {
+  const today = todayISO();
+  const month = periodOf("month", dateFromISO(today));
+  els.projectionRow.hidden = period.from !== month.from || period.to !== month.to;
+  if (els.projectionRow.hidden) return;
 
-  let curExp = 0, curRev = 0, prevExp = 0, prevRev = 0;
-  for (const tx of transactions) {
-    const d = new Date(tx.dateISO);
-    if (d >= start && d < endExclusive) {
-      if (tx.type === "expense") curExp += tx.amount;
-      else curRev += tx.amount;
-    } else if (d >= prevStart && d < prevEnd) {
-      if (tx.type === "expense") prevExp += tx.amount;
-      else prevRev += tx.amount;
-    }
-  }
-  return { curExp: roundMoney(curExp), curRev: roundMoney(curRev), prevExp: roundMoney(prevExp), prevRev: roundMoney(prevRev) };
-}
-
-function renderTrend(range, start, endExclusive) {
-  if (!els.expenseTrend || !els.revenueTrend) return;
-  const { curExp, curRev, prevExp, prevRev } = computeTrend(range, start, endExclusive);
-
-  const formatTrend = (cur, prev) => {
-    if (prev === 0 && cur === 0) return { text: "", cls: "" };
-    if (prev === 0) return { text: `↑ ${t("new")}`, cls: "trend-up" };
-    const pct = ((cur - prev) / prev) * 100;
-    const arrow = pct > 0 ? "↑" : pct < 0 ? "↓" : "→";
-    return {
-      text: t("{arrow} {pct}% vs prev", { arrow, pct: Math.abs(pct).toFixed(0) }),
-      cls: pct > 0 ? "trend-up" : pct < 0 ? "trend-down" : "",
-    };
-  };
-
-  const expT = formatTrend(curExp, prevExp);
-  els.expenseTrend.textContent = expT.text;
-  els.expenseTrend.className = `trend-label muted small ${expT.cls}`;
-
-  // For revenue, up is good (flip colors)
-  const revT = formatTrend(curRev, prevRev);
-  els.revenueTrend.textContent = revT.text;
-  els.revenueTrend.className = `trend-label muted small ${revT.cls === "trend-up" ? "trend-down" : revT.cls === "trend-down" ? "trend-up" : ""}`;
-}
-
-function renderProjection(range, start, endExclusive) {
-  if (!els.projectionRow) return;
-  // Only show projection for monthly range and current month
-  if (range !== "month") {
-    els.projectionRow.hidden = true;
-    return;
-  }
-  const now = new Date();
-  const isCurrentMonth = start.getFullYear() === now.getFullYear() && start.getMonth() === now.getMonth();
-  if (!isCurrentMonth) {
-    els.projectionRow.hidden = true;
-    return;
-  }
-  els.projectionRow.hidden = false;
-
-  const dayOfMonth = now.getDate();
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const remaining = daysInMonth - dayOfMonth;
-
-  let totalExp = 0;
-  for (const tx of transactions) {
-    const d = new Date(tx.dateISO);
-    if (d >= start && d < endExclusive && tx.type === "expense") {
-      totalExp += tx.amount;
-    }
-  }
-
-  const dailyAvg = dayOfMonth > 0 ? totalExp / dayOfMonth : 0;
-  const projected = totalExp + dailyAvg * remaining;
-
-  if (els.dailyAvgExpense) els.dailyAvgExpense.textContent = money(dailyAvg);
-  if (els.projectedExpense) els.projectedExpense.textContent = `~${money(projected)}`;
-  if (els.daysLeft) els.daysLeft.textContent = t("{n} days", { n: remaining });
+  const soFar = sumUp(recordsIn({ from: month.from, to: today }, transactions)).expense;
+  const daysLeft = daysBetween(today, month.to);
+  els.dailyAvgExpense.textContent = money(soFar / dateFromISO(today).getDate());
+  els.projectedExpense.textContent = `~${money(forecastSpending(transactions, today))}`;
+  els.daysLeft.textContent = daysLeft === 1 ? t("1 day") : t("{n} days", { n: daysLeft });
 }
 
 function checkDuplicate() {
@@ -2392,121 +2040,87 @@ function updateAutoCategorySuggestion() {
 }
 
 /* ─── Spending Insights ─── */
-function generateInsights() {
-  if (!els.insightsContent) return;
+function renderInsights() {
+  if (document.body.dataset.view !== "insights") return;
   if (transactions.length === 0) {
     els.insightsContent.innerHTML = `<div class="muted">${t("Add some records to see insights.")}</div>`;
     return;
   }
 
   const now = new Date();
-  const thisMonth = currentMonthValue(now);
-  const lastMonth = currentMonthValue(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-
-  // Current month transactions
-  const curMonthTxs = transactions.filter((t) => t.dateISO && t.dateISO.substring(0, 7) === thisMonth);
-  const prevMonthTxs = transactions.filter((t) => t.dateISO && t.dateISO.substring(0, 7) === lastMonth);
-
-  let curExpense = 0, curRevenue = 0, prevExpense = 0, prevRevenue = 0;
-  const catSpend = new Map();
-
-  for (const tx of curMonthTxs) {
-    if (tx.type === "expense") {
-      curExpense += tx.amount;
-      catSpend.set(categoryLabel(tx), (catSpend.get(categoryLabel(tx)) || 0) + tx.amount);
-    } else {
-      curRevenue += tx.amount;
-    }
-  }
-  for (const tx of prevMonthTxs) {
-    if (tx.type === "expense") prevExpense += tx.amount;
-    else prevRevenue += tx.amount;
-  }
-  curExpense = roundMoney(curExpense);
-  curRevenue = roundMoney(curRevenue);
-  prevExpense = roundMoney(prevExpense);
-  prevRevenue = roundMoney(prevRevenue);
-
+  const month = periodOf("month", now);
+  const records = recordsIn(month, transactions);
+  const { expense, revenue, net } = sumUp(records);
+  const before = sumUp(recordsIn(periodBefore("month", month), transactions));
   const cards = [];
-  const netCur = curRevenue - curExpense;
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const dayOfMonth = now.getDate();
-  const dailyAvg = dayOfMonth > 0 ? curExpense / dayOfMonth : 0;
-  const projected = dailyAvg * daysInMonth;
-  const monthName = now.toLocaleDateString(locale(), { month: "long" });
 
   // 1. Friendly headline
   let heroSub, heroIcon;
-  if (curExpense === 0 && curRevenue === 0) {
+  if (expense === 0 && revenue === 0) {
     heroSub = t("Nothing logged this month yet — add a record to get started!");
     heroIcon = "edit";
-  } else if (netCur >= 0) {
-    heroSub = t("You're up {amount} so far — nice going!", { amount: `<b class="insight-good">${money(netCur)}</b>` });
+  } else if (net >= 0) {
+    heroSub = t("You're up {amount} so far — nice going!", { amount: `<b class="insight-good">${money(net)}</b>` });
     heroIcon = "up";
   } else {
-    heroSub = t("You've spent {amount} more than you earned this month.", { amount: `<b class="insight-warn">${money(-netCur)}</b>` });
+    heroSub = t("You've spent {amount} more than you earned this month.", { amount: `<b class="insight-warn">${money(-net)}</b>` });
     heroIcon = "down";
   }
   cards.push(`<div class="insight-hero">
     <div class="insight-hero-emoji">${icon(heroIcon)}</div>
     <div>
-      <div class="insight-hero-title">${t("Your {month} so far", { month: escapeHtml(monthName) })}</div>
+      <div class="insight-hero-title">${t("Your {month} so far", { month: now.toLocaleDateString(locale(), { month: "long" }) })}</div>
       <div class="insight-hero-sub">${heroSub}</div>
     </div>
   </div>`);
 
   // Nothing more to show if the month is empty
-  if (curExpense === 0 && curRevenue === 0) {
+  if (expense === 0 && revenue === 0) {
     els.insightsContent.innerHTML = cards.join("");
     return;
   }
 
   // 2. Overview tiles
-  const projLine = (dayOfMonth < daysInMonth && curExpense > 0)
-    ? `<div class="insight-line muted small">${icon("up", "icon-sm")} ${t("On track to spend about {projected} by month-end (≈ {daily}/day).", { projected: `<b>${money(projected)}</b>`, daily: money(dailyAvg) })}</div>`
+  const today = dateObjToISO(now);
+  const soFar = sumUp(records.filter((tx) => tx.dateISO <= today)).expense;
+  const projLine = today < month.to && soFar > 0
+    ? `<div class="insight-line muted small">${icon("up", "icon-sm")} ${t("On track to spend about {projected} by month-end ({daily} a day so far).", { projected: `<b>${money(forecastSpending(records, today))}</b>`, daily: money(soFar / now.getDate()) })}</div>`
     : "";
   cards.push(`<div class="insight-card">
     <div class="insight-tiles">
-      <div class="insight-tile"><span class="insight-tile-label">${icon("down", "icon-sm")} ${t("Spent")}</span><span class="insight-tile-value insight-warn">${money(curExpense)}</span></div>
-      <div class="insight-tile"><span class="insight-tile-label">${icon("up", "icon-sm")} ${t("Earned")}</span><span class="insight-tile-value insight-good">${money(curRevenue)}</span></div>
-      <div class="insight-tile"><span class="insight-tile-label">${icon("gem", "icon-sm")} ${t("Net")}</span><span class="insight-tile-value ${netCur >= 0 ? 'insight-good' : 'insight-warn'}">${money(netCur)}</span></div>
+      <div class="insight-tile"><span class="insight-tile-label">${icon("down", "icon-sm")} ${t("Spent")}</span><span class="insight-tile-value insight-warn">${money(expense)}</span></div>
+      <div class="insight-tile"><span class="insight-tile-label">${icon("up", "icon-sm")} ${t("Earned")}</span><span class="insight-tile-value insight-good">${money(revenue)}</span></div>
+      <div class="insight-tile"><span class="insight-tile-label">${icon("gem", "icon-sm")} ${t("Net")}</span><span class="insight-tile-value ${net >= 0 ? 'insight-good' : 'insight-warn'}">${money(net)}</span></div>
     </div>
     ${projLine}
   </div>`);
 
   // 3. vs Last month — compact chips
-  if (prevExpense > 0 || prevRevenue > 0) {
-    const chip = (label, change, higherIsBad) => {
-      const flat = Math.abs(change) < 0.05;
-      const up = change > 0;
-      const arrow = flat ? "→" : up ? "↑" : "↓";
-      const cls = flat ? "" : (up !== higherIsBad ? "insight-good" : "insight-warn");
-      const word = flat ? t("about the same") : t(up ? "{pct}% more" : "{pct}% less", { pct: Math.abs(change).toFixed(0) });
+  if (before.expense > 0 || before.revenue > 0) {
+    const chip = (label, current, previous, higherIsBad) => {
+      if (!current && !previous) return "";
+      const change = previous ? Math.round(((current - previous) / previous) * 100) : Math.sign(current);
+      const arrow = change === 0 ? "→" : change > 0 ? "↑" : "↓";
+      const cls = change === 0 ? "" : (change > 0) !== higherIsBad ? "insight-good" : "insight-warn";
+      const word = !previous ? t("(none last month)") : change === 0 ? t("about the same") : t(change > 0 ? "{pct}% more" : "{pct}% less", { pct: Math.abs(change) });
       return `<div class="insight-chip ${cls}"><span class="insight-chip-arrow">${arrow}</span> ${label} ${word}</div>`;
     };
-    const expChange = prevExpense > 0 ? ((curExpense - prevExpense) / prevExpense * 100) : 0;
-    const revChange = prevRevenue > 0 ? ((curRevenue - prevRevenue) / prevRevenue * 100) : 0;
     cards.push(`<div class="insight-card">
       <h4>${icon("up", "icon-sm")} ${t("Compared to last month")}</h4>
       <div class="insight-chips">
-        ${chip(t("spending"), expChange, true)}
-        ${chip(t("income"), revChange, false)}
+        ${chip(t("spending"), expense, before.expense, true)}
+        ${chip(t("income"), revenue, before.revenue, false)}
       </div>
     </div>`);
   }
 
   // 4. Where your money went — bars
-  if (catSpend.size > 0) {
-    const sorted = [...catSpend.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-    const maxAmount = sorted[0][1] || 1;
-    const bars = sorted.map(([name, amount]) => {
-      const pctTotal = curExpense > 0 ? Math.round(amount / curExpense * 100) : 0;
-      const barW = Math.round(amount / maxAmount * 100);
-      return `<div class="insight-bar-row">
-        <div class="insight-bar-head"><span>${escapeHtml(name)}</span><span class="muted">${money(amount)} · ${pctTotal}%</span></div>
-        <div class="insight-bar-track"><div class="insight-bar-fill" style="width:${barW}%"></div></div>
-      </div>`;
-    }).join("");
+  const spending = spendingByCategory(records);
+  if (spending.length > 0) {
+    const bars = spending.slice(0, 5).map(({ name, amount }) => `<div class="insight-bar-row">
+        <div class="insight-bar-head"><span>${escapeHtml(name)}</span><span class="muted">${money(amount)} · ${Math.round((amount / expense) * 100)}%</span></div>
+        <div class="insight-bar-track"><div class="insight-bar-fill" style="width:${Math.round((amount / spending[0].amount) * 100)}%"></div></div>
+      </div>`).join("");
     cards.push(`<div class="insight-card">
       <h4>${icon("trophy", "icon-sm")} ${t("Where your money went")}</h4>
       <div class="insight-bars">${bars}</div>
@@ -2514,27 +2128,13 @@ function generateInsights() {
   }
 
   // 5. Budgets to watch — progress rows
-  const budgetAlerts = [];
-  const thisMonthRef = new Date(now.getFullYear(), now.getMonth(), 1);
-  for (const cat of categories) {
-    if ((cat.budgetPeriod || "month") !== "month") continue;
-    const budgetAmount = effectiveBudgetFor(cat, "month", thisMonthRef);
-    if (!budgetAmount || budgetAmount <= 0) continue;
-    const catTxs = curMonthTxs.filter((t) => t.categoryId === cat.id);
-    const spent = budgetUsed(
-      catTxs.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount, 0),
-      catTxs.filter((t) => t.type !== "expense").reduce((s, t) => s + t.amount, 0)
-    );
-    const pct = (spent / budgetAmount) * 100;
-    if (pct >= 80) budgetAlerts.push({ name: cat.name, spent, budget: budgetAmount, pct });
-  }
-  if (budgetAlerts.length > 0) {
-    const rows = budgetAlerts.map((a) => {
-      const over = a.pct > 100;
-      const badge = over ? `${icon("warn", "icon-sm")} ${t("Over by {amount}", { amount: money(a.spent - a.budget) })}` : a.pct >= 100 ? `${icon("check", "icon-sm")} ${t("Fully used")}` : `${icon("zap", "icon-sm")} ${a.pct.toFixed(0)}%`;
+  const toWatch = currentBudgets().filter((b) => b.pct >= 80);
+  if (toWatch.length > 0) {
+    const rows = toWatch.map((b) => {
+      const { level, text } = budgetLevel(b);
       return `<div class="insight-bar-row">
-        <div class="insight-bar-head"><span>${escapeHtml(a.name)}</span><span class="${over ? 'insight-warn' : 'insight-highlight'}">${badge}</span></div>
-        <div class="insight-bar-track"><div class="insight-bar-fill ${over ? 'over' : ''}" style="width:${Math.min(100, a.pct)}%"></div></div>
+        <div class="insight-bar-head"><span>${escapeHtml(budgetName(b))}</span><span class="${level === "over" ? 'insight-warn' : 'insight-highlight'}">${icon(LEVEL_ICONS[level], "icon-sm")} ${text}</span></div>
+        <div class="insight-bar-track"><div class="insight-bar-fill ${level === "over" ? 'over' : ''}" style="width:${Math.min(100, b.pct)}%"></div></div>
       </div>`;
     }).join("");
     cards.push(`<div class="insight-card">
@@ -2544,22 +2144,17 @@ function generateInsights() {
   }
 
   // 6. Habit — one friendly line
-  const weekday = { total: 0, count: 0 };
-  const weekend = { total: 0, count: 0 };
-  for (const tx of curMonthTxs) {
-    if (tx.type !== "expense") continue;
-    const day = new Date(tx.dateISO).getDay();
-    const bucket = (day === 0 || day === 6) ? weekend : weekday;
-    bucket.total += tx.amount;
-    bucket.count++;
-  }
-  if (weekday.count > 0 && weekend.count > 0) {
-    const wdAvg = weekday.total / weekday.count;
-    const weAvg = weekend.total / weekend.count;
-    const moreWeekend = weAvg > wdAvg;
+  const average = (isWeekend) => {
+    const amounts = records.filter((tx) => tx.type === "expense" && [0, 6].includes(dateFromISO(tx.dateISO).getDay()) === isWeekend).map((tx) => tx.amount);
+    return amounts.length ? roundMoney(amounts.reduce((sum, a) => sum + a, 0) / amounts.length) : 0;
+  };
+  const weekdays = average(false);
+  const weekends = average(true);
+  if (weekdays && weekends && weekdays !== weekends) {
+    const moreWeekend = weekends > weekdays;
     cards.push(`<div class="insight-card">
       <h4>${icon("calendar", "icon-sm")} ${t("Your habit")}</h4>
-      <div class="insight-line">${t("You spend more on {days} — about {avg} per transaction vs {other}.", { days: `<strong>${t(moreWeekend ? "weekends" : "weekdays")}</strong>`, avg: `<b class="insight-highlight">${money(moreWeekend ? weAvg : wdAvg)}</b>`, other: money(moreWeekend ? wdAvg : weAvg) })}</div>
+      <div class="insight-line">${t("You spend more on {days} — about {avg} per transaction vs {other}.", { days: `<strong>${moreWeekend ? t("weekends") : t("weekdays")}</strong>`, avg: `<b class="insight-highlight">${money(Math.max(weekdays, weekends))}</b>`, other: money(Math.min(weekdays, weekends)) })}</div>
     </div>`);
   }
 
@@ -2709,66 +2304,35 @@ function applyReceiptToForm() {
 /* ─── Dashboard ─── */
 function renderDashboard() {
   const now = new Date();
-  const thisMonth = currentMonthValue(now);
-  const monthTxs = transactions.filter((t) => t.dateISO && t.dateISO.substring(0, 7) === thisMonth);
+  const month = periodOf("month", now);
+  const { expense, revenue, net } = sumUp(recordsIn(month, transactions));
+  const show = (id, amount) => {
+    const el = document.getElementById(id);
+    el.textContent = money(amount);
+    return el;
+  };
+  const balanceColor = (amount) => (amount >= 0 ? "var(--success)" : "var(--danger)");
 
-  let expense = 0, revenue = 0;
-  for (const tx of monthTxs) {
-    if (tx.type === "expense") expense += tx.amount;
-    else revenue += tx.amount;
-  }
-
-  const dashExpense = document.getElementById("dashExpense");
-  const dashRevenue = document.getElementById("dashRevenue");
-  const dashNet = document.getElementById("dashNet");
-  const dashCount = document.getElementById("dashCount");
-
-  if (dashExpense) dashExpense.textContent = money(expense);
-  if (dashRevenue) dashRevenue.textContent = money(revenue);
-  if (dashNet) {
-    const net = revenue - expense;
-    dashNet.textContent = money(net);
-    dashNet.style.color = net >= 0 ? "var(--success)" : "var(--danger)";
-  }
-  if (dashCount) dashCount.textContent = String(transactions.length);
+  show("dashExpense", expense);
+  show("dashRevenue", revenue);
+  show("dashNet", net).style.color = balanceColor(net);
+  document.getElementById("dashCount").textContent = String(transactions.length);
 
   // Salary allocation: this month's income − monthly category budgets
-  const thisMonthRef = new Date(now.getFullYear(), now.getMonth(), 1);
-  const budgetedMonthly = categories.reduce((sum, c) => {
-    if ((c.budgetPeriod || "month") !== "month") return sum;
-    const amt = effectiveBudgetFor(c, "month", thisMonthRef);
-    return amt > 0 ? sum + amt : sum;
-  }, 0);
-  const remaining = revenue - budgetedMonthly;
-  const allocIncome = document.getElementById("allocIncome");
-  const allocBudgeted = document.getElementById("allocBudgeted");
-  const allocRemaining = document.getElementById("allocRemaining");
-  const allocBar = document.getElementById("allocBar");
-  const allocNote = document.getElementById("allocNote");
+  const budgets = currentBudgets();
+  const budgeted = roundMoney(budgets.reduce((sum, b) => (b.unit === "month" ? sum + b.budget : sum), 0));
+  const remaining = roundMoney(revenue - budgeted);
+  show("allocIncome", revenue);
+  show("allocBudgeted", budgeted);
+  show("allocRemaining", remaining).style.color = balanceColor(remaining);
 
-  if (allocIncome) allocIncome.textContent = money(revenue);
-  if (allocBudgeted) allocBudgeted.textContent = money(budgetedMonthly);
-  if (allocRemaining) {
-    allocRemaining.textContent = money(remaining);
-    allocRemaining.style.color = remaining >= 0 ? "var(--success)" : "var(--danger)";
-  }
-  if (allocBar) {
-    const pct = revenue > 0
-      ? Math.min((budgetedMonthly / revenue) * 100, 100)
-      : (budgetedMonthly > 0 ? 100 : 0);
-    allocBar.style.width = pct + "%";
-    allocBar.classList.toggle("over", remaining < 0);
-  }
-  if (allocNote) {
-    if (revenue <= 0) {
-      allocNote.textContent = t("No income recorded this month yet.");
-    } else if (remaining < 0) {
-      allocNote.textContent = t("Over-allocated by {amount} — your monthly budgets exceed this month's income.", { amount: money(-remaining) });
-    } else {
-      const pctBudgeted = Math.round((budgetedMonthly / revenue) * 100);
-      allocNote.textContent = t("{pct}% of income budgeted — {amount} still unallocated.", { pct: pctBudgeted, amount: money(remaining) });
-    }
-  }
+  const allocBar = document.getElementById("allocBar");
+  allocBar.style.width = `${revenue > 0 ? Math.min((budgeted / revenue) * 100, 100) : budgeted > 0 ? 100 : 0}%`;
+  allocBar.classList.toggle("over", remaining < 0);
+  document.getElementById("allocNote").textContent =
+    revenue <= 0 ? t("No income recorded this month yet.")
+    : remaining < 0 ? t("Over-allocated by {amount} — your monthly budgets exceed this month's income.", { amount: money(-remaining) })
+    : t("{pct}% of income budgeted — {amount} still unallocated.", { pct: Math.floor((budgeted / revenue) * 100), amount: money(remaining) });
 
   // Recent transactions (last 5)
   const dashRecent = document.getElementById("dashRecentTx");
@@ -2789,60 +2353,21 @@ function renderDashboard() {
     }
   }
 
-  // Budget alerts (with run-rate forecasting for the current month)
-  const dashAlerts = document.getElementById("dashBudgetAlerts");
-  if (dashAlerts) {
-    const monthRef = budgetMonthRefDate();
-    const now = new Date();
-    const isCurrentMonth =
-      monthRef.getFullYear() === now.getFullYear() &&
-      monthRef.getMonth() === now.getMonth();
-    const dayOfMonth = now.getDate();
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-
-    const alerts = [];
-    const forecasts = [];
-    for (const cat of categories) {
-      const period = cat.budgetPeriod || "month";
-      if (period !== "month") continue;
-      const budgetAmount = effectiveBudgetFor(cat, period, monthRef);
-      if (!budgetAmount || budgetAmount <= 0) continue;
-      const totals = computeCategoryTotals(cat.id, period, monthRef);
-      const spent = budgetUsed(totals.spent, totals.income);
-      const pct = (spent / budgetAmount) * 100;
-
-      if (pct >= 80) {
-        const label = pct > 100
-          ? `${icon("warn", "icon-sm")} ${t("Over by {amount}", { amount: money(spent - budgetAmount) })}`
-          : pct >= 100 ? `${icon("check", "icon-sm")} ${t("Fully used")}` : `${icon("zap", "icon-sm")} ${t("{pct}% used", { pct: Math.round(pct) })}`;
-        alerts.push(`<div class="dash-alert-item">${escapeHtml(cat.name)}: ${money(spent)} / ${money(budgetAmount)} — ${label}</div>`);
-
-        // Browser notification (deduped per category + month + threshold)
-        const monthKey = currentMonthValue(monthRef);
-        if (pct > 100) {
-          notifyBudget(t("Budget exceeded"), t("{name}: {spent} / {budget} — over by {over}", { name: cat.name, spent: money(spent), budget: money(budgetAmount), over: money(spent - budgetAmount) }), `${cat.id}:${monthKey}:over`);
-        } else {
-          notifyBudget(t("Budget warning"), t("{name}: {pct}% of budget used ({spent} / {budget})", { name: cat.name, pct: Math.round(pct), spent: money(spent), budget: money(budgetAmount) }), `${cat.id}:${monthKey}:80`);
-        }
-      }
-
-      // Forecast: project month-end spend from the current daily run-rate.
-      if (isCurrentMonth && dayOfMonth > 0 && spent > 0 && pct < 100) {
-        const dailyRate = spent / dayOfMonth;
-        const projected = dailyRate * daysInMonth;
-        if (projected > budgetAmount) {
-          const crossDay = Math.ceil(budgetAmount / dailyRate);
-          const dayText = crossDay <= daysInMonth ? t("around day {day}", { day: crossDay }) : t("after month-end");
-          forecasts.push(
-            `<div class="dash-alert-item dash-forecast-item">${icon("activity", "icon-sm")} ${t("{name}: at this rate you'll spend ~{projected} (budget {budget}) — likely exceed {when}.", { name: escapeHtml(cat.name), projected: money(projected), budget: money(budgetAmount), when: dayText })}</div>`
-          );
-        }
-      }
-    }
-
-    const html = [...alerts, ...forecasts];
-    dashAlerts.innerHTML = html.length > 0 ? html.join("") : `<div class="muted small">${icon("check", "icon-sm")} ${t("All budgets are on track.")}</div>`;
+  // Budget alerts, then the monthly budgets that are heading over
+  const today = dateObjToISO(now);
+  const lines = budgets.filter((b) => b.pct >= 80).map((b) => {
+    const { level, text } = budgetLevel(b);
+    return `<div class="dash-alert-item">${escapeHtml(budgetName(b))}: ${money(b.used)} / ${money(b.budget)} — ${icon(LEVEL_ICONS[level], "icon-sm")} ${text}</div>`;
+  });
+  for (const b of budgets) {
+    if (b.unit !== "month" || b.pct >= 100) continue;
+    const totals = forecastMonth(b.records, today);
+    const projected = totals[totals.length - 1];
+    if (projected <= b.budget) continue;
+    const day = now.getDate() + totals.findIndex((total) => total > b.budget);
+    lines.push(`<div class="dash-alert-item dash-forecast-item">${icon("activity", "icon-sm")} ${t("{name}: at this rate you'll spend ~{projected} (budget {budget}) — likely over around day {day}.", { name: escapeHtml(b.category.name), projected: money(projected), budget: money(b.budget), day })}</div>`);
   }
+  document.getElementById("dashBudgetAlerts").innerHTML = lines.join("") || `<div class="muted small">${icon("check", "icon-sm")} ${t("All budgets are on track.")}</div>`;
 
   renderUpcoming();
   renderHeatmapCalendar();
@@ -2862,30 +2387,10 @@ function renderMonthComparison() {
   const catsEl = document.getElementById("momCategories");
   if (!summary) return;
 
-  const now = new Date();
-  const thisMonth = currentMonthValue(now);
-  const lastMonth = currentMonthValue(new Date(now.getFullYear(), now.getMonth() - 1, 1));
-
-  const agg = (month) => {
-    let expense = 0, income = 0;
-    const byCat = {};
-    for (const t of transactions) {
-      if (!t.dateISO || t.dateISO.substring(0, 7) !== month) continue;
-      if (t.type === "expense") {
-        expense += t.amount;
-        byCat[t.categoryId] = (byCat[t.categoryId] || 0) + t.amount;
-      } else {
-        income += t.amount;
-      }
-    }
-    for (const id of Object.keys(byCat)) byCat[id] = roundMoney(byCat[id]);
-    return { expense: roundMoney(expense), income: roundMoney(income), byCat };
-  };
-
-  const cur = agg(thisMonth);
-  const prev = agg(lastMonth);
-
-  if (!cur.expense && !cur.income && !prev.expense && !prev.income) {
+  const month = periodOf("month", new Date());
+  const current = recordsIn(month, transactions);
+  const previous = recordsIn(periodBefore("month", month), transactions);
+  if (!current.length && !previous.length) {
     summary.innerHTML = `<div class="muted small">${t("Not enough data to compare yet.")}</div>`;
     if (catsEl) catsEl.innerHTML = "";
     return;
@@ -2893,7 +2398,7 @@ function renderMonthComparison() {
 
   // higherIsBad: for expense, an increase is "bad" (red); for income it's "good" (green)
   const deltaRow = (label, curVal, prevVal, higherIsBad) => {
-    const diff = curVal - prevVal;
+    const diff = roundMoney(curVal - prevVal);
     const pct = prevVal > 0 ? Math.round((diff / prevVal) * 100) : (curVal > 0 ? 100 : 0);
     const flat = diff === 0;
     const up = diff > 0;
@@ -2907,21 +2412,19 @@ function renderMonthComparison() {
     </div>`;
   };
 
+  const now = sumUp(current);
+  const before = sumUp(previous);
   summary.innerHTML =
-    deltaRow(t("Expense"), cur.expense, prev.expense, true) +
-    deltaRow(t("Income"), cur.income, prev.income, false);
+    deltaRow(t("Expense"), now.expense, before.expense, true) +
+    deltaRow(t("Income"), now.revenue, before.revenue, false);
 
   // Biggest per-category expense changes
-  const catIds = new Set([...Object.keys(cur.byCat), ...Object.keys(prev.byCat)]);
-  const changes = [];
-  for (const id of catIds) {
-    const c = cur.byCat[id] || 0;
-    const p = prev.byCat[id] || 0;
-    const diff = c - p;
-    if (diff === 0) continue;
-    const cat = categories.find((x) => x.id === id);
-    changes.push({ name: cat ? cat.name : t("Uncategorized"), p, diff });
-  }
+  const nowBy = amountsByName(current);
+  const beforeBy = amountsByName(previous);
+  const changes = [...new Set([...nowBy.keys(), ...beforeBy.keys()])].map((name) => {
+    const p = beforeBy.get(name) || 0;
+    return { name, p, diff: roundMoney((nowBy.get(name) || 0) - p) };
+  }).filter((c) => c.diff !== 0);
   changes.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
   const top = changes.slice(0, 4);
 
@@ -2944,12 +2447,46 @@ function renderMonthComparison() {
   }
 }
 
-/* ─── Category Trends Chart ─── */
-/* Series are built from the signed-in user's own categories — nothing is
-   hardcoded. Every category the user owns can be toggled on the chart, and the
-   selection is remembered locally. */
+/* ─── Dashboard charts: the last six months ─── */
+const dashCharts = {};
+
+/** The last six months, this one included. */
+function lastSixMonths() {
+  const months = [periodOf("month", new Date())];
+  while (months.length < 6) months.unshift(periodBefore("month", months[0]));
+  return months;
+}
+
+/** Draws a chart in the theme's colours, or shows a `message` in its place. */
+async function drawDashChart(id, { type, months, datasets, message }) {
+  const Chart = await ensureChartJs().catch(() => null); // for a message too: so the last call wins
+  const canvas = document.getElementById(id);
+  const messageEl = document.getElementById(`${id}Message`);
+  const text = message || (Chart ? "" : t("Chart unavailable."));
+  messageEl.textContent = text;
+  messageEl.hidden = !text;
+  canvas.style.visibility = text ? "hidden" : "visible";
+  dashCharts[id]?.destroy();
+  dashCharts[id] = null;
+  if (text) return;
+
+  Chart.defaults.color = cssVar("--muted", "#697586");
+  Chart.defaults.borderColor = cssVar("--border", "#e4e7ec");
+  const axis = { ticks: { font: { size: 10 } } };
+  dashCharts[id] = new Chart(canvas, {
+    type,
+    data: { labels: months.map((m) => m.from.slice(0, 7)), datasets },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
+      scales: { x: axis, y: { ...axis, beginAtZero: true } },
+    },
+  });
+}
+
+/* Category trends: a line for each category picked above the chart. The choice is remembered
+   on this device. */
 const TREND_SELECTION_KEY = "accountBook.trendCategories";
-const TREND_UNCATEGORIZED = "__uncategorized__";
 const TREND_MAX_DEFAULT = 5;
 let trendSelectedCatIds = null;
 
@@ -2970,34 +2507,14 @@ function saveTrendSelection(ids) {
   saveSetting(TREND_SELECTION_KEY, JSON.stringify(ids));
 }
 
-function trendMonths() {
-  const now = new Date();
-  const months = [];
-  for (let i = 5; i >= 0; i--) {
-    months.push(currentMonthValue(new Date(now.getFullYear(), now.getMonth() - i, 1)));
-  }
-  return months;
-}
-
-/* The user's categories, ordered by spending in the window. Expenses whose
-   category was deleted are grouped under "Uncategorized" instead of dropped. */
+/** What can be picked: categories with spending in these months, largest first, then the rest. */
 function trendCategoryOptions(months) {
-  const known = new Set(categories.map((c) => c.id));
-  const totals = new Map();
-  for (const tx of transactions) {
-    if (tx.type !== "expense") continue;
-    const m = tx.dateISO ? tx.dateISO.substring(0, 7) : "";
-    if (!months.includes(m)) continue;
-    const key = known.has(tx.categoryId) ? tx.categoryId : TREND_UNCATEGORIZED;
-    totals.set(key, (totals.get(key) || 0) + tx.amount);
-  }
-
-  const options = categories.map((c) => ({ id: c.id, name: c.name, total: totals.get(c.id) || 0 }));
-  if (totals.has(TREND_UNCATEGORIZED)) {
-    options.push({ id: TREND_UNCATEGORIZED, name: t("Uncategorized"), total: totals.get(TREND_UNCATEGORIZED) });
-  }
-  options.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-  return options;
+  const spent = spendingByCategory(recordsIn({ from: months[0].from, to: months[months.length - 1].to }, transactions));
+  const rest = categories
+    .filter((c) => !spent.some((s) => s.name === c.name))
+    .map((c) => ({ id: c.id, name: c.name, amount: 0 }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return [...spent, ...rest];
 }
 
 function resolveTrendSelection(options) {
@@ -3010,7 +2527,7 @@ function resolveTrendSelection(options) {
     const kept = saved.filter((id) => available.has(id));
     if (kept.length) return kept;
   }
-  const spent = options.filter((o) => o.total > 0);
+  const spent = options.filter((o) => o.amount > 0);
   return (spent.length ? spent : options).slice(0, TREND_MAX_DEFAULT).map((o) => o.id);
 }
 
@@ -3029,154 +2546,57 @@ function renderTrendCategoryPicker(options, selected) {
     return `<button type="button" class="trend-chip${on ? " active" : ""}" data-cat-id="${escapeHtml(o.id)}" aria-pressed="${on}">
       <span class="cat-dot" style="background:${on ? categoryColor(o.id) : "var(--border)"}"></span>
       <span class="trend-chip-name">${escapeHtml(o.name)}</span>
-      <span class="trend-chip-amount">${money(o.total)}</span>
+      <span class="trend-chip-amount">${money(o.amount)}</span>
     </button>`;
   }).join("");
 }
 
-async function renderTrendChart() {
+function renderTrendChart() {
   if (document.body.dataset.view !== "dashboard") return; // drawn when Dashboard opens
-  const canvas = document.getElementById("trendChart");
-  const msgEl = document.getElementById("trendChartMessage");
-  if (!canvas) return;
-
-  const showMessage = (text) => {
-    if (msgEl) { msgEl.textContent = text; msgEl.hidden = false; }
-    canvas.style.visibility = "hidden";
-    if (window._trendChart) { window._trendChart.destroy(); window._trendChart = null; }
-  };
-
-  const months = trendMonths();
+  const months = lastSixMonths();
   const options = trendCategoryOptions(months);
-
-  if (!options.length) {
-    renderTrendCategoryPicker(options, []);
-    showMessage(t("Add a category to see trends."));
-    return;
-  }
-  if (!options.some((o) => o.total > 0)) {
-    renderTrendCategoryPicker(options, []);
-    showMessage(t("No expenses in the last 6 months."));
-    return;
-  }
-
-  const selected = resolveTrendSelection(options);
+  const anySpending = options.some((o) => o.amount > 0);
+  const selected = anySpending ? resolveTrendSelection(options) : [];
   renderTrendCategoryPicker(options, selected);
 
-  if (!selected.length) {
-    showMessage(t("Select at least one category to see its trend."));
-    return;
-  }
-
-  try {
-    const Chart = await ensureChartJs();
-    const known = new Set(categories.map((c) => c.id));
-    const nameById = new Map(options.map((o) => [o.id, o.name]));
-
-    const datasets = selected.map((catId) => {
-      const data = months.map((m) => transactions.reduce((sum, t) => {
-        if (t.type !== "expense" || !t.dateISO || t.dateISO.substring(0, 7) !== m) return sum;
-        const key = known.has(t.categoryId) ? t.categoryId : TREND_UNCATEGORIZED;
-        return key === catId ? sum + t.amount : sum;
-      }, 0));
-      const color = categoryColor(catId);
-      return {
-        label: nameById.get(catId) || t("(Unknown)"),
-        data,
-        borderColor: color,
-        backgroundColor: color,
-        fill: false,
-        tension: 0.3,
-      };
-    });
-
-    if (window._trendChart) window._trendChart.destroy();
-    window._trendChart = new Chart(canvas, {
-      type: "line",
-      data: { labels: months, datasets },
-      options: {
-        responsive: true,
-        plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
-        scales: {
-          y: { beginAtZero: true, ticks: { font: { size: 10 } } },
-          x: { ticks: { font: { size: 10 } } },
-        },
-      },
-    });
-
-    if (msgEl) msgEl.hidden = true;
-    canvas.style.visibility = "visible";
-  } catch (err) {
-    showMessage(t("Chart unavailable."));
-  }
+  const byMonth = months.map((m) => amountsByName(recordsIn(m, transactions)));
+  drawDashChart("trendChart", {
+    type: "line",
+    months,
+    message:
+      !options.length ? t("Add a category to see trends.")
+      : !anySpending ? t("No expenses in the last 6 months.")
+      : !selected.length ? t("Select at least one category to see its trend.")
+      : "",
+    datasets: options.filter((o) => selected.includes(o.id)).map(({ id, name }) => {
+      const color = categoryColor(id);
+      return { label: name, data: byMonth.map((amounts) => amounts.get(name) || 0), borderColor: color, backgroundColor: color, fill: false, tension: 0.3 };
+    }),
+  });
 }
 
 function toggleTrendCategory(catId) {
-  const months = trendMonths();
-  const options = trendCategoryOptions(months);
-  const current = resolveTrendSelection(options);
+  const current = resolveTrendSelection(trendCategoryOptions(lastSixMonths()));
   const next = current.includes(catId) ? current.filter((id) => id !== catId) : [...current, catId];
   saveTrendSelection(next);
   renderTrendChart();
 }
 
-/* ─── Quick Templates ─── */
-/* ─── Quick Templates → extracted to js/features/templates.js (createTemplates) ─── */
-
-/* ─── Cashflow Chart (income vs expense, last 6 months) ─── */
-async function renderCashflowChart() {
+/* Income and expense per month. */
+function renderCashflowChart() {
   if (document.body.dataset.view !== "dashboard") return; // drawn when Dashboard opens
-  const canvas = document.getElementById("cashflowChart");
-  const msgEl = document.getElementById("cashflowChartMessage");
-  if (!canvas) return;
-
-  if (transactions.length === 0) {
-    if (msgEl) { msgEl.textContent = t("No data yet."); msgEl.hidden = false; }
-    canvas.style.visibility = "hidden";
-    return;
-  }
-
-  try {
-    const Chart = await ensureChartJs();
-    const now = new Date();
-    const months = [];
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      months.push(currentMonthValue(d));
-    }
-
-    const income = months.map((m) =>
-      transactions.filter((t) => t.type === "revenue" && t.dateISO && t.dateISO.substring(0, 7) === m)
-        .reduce((s, t) => s + t.amount, 0));
-    const expense = months.map((m) =>
-      transactions.filter((t) => t.type === "expense" && t.dateISO && t.dateISO.substring(0, 7) === m)
-        .reduce((s, t) => s + t.amount, 0));
-
-    if (window._cashflowChart) window._cashflowChart.destroy();
-    window._cashflowChart = new Chart(canvas, {
-      type: "bar",
-      data: {
-        labels: months,
-        datasets: [
-          { label: t("Income"), data: income, backgroundColor: "#22c55eaa", borderColor: "#22c55e", borderWidth: 1 },
-          { label: t("Expense"), data: expense, backgroundColor: "#e54360aa", borderColor: "#e54360", borderWidth: 1 },
-        ],
-      },
-      options: {
-        responsive: true,
-        plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } },
-        scales: {
-          y: { beginAtZero: true, ticks: { font: { size: 10 } } },
-          x: { ticks: { font: { size: 10 } } },
-        },
-      },
-    });
-
-    if (msgEl) msgEl.hidden = true;
-    canvas.style.visibility = "visible";
-  } catch (err) {
-    if (msgEl) { msgEl.textContent = t("Chart unavailable."); msgEl.hidden = false; }
-  }
+  const months = lastSixMonths();
+  const totals = months.map((m) => sumUp(recordsIn(m, transactions)));
+  const bars = (label, data, color) => ({ label, data, backgroundColor: `${color}aa`, borderColor: color, borderWidth: 1 });
+  drawDashChart("cashflowChart", {
+    type: "bar",
+    months,
+    message: transactions.length ? "" : t("No data yet."),
+    datasets: [
+      bars(t("Income"), totals.map((m) => m.revenue), "#22c55e"),
+      bars(t("Expense"), totals.map((m) => m.expense), "#e54360"),
+    ],
+  });
 }
 
 /* ─── Spending Heatmap Calendar (current month) ─── */
@@ -3228,18 +2648,14 @@ function openDayDetail(dateISO) {
   if (!modal) return;
 
   const dayTxs = transactions.filter((t) => t.dateISO === dateISO);
-  let expense = 0, income = 0;
-  for (const t of dayTxs) {
-    if (t.type === "expense") expense += t.amount;
-    else income += t.amount;
-  }
+  const { expense, revenue: income, net } = sumUp(dayTxs);
 
   if (title) title.innerHTML = `${icon("calendar")} ${escapeHtml(dateISO)}`;
   if (summary) {
     summary.innerHTML = `
       <span class="day-detail-stat"><span class="muted small">${t("Expense")}</span><b class="mom-delta expense">${money(expense)}</b></span>
       <span class="day-detail-stat"><span class="muted small">${t("Income")}</span><b class="mom-delta revenue">${money(income)}</b></span>
-      <span class="day-detail-stat"><span class="muted small">${t("Net")}</span><b>${money(income - expense)}</b></span>`;
+      <span class="day-detail-stat"><span class="muted small">${t("Net")}</span><b>${money(net)}</b></span>`;
   }
   if (list) {
     if (!dayTxs.length) {
@@ -3263,15 +2679,36 @@ function closeDayDetail() {
 }
 
 /* ─── Budget browser notifications ─── */
-function notifyBudget(title, body, key) {
-  if (!budgetAlertsEnabled) return;
-  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  if (_notifiedBudgets.has(key)) return;
-  _notifiedBudgets.add(key);
+const ALERTS_SENT_KEY = "accountBook.budgetAlertsSent";
+let alertsSent = (readSetting(ALERTS_SENT_KEY) || "").split("\n");
+
+/**
+ * Notifies when a budget reaches 80% and again when it is over: once per period and amount
+ * on this device, also across launches.
+ */
+function sendBudgetAlerts() {
+  if (!budgetAlertsEnabled || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const now = new Date();
+  const running = [periodOf("month", now).from, periodOf("year", now).from, "always"];
+  for (const b of currentBudgets()) {
+    if (b.pct < 80) continue;
+    const over = b.pct > 100;
+    const key = [b.period?.from ?? "always", over ? "over" : "80%", b.budget, b.category.id].join(" ");
+    if (alertsSent.includes(key)) continue;
+    alertsSent = [...alertsSent.filter((k) => running.includes(k.split(" ")[0])), key];
+    saveSetting(ALERTS_SENT_KEY, alertsSent.join("\n"));
+    const amounts = { name: budgetName(b), spent: money(b.used), budget: money(b.budget) };
+    if (over) notify(t("Budget exceeded"), t("{name}: {spent} / {budget} — over by {over}", { ...amounts, over: money(b.used - b.budget) }), key);
+    else notify(t("Budget warning"), t("{name}: {pct}% of budget used ({spent} / {budget})", { ...amounts, pct: Math.floor(b.pct) }), key);
+  }
+}
+
+/** Shows a notification; one with the same `tag` takes its place. */
+function notify(title, body, tag) {
   // An iPhone home-screen app can only show notifications through its service
   // worker (new Notification() isn't supported there); browsers without a
   // worker fall back to the page API.
-  const options = { body, tag: key, icon: "./icons/icon-192.png" };
+  const options = { body, tag, icon: "./icons/icon-192.png" };
   const fallback = () => { try { new Notification(title, options); } catch { /* unsupported */ } };
   const worker = navigator.serviceWorker && navigator.serviceWorker.getRegistration
     ? navigator.serviceWorker.getRegistration()
@@ -3291,6 +2728,7 @@ async function toggleBudgetAlerts() {
     if (perm === "granted") {
       budgetAlertsEnabled = true;
       saveSetting("accountBook.budgetAlerts", "on");
+      sendBudgetAlerts();
     } else {
       if (els.budgetAlertsStatus) els.budgetAlertsStatus.textContent = t("Permission denied. Enable notifications in your browser settings.");
       return;
@@ -3426,61 +2864,6 @@ async function importDataFromJson(file) {
   }
 }
 
-/* ─── PDF Report ─── */
-async function generatePdfReport() {
-  const monthInput = document.getElementById("pdfReportMonth");
-  if (!monthInput || !monthInput.value) return;
-  const month = monthInput.value; // "YYYY-MM"
-
-  const monthTxs = transactions.filter((t) => t.dateISO && t.dateISO.substring(0, 7) === month);
-  if (monthTxs.length === 0) {
-    setAppError(t("No transactions found for {month}", { month }));
-    return;
-  }
-
-  let totalExp = 0, totalRev = 0;
-  for (const tx of monthTxs) {
-    if (tx.type === "expense") totalExp += tx.amount;
-    else totalRev += tx.amount;
-  }
-
-  // Generate printable HTML
-  const rows = monthTxs.map((tx) =>
-    `<tr><td>${escapeHtml(tx.dateISO)}</td><td>${escapeHtml(categoryLabel(tx))}</td><td>${tx.type === "expense" ? t("Expense") : t("Revenue")}</td><td style="text-align:right">${money(tx.amount)}</td><td>${escapeHtml(tx.note || "")}</td></tr>`
-  ).join("");
-
-  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${t("Report {month}", { month })}</title>
-<style>
-body{font-family:Arial,sans-serif;margin:40px;color:#2d2640;}
-h1{font-size:22px;margin-bottom:4px;}
-.sub{color:#666;font-size:13px;margin-bottom:20px;}
-table{width:100%;border-collapse:collapse;font-size:13px;}
-th,td{border:1px solid #ddd;padding:8px 10px;text-align:left;}
-th{background:#f4f1fb;font-weight:700;}
-.summary{margin-bottom:20px;display:flex;gap:30px;}
-.summary div{font-size:14px;}
-.summary strong{font-size:18px;}
-@media print{body{margin:20px;}}
-</style></head><body>
-<h1>💰 ${t("Account Book — Monthly Report")}</h1>
-<div class="sub">${month}</div>
-<div class="summary">
-<div>${t("Expense")}: <strong style="color:#e54360">${money(totalExp)}</strong></div>
-<div>${t("Revenue")}: <strong style="color:#22c55e">${money(totalRev)}</strong></div>
-<div>${t("Net")}: <strong>${money(totalRev - totalExp)}</strong></div>
-</div>
-<table><thead><tr><th>${t("Date")}</th><th>${t("Category")}</th><th>${t("Type")}</th><th>${t("Amount")}</th><th>${t("Note")}</th></tr></thead><tbody>${rows}</tbody></table>
-<div style="margin-top:20px;color:#999;font-size:11px;">${t("Generated on {date}", { date: new Date().toLocaleString(locale()) })}</div>
-</body></html>`;
-
-  const printWin = window.open("", "_blank");
-  if (printWin) {
-    printWin.document.write(html);
-    printWin.document.close();
-    setTimeout(() => printWin.print(), 500);
-  }
-}
-
 /** Scroll to top of the page for pagination UX */
 function scrollToRecordList() {
   if (window.scrollY < 10) return; /* Already at top, skip */
@@ -3595,9 +2978,8 @@ function wireEvents() {
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
 
-    // Auto-generate insights when navigating to that view
     if (viewName === "insights") {
-      generateInsights();
+      renderInsights();
     }
     if (viewName === "stats") {
       renderStats();
@@ -3790,13 +3172,7 @@ function wireEvents() {
     else addCategory();
   });
 
-  /* Track scrolling so we don't fire button clicks during scroll */
-  let _catScrolling = false;
-  els.categoryTbody.addEventListener("touchstart", () => { _catScrolling = false; }, { passive: true });
-  els.categoryTbody.addEventListener("touchmove", () => { _catScrolling = true; }, { passive: true });
-
   els.categoryTbody.addEventListener("click", (e) => {
-    if (_catScrolling) { _catScrolling = false; return; }
     const btn = e.target.closest("button");
     if (btn) {
       const action = btn.dataset.action;
@@ -4144,7 +3520,7 @@ function wireEvents() {
 
   // Insights
   if (els.refreshInsightsBtn) {
-    els.refreshInsightsBtn.addEventListener("click", generateInsights);
+    els.refreshInsightsBtn.addEventListener("click", renderInsights);
   }
 
   // Quick-fill Today button
@@ -4465,12 +3841,6 @@ function wireEvents() {
     });
   }
 
-  // ── PDF Report ──
-  const exportPdfBtn = document.getElementById("exportPdfBtn");
-  if (exportPdfBtn) {
-    exportPdfBtn.addEventListener("click", generatePdfReport);
-  }
-
   // The on-screen keyboard covers the bottom of the page: tells CSS how much of it, so
   // the Undo toast can sit above it.
   const visible = window.visualViewport;
@@ -4504,6 +3874,7 @@ function wireEvents() {
 function closeTopmost() {
   const open = (id) => document.getElementById(id)?.hidden === false;
   if (answerConfirm) clearConfirmToast();
+  else if (open("report")) report.close();
   else if (open("receiptLightbox")) closeLightbox();
   else if (open("editTxModal")) closeEditModal(); // it can sit over a budget's records
   else if (open("receiptViewerModal")) closeReceiptViewer();
@@ -4537,14 +3908,10 @@ function applyLanguage(lang) {
   renderBudgetScopeLabel();
   updateCategoryBudgetHint();
   updateBudgetAlertsUi();
-  ensureStatsYearOptions();
   if (uid) {
     setAuthStatus(t("Signed in: {label}", { label: authUserLabel || t("Signed in") }));
     renderAll();
     renderLists();
-    generateInsights();
-    renderTrendChart();
-    renderCashflowChart();
   } else if (authUserLabel === "") {
     setAuthStatus(t("Signed out"));
   }
@@ -4559,12 +3926,14 @@ let filledMonth = "";
 function fillDefaultDates() {
   const day = todayISO();
   const month = currentMonthValue();
-  const moveDay = (el) => { if (el && (!filledDay || el.value === filledDay)) el.value = day; };
-  const moveMonth = (el) => { if (el && (!filledMonth || el.value === filledMonth)) el.value = month; };
-  moveDay(els.txDate);
-  moveDay(els.statsAnchorDate);
-  moveMonth(els.statsMonth);
-  moveMonth(els.budgetMonth);
+  const move = (el, before, now) => { if (!before || !el.value || el.value === before) el.value = now; };
+  move(els.txDate, filledDay, day);
+  move(els.statsAnchorDate, filledDay, day);
+  move(els.statsMonth, filledMonth, month);
+  move(els.budgetMonth, filledMonth, month);
+  move(document.getElementById("pdfReportMonth"), filledMonth, month);
+  fillStatsYears();
+  move(els.statsYear, filledMonth.slice(0, 4), month.slice(0, 4));
   const changed = filledDay !== "" && filledDay !== day;
   filledDay = day;
   filledMonth = month;
@@ -4583,13 +3952,13 @@ async function main() {
 
   fillDefaultDates();
   setStatsInputVisibility();
-  ensureStatsYearOptions();
 
   renderBudgetScopeLabel();
   updateCategoryBudgetHint();
 
   wireEvents();
   assistant.wire();
+  report.wire();
 
   // An iPhone home-screen app is usually resumed rather than reloaded, so catch
   // up when it comes back: move stale default dates to the new day and record

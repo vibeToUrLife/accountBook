@@ -1,29 +1,9 @@
 // Upcoming feature module. Gathers everything that is about to fall due
 // (subscription renewals, debt due dates, recurring rules) into one sorted
 // list for the dashboard. `computeUpcoming` is pure so it can be unit tested.
-import { t } from "../i18n.js?v=6"; // query must match app.js so both share one module instance
-import { alreadyRecorded, monthAfter, occurrenceDate } from "./recurring.js?v=6";
-
-function isoToDate(iso) {
-  return new Date(iso + "T00:00:00");
-}
-
-function dateToISO(d) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function addDaysISO(iso, days) {
-  const d = isoToDate(iso);
-  d.setDate(d.getDate() + days);
-  return dateToISO(d);
-}
-
-function daysBetween(fromISO, toISO) {
-  return Math.round((isoToDate(toISO) - isoToDate(fromISO)) / 86400000);
-}
+import { t } from "../i18n.js?v=7"; // query must match app.js so both share one module instance
+import { addDays, dateFromISO, dateObjToISO, daysBetween } from "../../utils.js?v=10";
+import { alreadyRecorded, monthAfter, occurrenceDate } from "./recurring.js?v=7";
 
 // The next date a rule falls on that isn't recorded yet: this month's, or next month's
 // once that has passed or is done (see recurring.js).
@@ -35,7 +15,7 @@ function nextRecurringDate(rule, today, transactions, rules) {
 }
 
 export function computeUpcoming({ subscriptions = [], debts = [], recurringRules = [], transactions = [], today, horizonDays = 14 }) {
-  const horizonEnd = addDaysISO(today, horizonDays);
+  const horizonEnd = dateObjToISO(addDays(dateFromISO(today), horizonDays));
   const items = [];
 
   for (const s of subscriptions) {

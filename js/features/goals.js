@@ -1,7 +1,7 @@
 // Savings Goals feature module. Progress comes from the goal's own
 // contributions (deposits minus withdrawals), stored on the goal document.
-import { t } from "../i18n.js?v=6"; // query must match app.js so both share one module instance
-import { isRealDate } from "../../utils.js?v=9";
+import { t } from "../i18n.js?v=7"; // query must match app.js so both share one module instance
+import { dateFromISO, isRealDate } from "../../utils.js?v=10";
 
 export function createGoals(ctx) {
   const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
@@ -235,14 +235,10 @@ export function percentLabel({ pct, isDone }) {
   return `${(!isDone && pct >= 99.95 ? 99.9 : pct).toFixed(1)}%`;
 }
 
-function isoToDate(iso) {
-  return new Date(iso + "T00:00:00");
-}
-
 // Calendar months from today until the deadline; a partial month counts as one.
 function monthsUntil(todayISO, deadlineISO) {
-  const a = isoToDate(todayISO);
-  const b = isoToDate(deadlineISO);
+  const a = dateFromISO(todayISO);
+  const b = dateFromISO(deadlineISO);
   if (b <= a) return 0;
   let whole = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
   if (b.getDate() < a.getDate()) whole -= 1;
