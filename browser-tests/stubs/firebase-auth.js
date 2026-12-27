@@ -38,6 +38,8 @@ export function onAuthStateChanged(auth, cb) {
 const withPassword = (how) => async (auth, email) => { called(`${how}:${email}`); failNext(); globalThis.__signIn({ uid: email.split("@")[0], email }); };
 export const createUserWithEmailAndPassword = withPassword("sign up");
 export const signInWithEmailAndPassword = withPassword("sign in");
+// Noted with the language of the mail: "reset:me@example.com:en".
+export async function sendPasswordResetEmail(auth, email) { called(`reset:${email}:${auth.languageCode}`); failNext(); }
 export class GoogleAuthProvider { static credential(idToken) { return { idToken }; } }
 // Signing in with a Google ID token: noted as "credential:<token>", and the user is signed in.
 export async function signInWithCredential(auth, credential) { called("credential:" + credential.idToken); failNext(); globalThis.__SIGNED_OUT = false; }

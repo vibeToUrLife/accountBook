@@ -2,7 +2,7 @@
 // offline and with a second device too. Same setup as app.spec.mjs.
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { appTests, checks, docs, storeKeys, view, settle, resume, U, ts, cat, PNG } from "./lib.mjs";
+import { appTests, checks, docs, storeKeys, view, settle, resume, reopen, signedIn, SLOW_PHOTOS, U, ts, cat, PNG } from "./lib.mjs";
 
 const app = appTests();
 
@@ -448,10 +448,7 @@ app("photos: each on its own record, counted right, offline too", {
 });
 
 app("photos picked for a new record are saved with it, even when Record is tapped at once", {
-  seed: [RM, cat("c1", "Food")],
-  // Decoding a photo takes a while on a phone.
-  init: `{ const set = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src").set;
-    Object.defineProperty(HTMLImageElement.prototype, "src", { configurable: true, get() { return this.getAttribute("src"); }, set(v) { if (String(v).startsWith("blob:")) setTimeout(() => set.call(this, v), 500); else set.call(this, v); } }); }`,
+  seed: [RM, cat("c1", "Food")], init: SLOW_PHOTOS,
 }, async (page, check) => {
   const files = (n) => Array.from({ length: n }, (_, i) => ({ name: `r${i}.png`, mimeType: "image/png", buffer: PNG }));
   const photosOf = async () => {
@@ -477,6 +474,76 @@ app("photos picked for a new record are saved with it, even when Record is tappe
   check("Undo takes the photo with it", (await photosOf()) === "lunch:2/2 parking:0/0" && !(await storeKeys(page)).some((k) => /receipts/.test(k) && !k.includes("receipts/000") && !k.includes("receipts/001")), await photosOf());
 });
 
+const photo = { name: "receipt.png", mimeType: "image/png", buffer: PNG };
+const inForm = (page) => page.evaluate(() => [...["txCategory", "txType", "txAmount", "txNote", "txTags", "txDate"].map((id) => document.getElementById(id).value), document.querySelectorAll("#txReceiptPreview img").length].join("|"));
+const kept = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("accountBook.draft")).join());
+
+app("Add Record: what isn't recorded yet is still in the form when the phone closed the app meanwhile", {
+  seed: [RM, cat("c1", "Food"), cat("c2", "Car"), [U + "templates/m1", { label: "Lunch", categoryId: "c1", categoryName: "Food", type: "expense", amount: 0, note: "noodles", createdAt: ts("2026-09-01T00:00:00Z") }]],
+  // The categories can take a while, and the phone may close the app before they are here.
+  init: () => { if (sessionStorage.getItem("slow")) window.__HELD = ["users/u1/categories"]; },
+}, async (page, check, { ctx }) => {
+  await page.selectOption("#txCategory", "c2"); await page.selectOption("#txType", "revenue");
+  await page.locator("#txAmount").pressSequentially("4250"); await page.fill("#txNote", "petrol 95"); await page.fill("#txTags", "work, car");
+  await page.setInputFiles("#txReceiptInput", [photo, photo]); await settle(page, 300);
+  await reopen(page);
+  check("everything is back, the photos too", (await inForm(page)) === "c2|revenue|42.50|petrol 95|work, car|2026-10-31|2", await inForm(page));
+
+  await page.evaluate(() => sessionStorage.setItem("slow", "1"));
+  await reopen(page); await reopen(page);
+  await page.evaluate(() => { sessionStorage.removeItem("slow"); window.__arrive(); }); await settle(page, 200);
+  check("also when the categories came late", (await inForm(page)) === "c2|revenue|42.50|petrol 95|work, car|2026-10-31|2", await inForm(page));
+
+  await ctx.clock.setFixedTime(new Date("2026-11-01T08:00:00+08:00")); await reopen(page);
+  check("the next morning it is dated that day, as in an app left open", (await inForm(page)).split("|")[5] === "2026-11-01", await inForm(page));
+  await page.fill("#txDate", "2026-10-20"); await page.click('[data-action="remove-pending"][data-idx="0"]'); await reopen(page);
+  check("but a day that was picked stays; a photo removed stays away", (await inForm(page)) === "c2|revenue|42.50|petrol 95|work, car|2026-10-20|1", await inForm(page));
+  await page.locator("#txAmount").press("End"); await page.keyboard.type("0");
+  check("the amount goes on where it stopped", (await page.inputValue("#txAmount")) === "425.00", await page.inputValue("#txAmount"));
+
+  await page.click("#txSubmitBtn"); await settle(page, 300);
+  const [[id, saved]] = Object.entries(await stored(page, "transactions"));
+  check("recorded with its photo", saved.amount === 425 && saved.type === "revenue" && saved.categoryId === "c2" && saved.dateISO === "2026-10-20" && saved.receiptCount === 1 && (await storeKeys(page)).filter((k) => k.startsWith(`${U}transactions/${id}/receipts/`)).length === 1, JSON.stringify(saved));
+  check("nothing of it is kept", (await kept(page)) === "", await kept(page));
+  await reopen(page);
+  check("the form is empty the next time, on today", (await inForm(page)) === "c2|expense|||" + "|2026-11-01|0", await inForm(page));
+
+  await page.click('[data-action="apply-template"]'); await reopen(page);
+  check("what a template filled in is kept, too", (await inForm(page)) === "c1|expense||noodles||2026-11-01|0", await inForm(page));
+  await page.fill("#txNote", ""); await page.selectOption("#txCategory", "c1"); await page.fill("#txDate", "2026-10-02"); await reopen(page);
+  check("emptied by hand, it starts afresh", (await inForm(page)) === "c2|expense|||" + "|2026-11-01|0", await inForm(page));
+});
+
+app("Add Record: with two tabs open, only one of them has the unfinished record", { width: 1280, seed: [RM, cat("c1", "Food")] }, async (page, check, { ctx }) => {
+  await page.fill("#txNote", "lunch");
+  const second = await ctx.newPage();
+  await second.goto(page.url(), { waitUntil: "domcontentloaded" }); await signedIn(second);
+  check("the second starts empty, so nothing is added twice", (await second.inputValue("#txNote")) === "", await second.inputValue("#txNote"));
+  await second.fill("#txNote", "dinner"); await second.fill("#txAmount", "9"); await second.keyboard.press("Enter"); await settle(second, 200);
+  await reopen(page);
+  check("the first still has it", (await page.inputValue("#txNote")) === "lunch", await page.inputValue("#txNote"));
+  await second.close(); await page.close();
+  const next = await ctx.newPage();
+  await next.goto(page.url(), { waitUntil: "domcontentloaded" }); await signedIn(next);
+  check("and so has the app when it is opened again", (await next.inputValue("#txNote")) === "lunch", await next.inputValue("#txNote"));
+});
+
+app("Add Record: big photos that wait leave room for what else the browser has to remember", { seed: [RM, cat("c1", "Food")] }, async (page, check) => {
+  const noise = Buffer.from(await page.evaluate(() => {
+    const c = Object.assign(document.createElement("canvas"), { width: 1000, height: 1000 }), g = c.getContext("2d"), d = g.createImageData(1000, 1000);
+    for (let i = 0, x = 1; i < d.data.length; i++) { x = (x * 1103515245 + 12345) % 2147483648; d.data[i] = i % 4 === 3 ? 255 : (x >> 16) & 255; }
+    g.putImageData(d, 0, 0); return c.toDataURL("image/jpeg", 0.9).split(",")[1];
+  }), "base64");
+  await page.setInputFiles("#txReceiptInput", Array.from({ length: 6 }, (_, i) => ({ name: `big${i}.jpg`, mimeType: "image/jpeg", buffer: noise })));
+  await page.waitForFunction(() => document.querySelectorAll("#txReceiptPreview img").length === 6);
+  await page.fill("#txNote", "six photos");
+  const used = await page.evaluate(() => Object.entries(localStorage).reduce((n, [k, v]) => n + k.length + v.length, 0));
+  check("at most 1.5 million characters", used > 400000 && used < 1510000, String(used));
+  await reopen(page);
+  const [, , , note, , , photos] = (await inForm(page)).split("|");
+  check("as many as fit are back", note === "six photos" && Number(photos) >= 1 && Number(photos) < 6, `${note} ${photos}`);
+});
+
 app("scan: a camera that starts after the dialog was closed is switched off", {
   seed: [RM, cat("c1", "Food")],
   init: `window.__cams = []; Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: () => new Promise((resolve) => setTimeout(() => {
@@ -489,6 +556,45 @@ app("scan: a camera that starts after the dialog was closed is switched off", {
   check("tapped twice: one camera runs", (await live()) === "ended,ended,live", await live());
   await page.click("#closeReceiptModal");
   check("and stops with the dialog", (await live()) === "ended,ended,ended", await live());
+});
+
+app("what is deleted leaves a note, so that a phone that sends it again doesn't bring it back", {
+  seed: [RM, cat("c1", "Food"), tx("t1", "c1", 12, "expense", "2026-10-30"),
+    [U + "transactions/t1/receipts/p1", { dataUrl: "data:image/png;base64,AAAA", createdAt: ts("2026-10-30T04:00:01Z") }]],
+}, async (page, check) => {
+  const notes = async () => Object.entries(await stored(page, "deleted")).map(([id, note]) => `${id}:${Object.keys(note)}`).join(" ");
+  await view(page, "records"); await settle(page, 100);
+  await page.click('[data-action="delete-tx"][data-id="t1"]'); await yes(page);
+  check("a record: its id and when", (await count(page, "transactions")) === 0 && (await notes()) === "t1:at", await notes());
+  await undo(page);
+  check("Undo: the record, and no note", (await count(page, "transactions")) === 1 && (await notes()) === "", await notes());
+
+  await page.click('[data-action="receipts-tx"][data-id="t1"]'); await settle(page, 250);
+  await page.locator('#receiptViewerGrid [data-action="delete-receipt"]').click(); await yes(page);
+  check("a photo", (await notes()) === "p1:at", await notes());
+  await page.keyboard.press("Escape");
+
+  await view(page, "record"); await page.fill("#txAmount", "500"); await page.setInputFiles("#txReceiptInput", photo); await settle(page, 200);
+  await page.click("#txSubmitBtn"); await settle(page, 200); await undo(page);
+  check("a new record taken back with Undo, and its photo", (await count(page, "transactions")) === 1 && (await notes()).split(" ").length === 3, await notes());
+});
+
+app("a new item that Firebase sent twice: the server refuses the second one, and nobody needs to hear of it", { seed: [RM, cat("c1", "Food"), tx("t1", "c1", 12, "expense", "2026-10-30")] }, async (page, check) => {
+  const said = () => page.evaluate(() => { const el = document.getElementById("appError"); return el.hidden ? "" : el.textContent.trim(); });
+  await page.evaluate(() => { window.__SENT_TWICE = true; });
+  await page.fill("#txAmount", "500"); await page.setInputFiles("#txReceiptInput", photo); await settle(page, 200);
+  await page.click("#txSubmitBtn"); await settle(page, 300);
+  check("a record with a photo", (await count(page, "transactions")) === 2 && (await said()) === "", await said());
+  await view(page, "targets"); await page.fill("#targetText", "See Japan"); await page.fill("#targetAge", "40"); await page.click('#targetForm [type="submit"]'); await settle(page, 200);
+  check("a target", (await count(page, "targets")) === 1 && (await said()) === "", await said());
+
+  // Deleted on another device before the second one: only its note is left.
+  await page.evaluate(() => { const real = window.__store.set; window.__store.set = function (path, data) { real.call(this, path, data); if (/\/transactions\/auto\w+$/.test(path)) setTimeout(() => { this.delete(path); real.call(this, path.replace("transactions", "deleted"), { at: 1 }); }, 0); return this; }; });
+  await view(page, "record"); await page.fill("#txAmount", "700"); await page.click("#txSubmitBtn"); await settle(page, 300);
+  check("one that was deleted elsewhere since", (await said()) === "", await said());
+
+  await view(page, "records"); await page.click('[data-action="edit-tx"][data-id="t1"]'); await page.fill("#editTxNote", "x"); await page.click("#editTxModal [type=submit]"); await settle(page, 200);
+  check("a change that is refused is still reported", /Permission denied/.test(await said()), await said());
 });
 
 app("a write the server refuses is reported, in sight, until closed", { seed: [RM, cat("c1", "Food")] }, async (page, check) => {

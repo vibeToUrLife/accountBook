@@ -168,7 +168,7 @@
     <link rel="stylesheet" href="./styles.css?v=25" />
     <!-- Start downloading the Firebase SDK right away; otherwise it is only found
          after app.js and firebase.js have been fetched and parsed. -->
-    <link rel="modulepreload" href="./firebase.js?v=9" />
+    <link rel="modulepreload" href="./firebase.js?v=10" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js" />
@@ -413,7 +413,8 @@
           <div data-i18n class="muted small">Use email/password or Google.</div>
         </div>
 
-        <div id="authError" class="callout callout-warning" hidden></div>
+        <div id="authError" class="callout callout-warning" role="alert" hidden></div>
+        <div id="authNote" class="callout callout-info" role="status" hidden></div>
 
         <form id="authForm" class="stack" novalidate>
           <div class="grid-2">
@@ -426,6 +427,7 @@
               <input id="authPassword" type="password" placeholder="••••••••" autocomplete="current-password" required minlength="6" />
             </label>
           </div>
+          <div class="small"><button data-i18n id="forgotPasswordBtn" class="link-btn" type="button">Forgot password?</button></div>
 
           <div class="row wrap">
             <button data-i18n id="signUpBtn" class="btn" type="button">Sign up</button>
@@ -1311,7 +1313,7 @@
             <ul class="help-steps">
               <li data-i18n>Add the service with its amount, whether it bills monthly or yearly, and the next renewal date.</li>
               <li data-i18n>The summary shows what all subscriptions cost per month and per year.</li>
-              <li data-i18n-html>When a renewal is due, tap <strong>Pay &amp; Record</strong>: an expense is logged and the renewal date moves forward one cycle.</li>
+              <li data-i18n-html>When a renewal is due, tap <strong>Pay &amp; Record</strong>: an expense is logged on the renewal date, which then moves forward one cycle.</li>
               <li data-i18n>Cancel a subscription you stopped so it no longer counts. Reactivate brings it back.</li>
             </ul>
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="subscriptions">Open Subscriptions</button>
@@ -1543,8 +1545,8 @@
       <div id="reportPage" class="report-page"></div>
     </div>
 
-    <script type="module" src="./js/boot.js?v=10"></script>
-    <script type="module" src="./app.js?v=33"></script>
+    <script type="module" src="./js/boot.js?v=11"></script>
+    <script type="module" src="./app.js?v=34"></script>
     <script>
       // Desktop sidebar close – inline fallback
       document.addEventListener("DOMContentLoaded", () => {

@@ -7,7 +7,7 @@
 // on the 31st lands on the last day of shorter months. The record for one month
 // has a fixed id, written inside a transaction that first checks the server, so
 // two tabs or devices never record the same month twice.
-import { t, setText } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { t, setText } from "../i18n.js?v=12"; // query must match app.js so both share one module instance
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -91,8 +91,8 @@ export function alreadyRecorded(rule, { monthKey, dateISO }, transactions, rules
 }
 
 export function createRecurring(ctx) {
-  const { money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, clamp, categoryLabel, friendlyDbError, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
-  const { setDoc, doc, serverTimestamp, batch, runTransaction } = firestore;
+  const { money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, clamp, categoryLabel, friendlyDbError, showUndoToast, saveInBackground, addItem, deletion, deleteWithUndo, userCollections, firestore } = ctx;
+  const { doc, serverTimestamp, batch, runTransaction } = firestore;
 
   let running = null; // the run under way (a promise)
   let retryAfter = 0; // after a failed run (usually offline), wait before trying again
@@ -139,12 +139,11 @@ export function createRecurring(ctx) {
 
     if (!category || amount == null) return;
 
-    const { recurring: recurringCol } = userCollections(ctx.uid);
     // startISO: a rule only owes days from today on (a day-5 rule added on the
     // 20th first records next month's 5th; one added on its own day records today).
-    saveInBackground(setDoc(doc(recurringCol), {
-      categoryId: category.id, categoryName: category.name, type, amount, note, dayOfMonth, startISO: todayISO(), createdAt: serverTimestamp(),
-    }));
+    addItem(userCollections(ctx.uid).recurring, {
+      categoryId: category.id, categoryName: category.name, type, amount, note, dayOfMonth, startISO: todayISO(),
+    });
 
     amountInput.value = "";
     if (noteInput) noteInput.value = "";
@@ -237,11 +236,7 @@ export function createRecurring(ctx) {
           message: background
             ? t("Auto-added {n} recurring transaction(s).", { n: created.length })
             : t("Added {n} recurring transaction(s).", { n: created.length }),
-          onUndo: () => {
-            const writes = batch();
-            for (const ref of created) writes.delete(ref);
-            saveInBackground(writes.commit());
-          },
+          onUndo: () => saveInBackground(deletion(...created).commit()),
         });
       }
     }

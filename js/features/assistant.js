@@ -1,11 +1,11 @@
 // Assistant feature module: the chat that records what is typed or said, and answers
 // questions about it. js/assistant-parser.js reads the messages.
-import { t, getLang, locale } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { t, getLang, locale } from "../i18n.js?v=12"; // query must match app.js so both share one module instance
 import { isComposingKey } from "../../utils.js?v=13";
 import { answerQuestion, parseMessage } from "../assistant-parser.js?v=7";
 
 export function createAssistant(ctx) {
-  const { els, money, icon, todayISO, categoryLabel, saveTransaction, undoNewRecords, openEditModal, showUndoToast } = ctx;
+  const { els, money, icon, todayISO, categoryLabel, saveTransaction, saveInBackground, deletion, openEditModal, showUndoToast } = ctx;
 
   // ── The chat ──────────────────────────────────────────────────────────────
 
@@ -78,7 +78,7 @@ export function createAssistant(ctx) {
       message: items.length === 1
         ? t("Saved {amount} · {category}", { amount: money(first.amount), category: nameOfCategory(first.categoryId) })
         : t("Saved {n} records.", { n: items.length }),
-      onUndo: () => undoNewRecords(saved.map(({ ref }) => ref)),
+      onUndo: () => saveInBackground(deletion(...saved.map(({ ref }) => ref)).commit()),
     });
   }
 

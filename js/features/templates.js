@@ -1,10 +1,10 @@
 // Quick Templates feature module. Reads/writes the form via ctx.els.
-import { t as tr } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { t as tr } from "../i18n.js?v=12"; // query must match app.js so both share one module instance
 import { isRealDate, doubleTapGuard } from "../../utils.js?v=13";
 
 export function createTemplates(ctx) {
-  const { els, money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, categoryLabel, showFormError, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
-  const { setDoc, deleteDoc, doc, serverTimestamp } = firestore;
+  const { els, money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, categoryLabel, showFormError, showUndoToast, saveInBackground, addItem, deletion, deleteWithUndo, userCollections, firestore } = ctx;
+  const { doc } = firestore;
   const tappedTwice = doubleTapGuard();
 
   function renderTemplates() {
@@ -51,17 +51,15 @@ export function createTemplates(ctx) {
     }
     showFormError();
 
-    const ref = doc(userCollections(ctx.uid).templates);
-    saveInBackground(setDoc(ref, {
+    const ref = addItem(userCollections(ctx.uid).templates, {
       label: (note || category.name).slice(0, 40),
       categoryId: category.id,
       categoryName: category.name,
       type,
       amount,
       note,
-      createdAt: serverTimestamp(),
-    }));
-    showUndoToast({ message: tr("Template saved."), onUndo: () => saveInBackground(deleteDoc(ref)) });
+    });
+    showUndoToast({ message: tr("Template saved."), onUndo: () => saveInBackground(deletion(ref).commit()) });
   }
 
   // A template with an amount is recorded in one tap (the "Saved" toast offers

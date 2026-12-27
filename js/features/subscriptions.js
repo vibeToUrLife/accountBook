@@ -1,7 +1,7 @@
 // Subscriptions feature module. Awareness tracker + "Pay & Record" (logs an
 // expense and rolls the renewal date forward one cycle). Receives the shared
 // `ctx` from the core; reads live state via ctx.* and writes through Firestore.
-import { t } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=12"; // query must match app.js so both share one module instance
 import { daysBetween, isRealDate, doubleTapGuard } from "../../utils.js?v=13";
 
 /**
@@ -25,8 +25,8 @@ export function subscriptionPaymentId(subId, renewalISO) {
 }
 
 export function createSubscriptions(ctx) {
-  const { money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, categoryLabel, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
-  const { setDoc, updateDoc, doc, serverTimestamp, deleteField, batch } = firestore;
+  const { money, escapeHtml, todayISO, normalizeText, parsePositiveAmount, categoryLabel, showUndoToast, saveInBackground, addItem, deletion, deleteWithUndo, userCollections, firestore } = ctx;
+  const { updateDoc, doc, serverTimestamp, deleteField, batch } = firestore;
   const paidTwice = doubleTapGuard();
 
   const subRef = (subId) => doc(userCollections(ctx.uid).subscriptions, subId);
@@ -109,12 +109,11 @@ export function createSubscriptions(ctx) {
     const category = ctx.categories.find((c) => c.id === categoryId);
     if (!name || amount == null || !category || !isRealDate(nextRenewal)) return;
 
-    const { subscriptions: subsCol } = userCollections(ctx.uid);
-    saveInBackground(setDoc(doc(subsCol), {
+    addItem(userCollections(ctx.uid).subscriptions, {
       name, categoryId, categoryName: category.name, amount, cycle, nextRenewal,
       renewalDay: Number(nextRenewal.slice(8, 10)), // keeps Jan 31 → Feb 28 → Mar 31
-      status: "active", createdAt: serverTimestamp(),
-    }));
+      status: "active",
+    });
 
     nameInput.value = "";
     amountInput.value = "";
@@ -133,7 +132,7 @@ export function createSubscriptions(ctx) {
     const category = ctx.categories.find((c) => c.id === sub.categoryId);
     const note = t("{name} subscription", { name: sub.name });
     const today = todayISO();
-    const renewal = sub.nextRenewal || today;
+    const renewal = isRealDate(sub.nextRenewal) ? sub.nextRenewal : today;
     const renewalDay = Number(sub.renewalDay) || Number(renewal.slice(8, 10));
 
     // The expense and the new renewal date are written together. The expense id
@@ -150,7 +149,7 @@ export function createSubscriptions(ctx) {
       note,
       noteLower: note.toLowerCase(),
       tags: [],
-      dateISO: today,
+      dateISO: renewal, // the day it was charged, also when recorded days later
       createdAt: serverTimestamp(),
     });
     writes.update(subRef(subId), {
@@ -161,11 +160,11 @@ export function createSubscriptions(ctx) {
     saveInBackground(writes.commit());
 
     const before = Object.fromEntries(["nextRenewal", "renewalDay", "lastPaidISO"].map((key) => [key, sub[key] ?? deleteField()]));
+    const saved = { amount: money(sub.amount || 0), category: sub.name || "?", date: renewal };
     showUndoToast({
-      message: t("Saved {amount} · {category}", { amount: money(sub.amount || 0), category: sub.name || "?" }),
+      message: renewal === today ? t("Saved {amount} · {category}", saved) : t("Saved {amount} · {category} · {date}", saved),
       onUndo: () => {
-        const undo = batch();
-        undo.delete(payment);
+        const undo = deletion(payment);
         undo.update(subRef(subId), before);
         saveInBackground(undo.commit());
       },

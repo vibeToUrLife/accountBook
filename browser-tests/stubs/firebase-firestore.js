@@ -10,6 +10,8 @@
 //                   yet: offline, listeners only see what was written on it.
 //  window.__otherDevice(path, data | null) → a change made elsewhere (null deletes).
 //  window.__REFUSE = "code" → the server refuses every write with this error code.
+//  window.__SENT_TWICE = true → the answer to each write is lost and it is sent again,
+//                   which the rules refuse for a new item: isSentAgain() in firestore.rules.
 //  window.__STOPPED = true → every write throws: how Firebase is once the device's
 //                   storage failed under it.
 //  window.__LISTEN_ERRORS = { path: "code" } → listening to that path fails.
@@ -210,6 +212,7 @@ function commit(ops) {
   if (!window.__OFFLINE && window.__REFUSE) return settle();
   ops.forEach((op) => op());
   notify();
+  if (window.__SENT_TWICE) return Promise.reject(failure("permission-denied"));
   return settle();
 }
 export const setDoc = (r, data, opts) => commit([setOp(r, data, opts)]);

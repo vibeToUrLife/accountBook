@@ -5,10 +5,11 @@ import {
   allChangesSent,
   signUpWithEmailPassword,
   signInWithEmailPassword,
+  sendPasswordReset,
   signInWithGoogle,
   userCollections,
   firestoreApi,
-} from "./firebase.js?v=9";
+} from "./firebase.js?v=10";
 
 import {
   todayISO,
@@ -38,24 +39,25 @@ import {
   searchable,
 } from "./utils.js?v=13";
 
-import { createDebts } from "./js/features/debts.js?v=11";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=11";
-import { createGoals } from "./js/features/goals.js?v=12";
-import { createTargets } from "./js/features/targets.js?v=11";
-import { createTemplates } from "./js/features/templates.js?v=12";
-import { createReceipts } from "./js/features/receipts.js?v=12";
-import { createRecurring } from "./js/features/recurring.js?v=11";
-import { createUpcoming } from "./js/features/upcoming.js?v=11";
-import { createAssistant } from "./js/features/assistant.js?v=8";
-import { createReport } from "./js/features/report.js?v=5";
+import { createDebts } from "./js/features/debts.js?v=12";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=12";
+import { createGoals } from "./js/features/goals.js?v=13";
+import { createTargets } from "./js/features/targets.js?v=12";
+import { createTemplates } from "./js/features/templates.js?v=13";
+import { createReceipts } from "./js/features/receipts.js?v=13";
+import { createDraft } from "./js/features/draft.js?v=1";
+import { createRecurring } from "./js/features/recurring.js?v=12";
+import { createUpcoming } from "./js/features/upcoming.js?v=12";
+import { createAssistant } from "./js/features/assistant.js?v=9";
+import { createReport } from "./js/features/report.js?v=6";
 import { periodOf, periodBefore, recordsIn, sumUp, forecastMonth, forecastSpending } from "./js/totals.js?v=4";
-import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=11";
+import { t, initLang, getLang, setLang, setText, translateDom, locale } from "./js/i18n.js?v=12";
 import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=8";
 import { readReceipt } from "./js/receipt-text.js?v=2";
 import { isIosHomeScreenApp } from "./js/google-signin.js?v=1";
 
 const firestore = firestoreApi();
-const { arrayUnion, deleteDoc, doc, getDoc, setDoc, updateDoc, onSnapshot, orderBy, query, serverTimestamp, batch } = firestore;
+const { arrayUnion, doc, getDoc, setDoc, updateDoc, onSnapshot, orderBy, query, serverTimestamp, batch } = firestore;
 
 const els = {
   authStatus: document.getElementById("authStatus"),
@@ -74,6 +76,8 @@ const els = {
   signUpBtn: document.getElementById("signUpBtn"),
   signInBtn: document.getElementById("signInBtn"),
   googleBtn: document.getElementById("googleBtn"),
+  forgotPasswordBtn: document.getElementById("forgotPasswordBtn"),
+  authNote: document.getElementById("authNote"),
   authError: document.getElementById("authError"),
 
   appContent: document.getElementById("appContent"),
@@ -619,15 +623,17 @@ const ctx = {
   showUndoToast,
   showConfirmToast,
   saveInBackground,
-  saveFile,
+  addItem,
+  deletion,
   deleteWithUndo,
+  saveFile,
   saveTransaction,
-  undoNewRecords,
   openEditModal,
   showFormError,
   categoryLabel,
   fillCategorySelect,
   checkForm,
+  keepDraft,
   arrived,
   noneText,
   stillLoading,
@@ -644,6 +650,7 @@ const { renderSavingsGoals, addSavingsGoal, deleteSavingsGoal, openContribute, c
 const { renderTargets, addTarget, toggleTarget, deleteTarget, editTarget, cancelEditTarget, saveTarget, setCurrentAge, getCurrentAge } = createTargets(ctx);
 const { renderTemplates, saveCurrentAsTemplate, applyTemplate, deleteTemplate } = createTemplates(ctx);
 const receipts = createReceipts(ctx);
+const draft = createDraft(ctx, receipts);
 const { queuePendingReceipts, removePendingAt, openReceiptViewer, closeReceiptViewer, addReceiptsFromViewer, deleteReceiptFromViewer, openLightbox, closeLightbox } = receipts;
 const recurring = createRecurring(ctx);
 const { renderRecurringRules, addRecurringRule, deleteRecurringRule, runDueRecurring } = recurring;
@@ -679,6 +686,7 @@ function showMessage(el, say = () => "", box = el) {
 
 function setAuthError(say) {
   showMessage(els.authError, say);
+  showMessage(els.authNote);
 }
 
 function setAppError(say) {
@@ -807,9 +815,48 @@ function showConfirmToast(message, { confirmLabel, danger = true } = {}) {
  * be hours later, while the screen shows the change at once from the local copy: a form
  * must close or clear without waiting, or its button looks dead and a second tap saves
  * twice. A write the server refuses is undone on screen, and the reason shown.
+ *
+ * `added` is the new item it adds, if any: see addItem().
  */
-function saveInBackground(write) {
-  write.catch(saveFailed);
+function saveInBackground(write, added) {
+  write.catch(async (err) => {
+    if (added && err.code === "permission-denied" && (await hasArrived(added))) return;
+    saveFailed(err);
+  });
+}
+
+/**
+ * Saves a new item in a list, with the time the server gets it, and returns its reference.
+ *
+ * When the connection drops before the phone hears that a write has arrived, Firebase sends
+ * it again later. A new item is refused the second time (isSentAgain() in firestore.rules):
+ * it would undo what another device did with it since. Then there is nothing to report.
+ */
+function addItem(list, data) {
+  const ref = doc(list);
+  saveInBackground(setDoc(ref, { ...data, createdAt: serverTimestamp() }), ref);
+  return ref;
+}
+
+/** Whether the server has had this item: it is there, or was deleted since. */
+async function hasArrived(ref) {
+  const found = await Promise.all([ref, deletionNote(ref)].map((r) => getDoc(r).catch(() => null)));
+  return found.some((snap) => snap?.exists());
+}
+
+const deletionNote = (ref) => doc(userCollections(uid).deleted, ref.id);
+
+/**
+ * A batch of writes that deletes these items, each with a note that it was deleted: without
+ * the note, an item would come back when the device it was added on sends it again.
+ */
+function deletion(...refs) {
+  const writes = batch();
+  for (const ref of refs) {
+    writes.delete(ref);
+    writes.set(deletionNote(ref), { at: serverTimestamp() });
+  }
+  return writes;
 }
 
 function saveFailed(err) {
@@ -853,12 +900,15 @@ async function deleteWithUndo({ ref, find, question, done, onDelete, onUndo, onE
   if (!item) return false; // deleted on another device meanwhile
   const data = restorable(item);
   onDelete?.();
-  saveInBackground(deleteDoc(ref));
+  saveInBackground(deletion(ref).commit());
   showUndoToast({
     message: done,
     onUndo: () => {
       onUndo?.();
-      saveInBackground(setDoc(ref, data));
+      const writes = batch();
+      writes.set(ref, data);
+      writes.delete(deletionNote(ref));
+      saveInBackground(writes.commit());
     },
     onExpire,
   });
@@ -906,25 +956,25 @@ function friendlyDbError(err) {
 }
 
 /**
- * Fills a form's category list, keeping what is chosen (else `preferredId`, else the
- * first). An unchanged list is left alone: replacing its options disturbs a picker that
- * is open on an iPhone.
+ * Fills a form's category list, keeping what is chosen (else the first of `preferredIds`
+ * that is there, else the first in the list). An unchanged list is left alone: replacing
+ * its options disturbs a picker that is open on an iPhone.
  */
-function fillCategorySelect(select, preferredId) {
+function fillCategorySelect(select, ...preferredIds) {
   if (!select) return;
   const options = categories.length ? categories.map((c) => [c.name, c.id])
     : [[noneText("categories", t("Add a category first")), ""]];
   const filledWith = JSON.stringify(options);
   if (select.dataset.filledWith === filledWith) return;
   select.dataset.filledWith = filledWith;
-  const chosen = [select.value, preferredId].find((id) => categories.some((c) => c.id === id));
+  const chosen = [select.value, ...preferredIds].find((id) => categories.some((c) => c.id === id));
   select.replaceChildren(...options.map(([name, id]) => new Option(name, id)));
   select.disabled = !categories.length;
   if (chosen) select.value = chosen;
 }
 
 function renderCategorySelect() {
-  fillCategorySelect(els.txCategory, lastUsedCategoryId);
+  fillCategorySelect(els.txCategory, draft.categoryId, lastUsedCategoryId);
 }
 
 const progressColor = { ok: "var(--primary)", warn: "var(--warning)", full: "var(--primary-strong, var(--primary))", over: "var(--danger)" };
@@ -1411,6 +1461,7 @@ function setSignedInUi(user) {
   els.targetCurrentAge.value = getCurrentAge() ?? "";
   setAuthError();
   startListenersForUser(uid);
+  draft.start();
   flushReceiptPurges();
 }
 
@@ -1459,7 +1510,7 @@ const storageBlockedText = () => t("This browser is blocking storage/cookies, so
 
 /** Runs one way of signing in, with the buttons off meanwhile; says so if it fails. */
 async function tryToSignIn(signIn) {
-  const buttons = [els.signUpBtn, els.signInBtn, els.googleBtn];
+  const buttons = [els.signUpBtn, els.signInBtn, els.googleBtn, els.forgotPasswordBtn];
   setAuthError();
   buttons.forEach((button) => { button.disabled = true; });
   try {
@@ -1478,6 +1529,22 @@ function withEmail(signIn) {
   else tryToSignIn(() => signIn(email, password));
 }
 
+function forgotPassword() {
+  const email = normalizeText(els.authEmail.value);
+  if (!email) {
+    setAuthError(() => t("Type your email first."));
+    els.authEmail.focus();
+    return;
+  }
+  tryToSignIn(async () => {
+    await sendPasswordReset(email, document.documentElement.lang).catch((err) => {
+      // The answer is the same for every address: who has an account here is private.
+      if (err?.code !== "auth/user-not-found") throw err;
+    });
+    showMessage(els.authNote, () => t("If {email} has an account here, a link to choose a new password is on its way. If it doesn't arrive, look in the spam folder.", { email }));
+  });
+}
+
 function addCategory() {
   const name = normalizeText(els.categoryName.value);
   const budget = Number(els.categoryBudget.value);
@@ -1487,21 +1554,18 @@ function addCategory() {
   if (!Number.isFinite(budget) || budget < 0) return;
   if (!["month", "year", "lifetime"].includes(budgetPeriod)) return;
 
-  const { categories: categoriesCol } = userCollections(uid);
-
   const roundedBudget = Math.round(budget * 100) / 100;
   const docData = {
     name,
     budget: roundedBudget,
     budgetPeriod,
-    createdAt: serverTimestamp(),
   };
   // Monthly budgets are stored per-month so history is preserved: the amount
   // entered applies to the currently-selected Budget month.
   if (budgetPeriod === "month") {
     docData.monthlyBudgets = { [monthIn(els.budgetMonth)]: roundedBudget };
   }
-  saveInBackground(setDoc(doc(categoriesCol), docData));
+  addItem(userCollections(uid).categories, docData);
 
   els.categoryName.value = "";
   els.categoryBudget.value = "";
@@ -1617,11 +1681,10 @@ function rememberCategory(categoryId) {
   saveSetting(LAST_CATEGORY_KEY, categoryId);
 }
 
-// Remove records just added (Undo on the "Saved" toast).
-function undoNewRecords(refs) {
-  const writes = batch();
-  for (const ref of refs) writes.delete(ref);
-  saveInBackground(writes.commit());
+// Photos of saved records that are still being made smaller. Signing out waits for them.
+let photosAdded = Promise.resolve();
+function photosOnTheirWay(added) {
+  photosAdded = Promise.all([photosAdded, added]);
 }
 
 /**
@@ -1632,9 +1695,7 @@ function undoNewRecords(refs) {
  */
 function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateISO, photos = [], toast = true }) {
   const categoryName = categories.find((c) => c.id === categoryId)?.name || "";
-  const { transactions: txCol } = userCollections(uid);
-  const ref = doc(txCol);
-  saveInBackground(setDoc(ref, {
+  const ref = addItem(userCollections(uid).transactions, {
     categoryId,
     categoryName,
     type,
@@ -1644,16 +1705,15 @@ function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateI
     tags,
     dateISO,
     receiptCount: 0, // goes up with each photo
-    createdAt: serverTimestamp(),
-  }));
+  });
 
   // Photos still being made smaller follow when they are ready.
   let undone = false;
   const photoRefs = receipts.addPhotos(ref, photos.filter((p) => typeof p === "string"));
   for (const photo of photos.filter((p) => typeof p !== "string")) {
-    photo.then((dataUrl) => {
+    photosOnTheirWay(photo.then((dataUrl) => {
       if (dataUrl && !undone) photoRefs.push(...receipts.addPhotos(ref, [dataUrl]));
-    });
+    }));
   }
 
   rememberCategory(categoryId);
@@ -1662,7 +1722,7 @@ function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateI
       message: t("Saved {amount} · {category}", { amount: money(amount), category: categoryName }),
       onUndo: () => {
         undone = true;
-        undoNewRecords([...photoRefs, ref]);
+        saveInBackground(deletion(...photoRefs, ref).commit());
       },
     });
   }
@@ -2143,6 +2203,11 @@ function updateAutoCategorySuggestion() {
 function checkForm() {
   checkDuplicate();
   updateAutoCategorySuggestion();
+  keepDraft();
+}
+
+function keepDraft() {
+  draft.keep();
 }
 
 /* ─── Spending Insights ─── */
@@ -2951,7 +3016,8 @@ async function importDataFromJson(file) {
     }
   };
   for (const [col, records] of groups) {
-    for (const r of records) put(doc(col, r.id), { ...r.data, createdAt: r.createdAt || serverTimestamp() });
+    // Not the server's time, which is for new items: see addItem().
+    for (const r of records) put(doc(col, r.id), { ...r.data, createdAt: r.createdAt || new Date() });
   }
   if (parsed.currencySymbol != null) put(doc(cols.settings, "preferences"), { currencySymbol: parsed.currencySymbol });
   if (pending) commits.push(writes.commit());
@@ -3252,12 +3318,16 @@ function wireEvents() {
     setAppError();
     els.signOutBtn.disabled = true;
     try {
+      await Promise.race([photosAdded.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 10000))]);
       const sent = await allChangesSent(1500).catch(() => true);
       const leave = sent || (await showConfirmToast(
         t("Some changes haven't reached the server yet. If you sign out now, they are only sent once you sign in again on this device."),
         { confirmLabel: t("Sign out") }
       ));
-      if (leave) await signOutUser();
+      if (leave) {
+        draft.forget();
+        await signOutUser();
+      }
     } catch (e) {
       setAppError(() => friendlyDbError(e));
     }
@@ -3271,6 +3341,7 @@ function wireEvents() {
   });
   els.signUpBtn.addEventListener("click", () => withEmail(signUpWithEmailPassword));
   els.googleBtn.addEventListener("click", () => tryToSignIn(signInWithGoogle));
+  els.forgotPasswordBtn.addEventListener("click", forgotPassword);
 
   els.categoryForm.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -3565,6 +3636,7 @@ function wireEvents() {
   // Duplicate detection and auto-categorization
   for (const field of [els.txCategory, els.txType, els.txAmount, els.txDate]) field.addEventListener("change", checkForm);
   for (const field of [els.txAmount, els.txNote]) field.addEventListener("input", debounce(checkForm, 300));
+  els.txForm.addEventListener("input", keepDraft);
 
   // Receipt scan
   els.scanReceiptBtn.addEventListener("click", openReceiptModal);
@@ -3817,7 +3889,7 @@ function wireEvents() {
   const receiptViewerAddInput = document.getElementById("receiptViewerAddInput");
   if (receiptViewerAddInput) {
     receiptViewerAddInput.addEventListener("change", (e) => {
-      addReceiptsFromViewer(e.target.files);
+      photosOnTheirWay(addReceiptsFromViewer(e.target.files));
       e.target.value = "";
     });
   }

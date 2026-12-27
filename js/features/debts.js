@@ -2,12 +2,12 @@
 // Self-contained: receives a shared `ctx` (live state getters + helpers + firestore)
 // from the core (app.js). Reads current state via ctx.* getters; writes go through
 // Firestore, and the core's onSnapshot listeners refresh state + re-render.
-import { t } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=12"; // query must match app.js so both share one module instance
 import { isRealDate } from "../../utils.js?v=13";
 
 export function createDebts(ctx) {
-  const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
-  const { setDoc, updateDoc, doc, serverTimestamp, deleteField } = firestore;
+  const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, addItem, deleteWithUndo, userCollections, firestore } = ctx;
+  const { updateDoc, doc, serverTimestamp, deleteField } = firestore;
 
   function renderDebts() {
     const container = document.getElementById("debtsContainer");
@@ -78,8 +78,7 @@ export function createDebts(ctx) {
 
     if (!person || amount == null || (dueDate && !isRealDate(dueDate))) return;
 
-    const { debts: debtsCol } = userCollections(ctx.uid);
-    saveInBackground(setDoc(doc(debtsCol), {
+    addItem(userCollections(ctx.uid).debts, {
       person,
       direction,
       amount,
@@ -87,8 +86,7 @@ export function createDebts(ctx) {
       dateISO: todayISO(),
       dueDate,
       status: "outstanding",
-      createdAt: serverTimestamp(),
-    }));
+    });
 
     personInput.value = "";
     amountInput.value = "";

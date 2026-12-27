@@ -1,6 +1,6 @@
 // Signing in and out: nothing of one account is left for the next, what goes wrong is said
 // in the interface's language, and the app starts in a browser that blocks storage.
-import { appTests, docs, signInAs, view, settle, U, ts, cat, PNG } from "./lib.mjs";
+import { appTests, docs, signInAs, reopen, SLOW_PHOTOS, view, settle, U, ts, cat, PNG } from "./lib.mjs";
 
 const app = appTests();
 const RM = [U + "settings/preferences", { currencySymbol: "RM" }];
@@ -108,6 +108,28 @@ app("signing out offline asks first: what isn't sent yet would wait for this acc
   check("yes: signed out", await signedOut(page));
 });
 
+app("signing out: a photo just picked still gets to its record, a record that isn't finished is dropped", {
+  seed: [RM, cat("c1", "Food")],
+  init: `${SLOW_PHOTOS}; addEventListener("pagehide", () => sessionStorage.setItem("writes", JSON.stringify(window.__writes)));`,
+}, async (page, check) => {
+  const form = () => page.evaluate(() => txAmount.value + txNote.value + document.querySelectorAll("#txReceiptPreview .receipt-thumb").length);
+  const leave = async () => { const loaded = page.waitForEvent("load", { timeout: 5000 }); await page.click("#signOutBtn"); await loaded; await settle(page, 300); };
+  await page.setInputFiles("#txReceiptInput", { name: "receipt.png", mimeType: "image/png", buffer: PNG });
+  await page.fill("#txAmount", "12"); await page.click("#txSubmitBtn");
+  await page.fill("#txNote", "half a record");
+  await leave();
+  const written = await page.evaluate(() => JSON.parse(sessionStorage.getItem("writes")).map(([how, path]) => `${how} ${path.split("/").slice(2).filter((_, i) => i % 2 === 0).join("/")}`).join(", "));
+  check("the photo was saved first", written === "set transactions, set transactions/receipts, update transactions", written);
+  check("signed out, and nothing of the form is kept on the device", (await signedOut(page)) && !(await page.evaluate(() => JSON.stringify(localStorage).includes("half a record"))));
+  await signInAs(page, { uid: "u1", email: "me@example.com" });
+  check("back in: an empty form", (await form()) === "0", await form());
+
+  await page.fill("#txNote", "waits for me"); await signInAs(page, BOB);
+  check("someone else signs in: not theirs", (await form()) === "0", await form());
+  await signInAs(page, { uid: "u1", email: "me@example.com" });
+  check("without signing out it is still there", (await form()) === "waits for me0", await form());
+});
+
 app("the current age belongs to the account, also one saved by an earlier version", { init: "window.__SIGNED_OUT = true;", waitSignedIn: false, seed: ALICE }, async (page, check) => {
   await page.waitForFunction(() => !document.getElementById("authCard").hidden);
   await page.evaluate(() => localStorage.setItem("accountBook.currentAge", "33"));
@@ -152,6 +174,25 @@ app("why signing in failed is said in Chinese, never in Firebase's words", { ...
     check(code, says.test(text) && !/Firebase|Error/.test(text), text);
     check(`${code}: can try again`, await page.isEnabled("#signInBtn"));
   }
+});
+
+app("Forgot password: a link by mail, in the app's language, and never a word about who has an account", { ...OUT, lang: "zh" }, async (page, check) => {
+  const note = () => page.evaluate(() => { const el = document.getElementById("authNote"); return el.hidden ? "" : el.textContent; });
+  const forgot = async () => { await page.click("#forgotPasswordBtn"); await settle(page, 80); };
+  await formShown(page);
+  await forgot();
+  check("no email typed yet: asks for it", (await authError(page)) === "请先填写邮箱。" && (await calls(page)) === "" && (await page.evaluate(() => document.activeElement.id)) === "authEmail", await authError(page));
+  await page.fill("#authEmail", " bob@example.com "); await forgot();
+  const said = await note();
+  check("sent, in Chinese", (await calls(page)) === "reset:bob@example.com:zh-CN" && /如果 bob@example\.com 在这里有账号/.test(said) && (await authError(page)) === "", `${await calls(page)} ${said} ${await authError(page)}`);
+  await fail(page, "auth/user-not-found"); await forgot();
+  check("nobody by that address: the same answer", (await note()) === said && (await authError(page)) === "", `${await note()} ${await authError(page)}`);
+  await fail(page, "auth/too-many-requests"); await forgot();
+  check("not sent: says why, and nothing about a link", /尝试次数太多/.test(await authError(page)) && (await note()) === "", `${await authError(page)} ${await note()}`);
+  await page.click("#langToggleBtn"); await forgot();
+  check("in English", (await calls(page)).endsWith("reset:bob@example.com:en") && /If bob@example\.com has an account here/.test(await note()), await note());
+  await page.fill("#authPassword", "secret-1"); await page.press("#authPassword", "Enter"); await settle(page, 500);
+  check("signing in works as before", !(await signedOut(page)));
 });
 
 app("Google: closing its window is a no; where popups don't work, the page goes there instead", OUT, async (page, check) => {

@@ -2,11 +2,11 @@
 // A checklist timeline of things you want to achieve (not just money) by a
 // certain age. Items are sorted into a timeline by their target age; each can
 // be ticked off when achieved, edited in place, or removed.
-import { t as tr } from "../i18n.js?v=11"; // query must match app.js so both share one module instance
+import { t as tr } from "../i18n.js?v=12"; // query must match app.js so both share one module instance
 import { readSetting, saveSetting } from "../../utils.js?v=13";
 export function createTargets(ctx) {
-  const { icon, escapeHtml, normalizeText, saveInBackground, deleteWithUndo, userCollections, firestore } = ctx;
-  const { setDoc, updateDoc, doc, serverTimestamp } = firestore;
+  const { icon, escapeHtml, normalizeText, saveInBackground, addItem, deleteWithUndo, userCollections, firestore } = ctx;
+  const { updateDoc, doc } = firestore;
 
   // Id of the target being edited inline (null when nothing is being edited).
   let editingId = null;
@@ -181,8 +181,7 @@ export function createTargets(ctx) {
 
     if (!text || !Number.isFinite(age) || age < 1) return;
 
-    const { targets: targetsCol } = userCollections(ctx.uid);
-    saveInBackground(setDoc(doc(targetsCol), { text, age, done: false, createdAt: serverTimestamp() }));
+    addItem(userCollections(ctx.uid).targets, { text, age, done: false });
 
     textInput.value = "";
     ageInput.value = "";

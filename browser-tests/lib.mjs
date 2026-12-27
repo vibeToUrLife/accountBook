@@ -108,6 +108,16 @@ export async function signedIn(page) {
   await page.waitForTimeout(400);
 }
 
+/** The phone closed the app in the background, and it is opened again. (The stand-in's data is back to the seed.) */
+export async function reopen(page) {
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await signedIn(page);
+}
+
+/** For `init`: decoding a photo takes half a second, as on a phone. */
+export const SLOW_PHOTOS = `{ const set = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src").set;
+  Object.defineProperty(HTMLImageElement.prototype, "src", { configurable: true, get() { return this.getAttribute("src"); }, set(v) { if (String(v).startsWith("blob:")) setTimeout(() => set.call(this, v), 500); else set.call(this, v); } }); }`;
+
 /** Signs `user` in, or out (null). A page that shows an account starts over for it. */
 export async function signInAs(page, user) {
   const inUse = await page.evaluate(() => !document.getElementById("appContent").hidden);

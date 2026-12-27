@@ -1,4 +1,4 @@
-const CACHE_NAME = "accountbook-v42";
+const CACHE_NAME = "accountbook-v43";
 const CDN_CACHE = "accountbook-cdn-v16";
 // The app shell is cached as "./", never "./index.html": Vercel (cleanUrls) answers
 // /index.html with a 308 to /, and a page load can't be answered with a cached
@@ -14,30 +14,31 @@ const NAV_TIMEOUT_MS = 800;
 const PRECACHE = [
   SHELL,
   "./styles.css?v=25",
-  "./app.js?v=33",
-  "./js/boot.js?v=10",
+  "./app.js?v=34",
+  "./js/boot.js?v=11",
   "./utils.js?v=13",
-  "./firebase.js?v=9",
+  "./firebase.js?v=10",
   "./firebase-config.js?v=3",
   "./js/google-signin.js?v=1",
   "./js/totals.js?v=4",
   "./js/report-pdf.js?v=1",
-  "./js/i18n.js?v=11",
-  "./js/i18n.zh.js?v=12",
+  "./js/i18n.js?v=12",
+  "./js/i18n.zh.js?v=13",
   "./js/backup.js?v=8",
   "./js/receipt-text.js?v=2",
   "./js/assistant-parser.js?v=7",
   "./js/assistant-words.js?v=2",
-  "./js/features/assistant.js?v=8",
-  "./js/features/debts.js?v=11",
-  "./js/features/goals.js?v=12",
-  "./js/features/receipts.js?v=12",
-  "./js/features/recurring.js?v=11",
-  "./js/features/subscriptions.js?v=11",
-  "./js/features/targets.js?v=11",
-  "./js/features/templates.js?v=12",
-  "./js/features/upcoming.js?v=11",
-  "./js/features/report.js?v=5",
+  "./js/features/assistant.js?v=9",
+  "./js/features/debts.js?v=12",
+  "./js/features/draft.js?v=1",
+  "./js/features/goals.js?v=13",
+  "./js/features/receipts.js?v=13",
+  "./js/features/recurring.js?v=12",
+  "./js/features/subscriptions.js?v=12",
+  "./js/features/targets.js?v=12",
+  "./js/features/templates.js?v=13",
+  "./js/features/upcoming.js?v=12",
+  "./js/features/report.js?v=6",
   "./vendor/chart.umd.js?v=4.4.1", // CHART_JS_URL in app.js
   "./favicon.svg?v=2",
 ];
