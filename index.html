@@ -165,7 +165,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=20" />
+    <link rel="stylesheet" href="./styles.css?v=21" />
     <!-- Start downloading the Firebase SDK right away; otherwise it is only found
          after app.js and firebase.js have been fetched and parsed. -->
     <link rel="modulepreload" href="./firebase.js?v=8" />
@@ -1327,7 +1327,7 @@
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg>Handy things</h3>
             <ul class="help-steps">
               <li data-i18n-html><strong>Quick add:</strong> the purple <strong>+</strong> button (or the N key) jumps to Add Record. Press <strong>/</strong> to search records.</li>
-              <li data-i18n-html><strong>Assistant:</strong> the microphone button opens a chat. Type or speak, for example "spent 50 on fuel" or "今天吃鸡饭18块", to add records or ask what you spent.</li>
+              <li data-i18n-html><strong>Assistant:</strong> the microphone button opens a chat. Type or speak to add records, for example "lunch 12, coffee 5 yesterday" or "今天吃鸡饭18块", or to ask, for example "how much on food last month". A date like 5/3 is read as day/month.</li>
               <li data-i18n-html><strong>Receipts:</strong> attach photos when adding a record; the paperclip on a record opens them.</li>
               <li data-i18n-html><strong>Undo:</strong> after you save a record or delete something, an Undo button appears for a few seconds.</li>
               <li data-i18n-html><strong>Offline:</strong> an Offline badge appears in the header when there is no connection. Keep using the app; changes sync when you are back online.</li>
@@ -1520,16 +1520,16 @@
         <div data-i18n class="muted small">Voice or type in Chinese / English / mixed</div>
         <button id="closeAssistant" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
       </div>
-      <div id="assistantChat" class="assistant-chat"></div>
+      <div id="assistantChat" class="assistant-chat" role="log" aria-live="polite"></div>
       <div class="assistant-input-row">
-        <input id="assistantInput" type="text" placeholder="e.g. 今天吃鸡饭18块 / spent 50 on fuel" autocomplete="off" />
+        <input id="assistantInput" type="text" placeholder="e.g. 今天吃鸡饭18块 / spent 50 on fuel" autocomplete="off" enterkeyhint="send" maxlength="1000" />
         <button id="assistantMicBtn" class="btn assistant-mic" type="button" title="Tap to speak" aria-label="Tap to speak"><svg class="icon" aria-hidden="true"><use href="#i-mic"></use></svg></button>
         <button id="assistantSendBtn" class="btn" type="button" title="Send"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg></button>
       </div>
     </div>
 
-    <script type="module" src="./js/boot.js?v=3"></script>
-    <script type="module" src="./app.js?v=25"></script>
+    <script type="module" src="./js/boot.js?v=4"></script>
+    <script type="module" src="./app.js?v=26"></script>
     <script>
       // Desktop sidebar close – inline fallback
       document.addEventListener("DOMContentLoaded", () => {

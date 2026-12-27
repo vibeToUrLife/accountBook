@@ -1,18 +1,10 @@
 // Saving, changing, deleting and undoing: nothing is lost, doubled or left hanging,
 // offline and with a second device too. Same setup as app.spec.mjs.
-import { test, before, after } from "node:test";
 import { readFile } from "node:fs/promises";
-import { chromium, startServer, openApp, docs, storeKeys, view, settle, resume, checks, U, ts, cat, PNG } from "./lib.mjs";
+import { test } from "node:test";
+import { appTests, checks, docs, storeKeys, view, settle, resume, U, ts, cat, PNG } from "./lib.mjs";
 
-let browser, server, base;
-before(async () => {
-  ({ server, base } = await startServer());
-  browser = await chromium.launch();
-});
-after(async () => {
-  await browser?.close();
-  server?.close();
-});
+const app = appTests();
 
 const tx = (id, catId, amount, type, dateISO, extra = {}) =>
   [U + "transactions/" + id, { categoryId: catId, categoryName: "", type, amount, note: "", dateISO, createdAt: ts(dateISO + "T03:00:00Z"), ...extra }];
@@ -25,18 +17,6 @@ const goOffline = (page) => page.evaluate(() => { window.__OFFLINE = true; windo
 const goOnline = (page) => page.evaluate(() => window.__goOnline());
 const yes = async (page) => { await page.click("#confirmYesBtn"); await settle(page, 150); };
 const undo = async (page) => { await page.click("#undoBtn"); await settle(page, 200); };
-// Runs a test's steps, then reports the checks that failed. Always closes the page.
-const app = (name, options, steps) => test(name, async () => {
-  const check = checks();
-  const opened = await openApp(browser, base, options);
-  try {
-    await steps(opened.page, check, opened);
-    check("no page errors", opened.errors.length === 0, opened.errors.join(" | "));
-  } finally {
-    await opened.ctx.close();
-  }
-  check.done();
-});
 
 app("offline: every form saves at once and empties, so a second tap adds nothing twice", { seed: [RM, cat("c1", "Food")] }, async (page, check) => {
   await goOffline(page);
@@ -110,7 +90,7 @@ app("goals: typing goes on while something else in the app changes", {
 test("the Undo toast waits while a form is open: Save, Cancel, Delete and the date stay tappable", async () => {
   const check = checks();
   await Promise.all([320, 375, 393, 402, 430].map(async (width) => {
-    const { ctx, page, errors } = await openApp(browser, base, { width, seed: [RM, cat("food", "Food", { budget: 600 }), tx("t1", "food", 12, "expense", "2026-10-30", { note: "lunch" }), tx("t2", "food", 30, "expense", "2026-10-02", { note: "dinner" })] });
+    const { ctx, page, errors } = await app.open({ width, seed: [RM, cat("food", "Food", { budget: 600 }), tx("t1", "food", 12, "expense", "2026-10-30", { note: "lunch" }), tx("t2", "food", 30, "expense", "2026-10-02", { note: "dinner" })] });
     try {
       await view(page, "budget"); await settle(page, 200);
       await page.click('tr[data-category-id="food"] td:first-child');

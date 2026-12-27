@@ -1,6 +1,7 @@
-// Shared helpers for app.spec.mjs: a static file server for the repository,
+// Shared helpers for the spec files: a static file server for the repository,
 // and a phone-sized Chromium page with Firebase swapped for the in-memory
 // stand-in in ./stubs (seeded per test).
+import { test, before, after } from "node:test";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
@@ -122,6 +123,37 @@ export function checks() {
   const check = (name, ok, detail = "") => { if (!ok) failed.push(detail ? `${name} — ${detail}` : name); };
   check.done = () => assert.deepEqual(failed, [], `failed checks:\n  ${failed.join("\n  ")}`);
   return check;
+}
+
+/**
+ * For a spec file: starts the server and the browser, and returns app(name, options,
+ * steps). That is a test with the app open (see openApp) that runs its steps, then
+ * reports the checks that failed. It always closes the page. app.open(options) only
+ * opens the app, for tests that need several at once.
+ */
+export function appTests() {
+  let browser, server, base;
+  before(async () => {
+    ({ server, base } = await startServer());
+    browser = await chromium.launch();
+  });
+  after(async () => {
+    await browser?.close();
+    server?.close();
+  });
+  const open = (options) => openApp(browser, base, options);
+  const app = (name, options, steps) => test(name, async () => {
+    const check = checks();
+    const opened = await open(options);
+    try {
+      await steps(opened.page, check, opened);
+      check("no page errors", opened.errors.length === 0, opened.errors.join(" | "));
+    } finally {
+      await opened.ctx.close();
+    }
+    check.done();
+  });
+  return Object.assign(app, { open });
 }
 
 export { chromium };
