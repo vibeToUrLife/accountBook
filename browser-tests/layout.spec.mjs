@@ -65,6 +65,18 @@ async function everythingFits(page, check, { width }) {
   await dialog("a wallet", "wallets", "#walletList .rec");
   await dialog("the form of a wallet", "wallets", "#walletList .rec", "#editWalletBtn");
   await dialog("a transfer", "wallets", "#walletList .rec", '#walletRecords [data-action="open-transfer"]');
+  await view(page, "settings");
+  const importing = async (name, file) => {
+    await page.setInputFiles(await page.isVisible("#importModal") ? "#importBody [data-statement]" : '.view-section[data-view="settings"] [data-statement]', { name: `${WORD.replaceAll("/", "-")}-${LINK.length}.csv`, mimeType: "text/csv", buffer: Buffer.from(file) });
+    await page.waitForSelector("#importAddBtn, #importBody .callout"); await page.evaluate(() => { for (const box of document.querySelectorAll("#importBody details")) box.open = true; }); await settle(page, 100);
+    await look(name);
+  };
+  await importing("a file with nothing in it", "hello");
+  // Two accounts, amounts in the millions, one that is there already and one the balance doesn't fit.
+  await importing("a bank statement", `Date,Description,Amount\n2026-10-31,${LINK},1234.50\n2026-10-30,${LINK},9999999.99\n2026-10-30,${WORD} ${WORD},1234567.89\n2026-10-29,SALARY ${WORD},2345678.90\n2026-10-28,${"=".repeat(60)},5.00`);
+  await page.click("#importAddBtn"); await look("a bank statement with something missing");
+  await page.click("#closeImportModal");
+  if (await page.isVisible("#confirmToast")) await page.click("#confirmYesBtn");
 }
 const fits = (width, lang) => [{ width, lang, seed: LONG }, (page, check) => everythingFits(page, check, { width })];
 

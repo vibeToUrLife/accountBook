@@ -724,10 +724,11 @@ input:focus, select:focus, textarea:focus {
 /* ============================================================
    BANK STATEMENT: what is in the file, before it is added
    ============================================================ */
+#importBody, .import-group { grid-template-columns: minmax(0, 1fr); }
 .import-wait { padding: 40px 0; text-align: center; }
 #importBody > .callout + .btn { justify-self: start; }
 .import-sums { justify-content: space-between; flex-wrap: wrap; gap: 0 16px; font-size: 14px; }
-.import-sums > span { color: var(--muted); font-weight: 400; }
+.form-row.import-sums > span { color: var(--muted); font-weight: 400; }
 .import-sums b { color: var(--text); font-variant-numeric: tabular-nums; }
 .import-sums .val-positive { color: var(--success); }
 .import-check, .import-check > label { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; line-height: 1.4; }
@@ -748,12 +749,13 @@ input:focus, select:focus, textarea:focus {
 .import-what > .rec-date:first-child { flex: none; min-width: 44px; }
 .import-what select { flex: 0 1 230px; min-width: 0; margin-left: auto; min-height: 36px; padding: 5px 10px; font-size: 14px; }
 .import-what select:has(option[value=""]:checked) { border-color: var(--warning); color: var(--muted); }
-.import-row:not(.on) > :not(.import-tick), .import-row:not(.on) .rec-amount { opacity: 0.6; }
+.import-row:not(.on) :is(.rec-text, .rec-amount) { color: var(--muted); font-weight: 500; }
+#importMoved { margin-bottom: 8px; padding: 0 4px; }
 .import-row.missing { background: var(--warning-bg); }
 /* What it is recorded as takes the place of the category, until it is ticked. */
 .import-there { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .import-row.on .import-there, .import-row:not(.on) .import-there + select { display: none; }
-.import-foot { position: sticky; bottom: -22px; z-index: 2; display: grid; gap: 6px; margin: 0 -22px -22px; padding: 10px 22px 22px; border-top: 1px solid var(--border); background: var(--surface); }
+.import-foot { position: sticky; bottom: calc(0px - var(--end)); z-index: 2; display: grid; gap: 6px; margin: 0 calc(0px - var(--side)) calc(0px - var(--end)); padding: 10px var(--side) var(--end); border-top: 1px solid var(--border); background: var(--surface); }
 
 /* ============================================================
    DASHBOARD
@@ -1074,7 +1076,8 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
   width: 90%; max-width: 480px; max-height: 90vh;
-  overflow-y: auto; padding: 22px;
+  --side: 22px; --end: 22px; /* also for what sticks to its lower edge */
+  overflow-y: auto; padding: 22px var(--side) var(--end);
   animation: modalSlideIn 0.25s ease;
 }
 .edit-modal-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
@@ -1348,7 +1351,8 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
   .edit-modal {
     width: 100%; max-width: 100%; max-height: 92vh;
     border-radius: 20px 20px 0 0;
-    padding: 20px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    --side: 16px; --end: calc(16px + env(safe-area-inset-bottom, 0px));
+    padding-top: 20px;
     animation: modalSlideUp 0.3s ease;
   }
   @keyframes modalSlideUp {
@@ -1358,7 +1362,6 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
   .receipt-scan-body .edit-modal, #receiptModal .edit-modal { width: 100%; max-width: 100%; }
 
   .records-modal { max-width: 100%; min-height: 60vh; }
-  .import-foot { bottom: calc(-16px - env(safe-area-inset-bottom, 0px)); margin: 0 -16px calc(-16px - env(safe-area-inset-bottom, 0px)); padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
   .import-what select, #importRest { font-size: 16px; } /* no zoom, see below */
 
   .goal-card { padding: 14px 12px; }
@@ -1386,7 +1389,7 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
 }
 
 @media (max-width: 360px) {
-  .edit-modal { padding: 16px 12px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .edit-modal { --side: 12px; --end: calc(12px + env(safe-area-inset-bottom, 0px)); padding-top: 16px; }
   /* Title and ×, and the two types below them. */
   .edit-modal-header:has(.segmented) { flex-wrap: wrap; justify-content: space-between; }
   .edit-modal-header .segmented { order: 1; flex: 1 0 100%; }

@@ -147,6 +147,41 @@ test("a new item sent again doesn't undo a change, or bring back what was delete
   }
 });
 
+test("a bank statement is added in large batches; sent again, all of a batch is refused", async () => {
+  const db = as("alice");
+  const refs = Array.from({ length: 200 }, (_, i) => doc(collection(db, `users/alice/${i % 9 ? "transactions" : "transfers"}`)));
+  // As addItems() in app.js does it: the server's time as `createdAt` only for the last one.
+  const add = () => {
+    const batch = writeBatch(db);
+    refs.forEach((ref, i) => batch.set(ref, record({ bankKey: `k${i}`, ...(i === 199 ? {} : { createdAt: new Date(), updatedAt: serverTimestamp() }) })));
+    return batch.commit();
+  };
+  await assertSucceeds(add());
+  // Another device changes one and deletes another, then the first one sends them again.
+  await assertSucceeds(updateDoc(refs[1], { amount: 99, updatedAt: serverTimestamp() }));
+  await assertSucceeds(remove(db, refs[2]));
+  await assertFails(add());
+  await assertSucceeds(remove(db, refs[199]));
+  await assertFails(add());
+  assert.equal((await getDoc(refs[1])).get("amount"), 99);
+  assert.equal((await getDoc(refs[2])).exists(), false);
+  // What Undo writes: with each deletion its note.
+  const undo = writeBatch(db);
+  for (const ref of refs.slice(3, 199)) {
+    undo.delete(ref);
+    undo.set(doc(db, "users/alice/deleted", ref.id), { at: serverTimestamp() });
+  }
+  await assertSucceeds(undo.commit());
+  // isSentAgain() looks up every item with the server's time, and the server allows 20.
+  const many = (n) => {
+    const batch = writeBatch(db);
+    for (let i = 0; i < n; i++) batch.set(doc(collection(db, "users/alice/transactions")), record());
+    return batch.commit();
+  };
+  await assertSucceeds(many(20));
+  await assertFails(many(21));
+});
+
 test("photos sent again are not counted twice", async () => {
   const db = as("alice");
   const tx = doc(collection(db, "users/alice/transactions"));

@@ -29,8 +29,9 @@ export function createImport(ctx, { newCategory }) {
   let wanted = ""; // the wallet whose window it was opened from
   // The accounts in the file, mostly one: [{ n, rows, walletId }], and the one shown. A row also
   // has `pick`, what it is ("c:" and a category's id, "w:" and that of the wallet it was moved to
-  // or from, "" if nothing tells), and `picked` by hand; `on`, whether it is added, and `ticked` by
-  // hand; `there`, what it is recorded as already; and the `group` it is listed in.
+  // or from, "" if nothing tells), and `by` whom: "hand", "shop" (picked for another one from the
+  // same shop), "all" (for all that had none), or "" if it is a guess; `on`, whether it is added,
+  // and `ticked` by hand; `there`, what it is recorded as already; and the `group` it is listed in.
   let parts = [];
   let part = null;
   let seen = {}; // the lists that this was worked out with
@@ -51,7 +52,11 @@ export function createImport(ctx, { newCategory }) {
     dialog.hidden = false;
     say(t("Reading the file…"));
     try {
-      const content = await openStatement(file, { askPassword, onPage: (n, of) => { if (mine === turn) say(t("Reading page {n} of {of}…", { n, of })); } });
+      const onPage = (n, of) => {
+        if (mine !== turn) throw new Error("closed"); // no need to read on
+        say(t("Reading page {n} of {of}…", { n, of }));
+      };
+      const content = await openStatement(file, { askPassword, onPage });
       if (mine !== turn) return;
       if (!content) return close();
       const read = readStatement(content, { today: todayISO() });
@@ -124,7 +129,7 @@ export function createImport(ctx, { newCategory }) {
 
   /** The ×, Escape and a tap beside the window: asks first if something was picked by hand. */
   async function leave() {
-    if (parts.some(({ rows }) => rows.some((row) => row.picked || row.ticked))) {
+    if (parts.some(({ rows }) => rows.some((row) => row.by || row.ticked))) {
       const mine = turn;
       const sure = await showConfirmToast(t("Close without adding these?"), { confirmLabel: t("Close"), danger: false });
       if (!sure || mine !== turn) return;
@@ -143,7 +148,7 @@ export function createImport(ctx, { newCategory }) {
       const free = ctx.wallets.filter((w) => !parts.some((other) => other.walletId === w.id));
       parts.push({
         n,
-        rows: found.rows.filter((row) => accounts.length < 2 || row.account === n).map((row) => ({ ...row, pick: "", picked: false, on: true, ticked: false })),
+        rows: found.rows.filter((row) => accounts.length < 2 || row.account === n).map((row) => ({ ...row, pick: "", by: "", on: true, ticked: false })),
         walletId: walletOf(n ? "" : wanted)?.id ?? walletOfStatement({ head: `${found.head} ${file.name}` }, { wallets: free, last: readSetting(LAST_WALLET_KEY) }),
       });
     }
@@ -157,7 +162,7 @@ export function createImport(ctx, { newCategory }) {
     draw({ anew: true });
   }
 
-  /** Finds what is there already, and what the others are, except where that was picked by hand. */
+  /** Finds what is there already, and what the others are, except where the user said it. */
   function guess() {
     const { rows, walletId } = part;
     const { transactions, categories, wallets, transfers } = ctx;
@@ -171,10 +176,10 @@ export function createImport(ctx, { newCategory }) {
       row.key = keys[i];
       row.there = there.get(i) ?? (within.has(i) ? {} : null);
       if (!row.ticked) row.on = !row.there;
-      if (!row.picked || !isThere(row.pick)) {
+      if (!row.by || !isThere(row.pick)) {
         const other = otherWallet(row, { walletId, wallets, transfers });
         const category = other ? null : categoryFor(row, { categories, learned });
-        Object.assign(row, { picked: false, pick: other ? `w:${other}` : category ? `c:${category}` : "" });
+        Object.assign(row, { by: "", pick: other ? `w:${other}` : category ? `c:${category}` : "" });
       }
       // A row stays where it is listed when it gets its category.
       if (row.there) row.group = "there";
@@ -419,21 +424,21 @@ export function createImport(ctx, { newCategory }) {
 
   /** Makes a row what the user says, and with it the others from the same shop. */
   function pickFor(row, pick) {
-    Object.assign(row, { pick, picked: true });
-    for (const other of part.rows) if (!other.picked && shopOf(other) === shopOf(row)) other.pick = pick;
+    for (const other of part.rows) if (other.by !== "hand" && shopOf(other) === shopOf(row)) Object.assign(other, { pick, by: "shop" });
+    Object.assign(row, { pick, by: "hand" });
     update();
   }
 
-  /** The same for all that had no category and weren't picked by hand. */
+  /** The same for all that had no category, except those picked by hand. */
   function pickRest(pick) {
-    for (const row of part.rows) if (row.group === "open" && !row.picked) Object.assign(row, { pick, picked: true });
+    for (const row of part.rows) if (row.group === "open" && ["", "all"].includes(row.by)) Object.assign(row, { pick, by: "all" });
     update();
   }
 
   body.addEventListener("change", ({ target }) => {
     if (!part || target.id === "importSetBalance") return;
-    if (target.id === "importAccount") return show(parts.find(({ n }) => String(n) === target.value));
-    if (target.id === "importWallet") {
+    if (target.name === "importAccount") return show(parts.find(({ n }) => String(n) === target.value));
+    if (target.name === "importWallet") {
       part.walletId = target.value;
       guess();
       return draw();
