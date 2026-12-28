@@ -14,6 +14,7 @@ A personal finance tracker built with plain **HTML/CSS/JavaScript** and **Fireba
 - Category balance auto-updates within the budget period: `balance = budget + revenue - expense`
 - The Budget page starts with what is left of all monthly budgets together and how much that is a day, then what is left of each one
 - Tap a budget to see its records for the period (search, filter by date); tap a record to **edit** or **delete** it right there (delete asks first and offers Undo). The list and the budget's totals update straight away, and the list never scrolls sideways
+- **Wallets** — cash, bank accounts, credit cards and e-wallets, each with what is left in it (on a card, what is owed), on a page of their own and on the Dashboard. You type what is in one now; from that day on its records change it, and if it ever differs from what is really there, you type the right amount. Add Record picks the wallet used last for the category. Taking out cash, topping up an e-wallet or paying a card is a **transfer**: neither spending nor income. Without wallets none of this shows
 - Amounts are typed like in a bank app (`1550` is 15.50) or with a decimal point (`15.5` is 15.50); pasted amounts work too
 - Every save shows at once, also offline, and what you delete, pay or cancel can be undone for a few seconds
 - A record you haven't finished stays in the form, with its photos, also when the phone closes the app in the background: it is kept on the device until it is recorded or you sign out (`js/features/draft.js`)
@@ -27,12 +28,12 @@ A personal finance tracker built with plain **HTML/CSS/JavaScript** and **Fireba
 ### Insights & reporting
 - **Statistics** for any week, month or year: the totals beside the period before, the latest six periods side by side, and where the money went; tap a category to see it in the periods before and its records. For a month also a calendar of what each day cost (its shades are measured against a usual day, so the day the rent is paid doesn't make all others pale), and for the current one where it is heading (daily average, projected total, days left)
 - **Dashboard** — this month at a glance: spent, income and what is left of the budgets; the budgets that are nearly used up, over or heading there; **upcoming** items for the next 14 days (subscription renewals, debt due dates, recurring bills and income, with overdue flags); the latest records
-- Search and **filters** (date range, type, category, amount range, tag)
+- Search and **filters** (date range, type, category, wallet, amount range, tag)
 
 ### Convenience
 - **Receipt scanning** — capture/upload a receipt and auto-extract the total and the shop's name (`js/receipt-text.js`). The text is read on the device by [Tesseract.js](https://github.com/naptha/tesseract.js), loaded from cdn.jsdelivr.net at the first scan, which therefore needs a connection
 - **Receipt photos** — attach photos to a record (a JPEG of at most 1000 px each) and open them from the records list
-- **Smart assistant** — add records by voice or text in English, Chinese or a mix ("昨天午餐12块5，grab 8"), several in one message, and ask about them ("how much on petrol last month"). The words are read on the device (`js/assistant-parser.js`, `js/assistant-words.js`); only speech goes to the browser's own recognition service
+- **Smart assistant** — add records by voice or text in English, Chinese or a mix ("昨天午餐12块5，grab 8"), several in one message, and ask about them ("how much on petrol last month"). It knows your wallets: "kopi 3.50 TNG", "reload tng 50 from maybank", "TNG 还剩多少". The words are read on the device (`js/assistant-parser.js`, `js/assistant-words.js`, `js/assistant-wallets.js`); only speech goes to the browser's own recognition service
 - **Budget alerts** — a notification when a monthly, yearly or lifetime budget reaches 80%, and another when it is over
 - **Help & Guide** view explaining every feature in plain words, a "?" beside the title of each screen that opens its part of it, and a first-run tip for new users
 - **English / 简体中文** interface: switch with the EN / 中文 button in the header; the choice is remembered, and a Chinese browser gets Chinese by default
@@ -97,11 +98,11 @@ From this folder run:
 Then open: http://localhost:5500
 
 ## Tests
-Pure logic (upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, totals per period and the month-end forecast, searching for an amount, savings-goal progress, backup parsing, what the assistant makes of a message, the total on a receipt, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
+Pure logic (what is in each wallet, upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, totals per period and the month-end forecast, searching for an amount, savings-goal progress, backup parsing, what the assistant makes of a message, with wallets in it too, the total on a receipt, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
 
 - `node --test`
 
-Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, have no copy of the data yet, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, the launch screen and launch (`app.spec.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), what is worked out from the records: budgets and their alerts, statistics, the Dashboard and the monthly report (`reports.spec.mjs`), and how it looks and reads: nothing wider than a phone, every button within reach, both languages (`layout.spec.mjs`), scanning a receipt (`scan.spec.mjs`, with a stand-in for Tesseract.js and a fake camera), and files from and into the app: the JSON backup, restoring it, the CSV export (`backup.spec.mjs`):
+Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, have no copy of the data yet, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, the launch screen and launch (`app.spec.mjs`), wallets and transfers (`wallets.spec.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), what is worked out from the records: budgets and their alerts, statistics, the Dashboard and the monthly report (`reports.spec.mjs`), and how it looks and reads: nothing wider than a phone, every button within reach, both languages (`layout.spec.mjs`), scanning a receipt (`scan.spec.mjs`, with a stand-in for Tesseract.js and a fake camera), and files from and into the app: the JSON backup, restoring it, the CSV export (`backup.spec.mjs`):
 
 - `cd browser-tests && npm ci && npx playwright install chromium && npm test`
 
@@ -131,8 +132,9 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - `js/boot.js` — applies the saved language before the rest of the app (and the Firebase SDK) has loaded
 - `js/google-signin.js` / `__/auth/handler.html` — Google sign-in for the iPhone home-screen app (goes to Google directly; the page Google sends the token back to)
 - `js/totals.js` — adding up records per period, and the month-end forecast
+- `js/wallets.js` — what is in each wallet, the wallet a new record most likely goes to, and what moved through one
 - `js/choice.js` — radio buttons drawn as buttons to pick from, which the rest of the app uses like a `<select>`
-- `js/features/` — feature modules: the pages made of the records (`records-page.js`, `budgets.js`, `statistics.js`, `overview.js` for the Dashboard) and the list of records they share (`record-list.js`), the categories to tap (`category-picker.js`), goals, upcoming, recurring, debts, subscriptions, templates, receipts, the unfinished record, the assistant, the monthly report
+- `js/features/` — feature modules: the pages made of the records (`records-page.js`, `budgets.js`, `statistics.js`, `overview.js` for the Dashboard) and the list of records they share (`record-list.js`), the categories to tap (`category-picker.js`), wallets and transfers, goals, upcoming, recurring, debts, subscriptions, templates, receipts, the unfinished record, the assistant, the monthly report
 - `tests/` — unit tests for the pure feature logic
 - `styles.css` — styling (light/dark theme)
 - `manifest.json` / `sw.js` — PWA manifest and service worker
@@ -146,7 +148,9 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 ## Firestore data layout
 - `users/{uid}/categories/{categoryId}`
 - `users/{uid}/transactions/{txId}`
-- (plus collections for goals, recurring rules, debts, and subscriptions under `users/{uid}`)
+- `users/{uid}/wallets/{id}`: `kind` (cash, bank, card, ewallet), and `opening`, what was in it at the start of the day `since` (below zero: owed on a card). A record says which one it belongs to in `walletId` (`""`: none, picked so; not there: nobody said)
+- `users/{uid}/transfers/{id}`: `amount` from `fromId` to `toId`. In a collection of their own, so that no sum of spending or income has them
+- (plus collections for goals, recurring rules, debts, subscriptions and templates under `users/{uid}`)
 - `users/{uid}/deleted/{id}`: a note, with the time, for each item that was deleted (see the rules below)
 
 Whatever writes a record sets its `createdAt` (new) or `updatedAt` (changed, its number of photos too) to the server's time, and whatever deletes one leaves the note. Keep it that way: with 1,000 records or more, a phone doesn't read them all each time it is opened (Firebase counts every one of them, and the free plan has 50,000 reads a day), but asks only for what happened since the last time, by these times (`js/follow-records.js`). It then compares the number of records and their sum with the server's and, if they differ, reads all of them again; once a week it does so anyway.

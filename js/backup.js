@@ -8,6 +8,7 @@
 //
 // Pure functions only (no DOM, no Firebase), so they can be unit-tested.
 import { isRealDate, parsePositiveAmount } from "../utils.js?v=13"; // query must match app.js
+import { KINDS } from "./wallets.js?v=1";
 
 const ID_RE = /^(?!__.*__$)[A-Za-z0-9_-]{1,64}$/; // Firestore keeps __…__ for itself
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -107,7 +108,7 @@ export function missingContributions(inFile, here) {
 
 /**
  * Parse a backup into { categories, transactions, savingsGoals, targets,
- * recurringRules, debts, subscriptions, templates } — arrays of
+ * recurringRules, debts, subscriptions, templates, wallets, transfers } — arrays of
  * { id, data, createdAt } where createdAt is a Date or null — plus
  * `currencySymbol` (string or null) and `skipped` (records left out).
  * Returns null when the file isn't a backup at all.
@@ -120,15 +121,50 @@ export function parseBackup(raw, { today, newId }) {
   let skipped = 0;
   const idOf = (value) => (typeof value === "string" && ID_RE.test(value) ? value : newId());
 
-  // Category ids in the file → ids written (the same unless unusable), so
-  // records point at the right category after the restore.
+  // Ids in the file → ids written (the same unless unusable), so records point at the right
+  // category and wallet after the restore.
   const categoryIds = new Map();
-  const categoryRef = (value) => {
+  const walletIds = new Map();
+  const refIn = (ids) => (value) => {
     if (value == null || value === "") return "";
-    if (categoryIds.has(String(value))) return categoryIds.get(String(value));
+    if (ids.has(String(value))) return ids.get(String(value));
     return typeof value === "string" && ID_RE.test(value) ? value : "";
   };
+  const categoryRef = refIn(categoryIds);
+  const walletRef = refIn(walletIds);
   const record = (r, data) => ({ id: idOf(r.id), data, createdAt: timestamp(r.createdAt) });
+  // From before there were wallets: nothing about them is said.
+  const inWallet = (r) => (r.walletId == null ? {} : { walletId: walletRef(r.walletId) });
+
+  const wallets = [];
+  for (const w of list(raw.wallets)) {
+    const name = w && text(w.name, 50);
+    if (!name) { skipped++; continue; }
+    const rec = record(w, {
+      name,
+      kind: KINDS.includes(w.kind) ? w.kind : "cash",
+      opening: Number(w.opening) < 0 ? 0 - nonNegativeAmount(-w.opening) : nonNegativeAmount(w.opening), // below zero: owed
+      since: isoDate(w.since),
+    });
+    if (w.id != null) walletIds.set(String(w.id), rec.id);
+    wallets.push(rec);
+  }
+
+  const transfers = [];
+  for (const x of list(raw.transfers)) {
+    const amount = x && positiveAmount(x.amount);
+    const [fromId, toId] = x ? [walletRef(x.fromId), walletRef(x.toId)] : [];
+    if (amount == null || !fromId || !toId || fromId === toId) { skipped++; continue; }
+    transfers.push(record(x, {
+      fromId,
+      fromName: text(x.fromName, 50),
+      toId,
+      toName: text(x.toName, 50),
+      amount,
+      note: text(x.note, 500),
+      dateISO: isoDate(x.dateISO) || today,
+    }));
+  }
 
   const categories = [];
   for (const c of list(raw.categories)) {
@@ -159,6 +195,7 @@ export function parseBackup(raw, { today, newId }) {
       noteLower: note.toLowerCase(),
       tags: tags(t.tags),
       dateISO: isoDate(t.dateISO) || today,
+      ...inWallet(t),
     });
     if (ID_RE.test(t.recurringRuleId ?? "")) rec.data.recurringRuleId = t.recurringRuleId;
     transactions.push(rec);
@@ -195,6 +232,7 @@ export function parseBackup(raw, { today, newId }) {
       amount,
       note: text(r.note, 500),
       dayOfMonth: intInRange(r.dayOfMonth, 1, 31, 1),
+      ...inWallet(r),
     });
     if (isoDate(r.startISO)) rec.data.startISO = r.startISO;
     if (typeof r.lastPostedMonth === "string" && MONTH_RE.test(r.lastPostedMonth)) rec.data.lastPostedMonth = r.lastPostedMonth;
@@ -232,6 +270,7 @@ export function parseBackup(raw, { today, newId }) {
       nextRenewal,
       renewalDay: intInRange(s.renewalDay, 1, 31, Number(nextRenewal.slice(8, 10))),
       status: s.status === "cancelled" ? "cancelled" : "active",
+      ...inWallet(s),
     });
     if (isoDate(s.lastPaidISO)) rec.data.lastPaidISO = s.lastPaidISO;
     subscriptions.push(rec);
@@ -249,13 +288,14 @@ export function parseBackup(raw, { today, newId }) {
       type: tpl.type === "revenue" ? "revenue" : "expense",
       amount: nonNegativeAmount(tpl.amount),
       note,
+      ...inWallet(tpl),
     }));
   }
 
   const symbol = raw.settings && raw.settings.currencySymbol != null ? cleanCurrencySymbol(raw.settings.currencySymbol) : null;
 
   return {
-    categories, transactions, savingsGoals, targets, recurringRules, debts, subscriptions, templates,
+    categories, transactions, savingsGoals, targets, recurringRules, debts, subscriptions, templates, wallets, transfers,
     currencySymbol: symbol,
     skipped,
   };

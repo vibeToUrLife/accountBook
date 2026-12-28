@@ -9,7 +9,7 @@ import {
   signInWithGoogle,
   userCollections,
   firestoreApi,
-} from "./firebase.js?v=11";
+} from "./firebase.js?v=12";
 
 import {
   todayISO,
@@ -40,6 +40,7 @@ import { createRecordList } from "./js/features/record-list.js?v=1";
 import { createRecordsPage } from "./js/features/records-page.js?v=1";
 import { createCategoryPicker } from "./js/features/category-picker.js?v=1";
 import { createBudgets } from "./js/features/budgets.js?v=1";
+import { createWallets } from "./js/features/wallets.js?v=1";
 import { createStatistics } from "./js/features/statistics.js?v=1";
 import { createOverview } from "./js/features/overview.js?v=1";
 import { createDebts } from "./js/features/debts.js?v=13";
@@ -55,7 +56,7 @@ import { createAssistant } from "./js/features/assistant.js?v=10";
 import { createReport } from "./js/features/report.js?v=7";
 import { periodOf } from "./js/totals.js?v=4";
 import { t, initLang, getLang, setLang, setText, translateDom } from "./js/i18n.js?v=13";
-import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=8";
+import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=9";
 import { readReceipt } from "./js/receipt-text.js?v=2";
 import { createFollowRecords } from "./js/follow-records.js?v=1";
 import { isIosHomeScreenApp } from "./js/google-signin.js?v=1";
@@ -183,6 +184,8 @@ let recurringRules = [];
 let templates = [];
 let debts = [];
 let subscriptions = [];
+let wallets = []; // cash, a bank account, a credit card…: see js/wallets.js
+let transfers = []; // between two of them, the last added first
 
 let budgetAlertsEnabled = readSetting("accountBook.budgetAlerts") === "on";
 
@@ -272,6 +275,8 @@ const ctx = {
   get targets() { return targets; },
   get recurringRules() { return recurringRules; },
   get templates() { return templates; },
+  get wallets() { return wallets; },
+  get transfers() { return transfers; },
   get uid() { return uid; },
   get currencySymbol() { return currencySymbol; },
   get lastUsedCategoryId() { return lastUsedCategoryId; },
@@ -297,6 +302,11 @@ const ctx = {
   showFormError,
   categoryLabel,
   categoryColor,
+  walletName: ({ walletId }) => walletsPage.nameOf(walletId),
+  walletFor: (item) => walletsPage.walletFor(item),
+  get txWallet() { return txWallet; }, // the one picked on Add Record
+  get recurringWallet() { return recurringWallet; },
+  get subWallet() { return subWallet; },
   fillCategorySelect,
   checkForm,
   keepDraft,
@@ -325,13 +335,19 @@ const { renderUpcoming } = createUpcoming(ctx);
 const { recordRow, recordList } = createRecordList(ctx);
 const recordsPage = createRecordsPage(ctx, { recordList });
 const budgets = createBudgets(ctx, { recordList });
+const walletsPage = createWallets(ctx, { recordList });
 const statistics = createStatistics(ctx, { recordRow, showRecords });
-const overview = createOverview(ctx, { budgets, recordRow, renderUpcoming });
+const overview = createOverview(ctx, { budgets, wallets: walletsPage, recordRow, renderUpcoming });
 const txCategory = createCategoryPicker(ctx, els.txCategory, { onNew: () => budgets.openForm(null, txCategory.pick) });
 const editTxCategory = createCategoryPicker(ctx, els.editTxCategory);
+const walletRow = (id, category) => walletsPage.createPicker(document.getElementById(id), () => category && walletsPage.likely(category.value));
+const txWallet = walletRow("txWalletRow", els.txCategory);
+const editTxWallet = walletRow("editTxWalletRow");
+const recurringWallet = walletRow("recurringWalletRow", document.getElementById("recurringCategory"));
+const subWallet = walletRow("subWalletRow", document.getElementById("subCategory"));
 asChoice(els.txType);
 asChoice(els.editTxType);
-const assistant = createAssistant(ctx);
+const assistant = createAssistant(ctx, { wallets: walletsPage });
 const report = createReport(ctx);
 const followRecords = createFollowRecords(ctx);
 
@@ -371,7 +387,7 @@ function setAuthStatus(text) {
 // One at a time, for five seconds. While a form is open the toast would lie over its
 // buttons, so it hides with its clock stopped, and comes back when the form closes.
 const UNDO_MS = 5000;
-const FORM_DIALOGS = ["editTxModal", "categoryModal", "receiptModal", "receiptViewerModal"];
+const FORM_DIALOGS = ["editTxModal", "categoryModal", "walletFormModal", "transferModal", "receiptModal", "receiptViewerModal"];
 let undoToast = null; // { message, onUndo, onExpire, left, since, timer }
 const undoQueue = []; // toasts the app raised by itself, waiting for their turn
 
@@ -655,6 +671,7 @@ function signalAppReady() {
 const PAGES = {
   records: () => recordsPage.render(),
   budget: () => budgets.render(),
+  wallets: () => walletsPage.render(),
   stats: () => statistics.render(),
   dashboard: () => overview.render(),
   goals: () => renderSavingsGoals(),
@@ -714,9 +731,11 @@ function renderAll() {
   requestAnimationFrame(() => {
     renderAllPending = false;
     renderCategoryPicker();
-    recordsPage.fillCategories();
+    for (const picker of [txWallet, recurringWallet, subWallet]) picker.fill();
+    recordsPage.fillLists();
     drawPage();
     budgets.renderWindows();
+    walletsPage.renderWindows();
     statistics.renderDay();
     renderPhotoCount();
     updateNoteSuggestions();
@@ -815,7 +834,7 @@ function lastAddedFirst(docs) {
 }
 
 function startListenersForUser(userId) {
-  const { categories: categoriesCol, transactions: txCol, settings: settingsCol, savingsGoals: goalsCol, targets: targetsCol, recurring: recurringCol, templates: templatesCol, debts: debtsCol, subscriptions: subsCol } = userCollections(userId);
+  const { categories: categoriesCol, transactions: txCol, settings: settingsCol, savingsGoals: goalsCol, targets: targetsCol, recurring: recurringCol, templates: templatesCol, debts: debtsCol, subscriptions: subsCol, wallets: walletsCol, transfers: transfersCol } = userCollections(userId);
   try {
     listsSeen = JSON.parse(readSetting(LISTS_SEEN_KEY + userId)) || {};
   } catch {
@@ -871,6 +890,18 @@ function startListenersForUser(userId) {
   listen("templates", query(templatesCol, orderBy("createdAt", "asc")), (snap) => {
     templates = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderTemplates();
+  });
+
+  // Before the categories: Add Record needs both.
+  listen("wallets", query(walletsCol, orderBy("createdAt", "asc")), (snap) => {
+    wallets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderAll();
+    renderLists();
+  });
+
+  listen("transfers", query(transfersCol, orderBy("createdAt", "desc")), (snap) => {
+    transfers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderAll();
   });
 
   listen("categories", query(categoriesCol, orderBy("createdAt", "asc")), (snap) => {
@@ -1015,9 +1046,10 @@ function photosOnTheirWay(added) {
  * Write a new record (and its photos, see receipts.takePending) without waiting for the
  * server. Offline, the write is queued and the app shows the record from its local copy
  * right away, so the form is ready for the next one. Unless `toast: false`, shows
- * "Saved … · Undo". Returns the new record's document reference.
+ * "Saved … · Undo". Without a `walletId` it goes to the wallet such records usually go to.
+ * Returns the new record's document reference.
  */
-function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateISO, photos = [], toast = true }) {
+function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateISO, walletId = walletsPage.likely(categoryId), photos = [], toast = true }) {
   const categoryName = categories.find((c) => c.id === categoryId)?.name || "";
   const ref = addItem(userCollections(uid).transactions, {
     categoryId,
@@ -1028,6 +1060,7 @@ function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateI
     noteLower: note.toLowerCase(),
     tags,
     dateISO,
+    ...(walletId === undefined ? {} : { walletId }), // "": in none, though there are some
     receiptCount: 0, // goes up with each photo
   });
 
@@ -1041,9 +1074,10 @@ function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateI
   }
 
   rememberCategory(categoryId);
+  walletsPage.used(categoryId, walletId);
   if (toast) {
     showUndoToast({
-      message: t("Saved {amount} · {category}", { amount: money(amount), category: categoryName }),
+      message: t("Saved {amount} · {category}", { amount: money(amount), category: [categoryName, walletsPage.nameOf(walletId)].filter(Boolean).join(" · ") }),
       onUndo: () => {
         undone = true;
         saveInBackground(deletion(...photoRefs, ref).commit());
@@ -1078,7 +1112,7 @@ function addTransaction() {
   if (type !== "expense" && type !== "revenue") return;
   if (!isRealDate(dateISO)) return showFormError(() => t("Pick a date."));
 
-  saveTransaction({ categoryId, type, amount, note, tags, dateISO, photos: receipts.takePending() });
+  saveTransaction({ categoryId, type, amount, note, tags, dateISO, walletId: txWallet.value, photos: receipts.takePending() });
   recordedAt = performance.now();
 
   els.txAmount._bankPrefill(0);
@@ -1086,6 +1120,7 @@ function addTransaction() {
   els.txTags.value = "";
   els.txMore.open = false;
   txCategory.fold();
+  txWallet.pick(undefined);
   checkForm();
   // Ready for the next one. On a phone only if its keyboard is up already: it would cover
   // half the screen, and most of the time there is no next one.
@@ -1107,6 +1142,7 @@ function readEditForm() {
     note: normalizeText(els.editTxNote.value),
     tags: parseTags(els.editTxTags.value),
     dateISO: els.editTxDate.value,
+    walletId: editTxWallet.value,
   };
 }
 
@@ -1128,6 +1164,8 @@ function openEditModal(id) {
   els.editTxNote.value = tx.note || "";
   els.editTxTags.value = Array.isArray(tx.tags) ? tx.tags.join(", ") : "";
   els.editTxDate.value = tx.dateISO || todayISO();
+  editTxWallet.pick(tx.walletId);
+  editTxWallet.fill();
   editFormStart = readEditForm();
   showFormError(undefined, els.editTxError);
 
@@ -1161,11 +1199,12 @@ function saveEditModal() {
   }
   if (!isRealDate(values.dateISO)) return showFormError(() => t("Pick a date."), els.editTxError);
 
-  // What the user changed, and anything stored differently from what the form showed.
+  // What the user changed, and anything stored differently from what the form showed. (A
+  // record without a wallet, or in one that was deleted, stays as it is.)
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const changes = {};
   for (const [key, value] of Object.entries(values)) {
-    if (!same(value, editFormStart[key]) || !same(value, editedRecord[key])) changes[key] = value;
+    if (!same(value, editFormStart[key]) || (key !== "walletId" && !same(value, editedRecord[key]))) changes[key] = value;
   }
   if (Object.keys(changes).length) {
     if ("categoryId" in changes) changes.categoryName = categories.find((c) => c.id === values.categoryId)?.name || editedRecord.categoryName || "";
@@ -1363,9 +1402,11 @@ function updateDayButtons() {
   els.yesterdayBtn.hidden = !today;
 }
 
-// What Add Record says about the record in it: that there is one like it already, and the
-// category its note usually goes with. The app calls this wherever it fills in the form.
+// What Add Record says about the record in it: the wallet it most likely goes to, that there
+// is one like it already, and the category its note usually goes with. The app calls this
+// wherever it fills in the form.
 function checkForm() {
+  txWallet.show();
   checkDuplicate();
   updateAutoCategorySuggestion();
   updateDayButtons();
@@ -1614,6 +1655,8 @@ function exportDataAsJson() {
     debts: debts.map(exportRecord),
     subscriptions: subscriptions.map(exportRecord),
     templates: templates.map(exportRecord),
+    wallets: wallets.map(exportRecord),
+    transfers: transfers.map(exportRecord),
     settings: { currencySymbol },
   };
   saveFile(`accountbook-backup-${todayISO()}.json`, "application/json", JSON.stringify(data, null, 2));
@@ -1659,6 +1702,8 @@ async function importDataFromJson(file) {
     [cols.debts, parsed.debts],
     [cols.subscriptions, parsed.subscriptions],
     [cols.templates, parsed.templates],
+    [cols.wallets, parsed.wallets],
+    [cols.transfers, parsed.transfers],
   ];
   const commits = [];
   let writes = batch();
@@ -1841,6 +1886,7 @@ function wireEvents() {
   });
   recordsPage.wire();
   budgets.wire();
+  walletsPage.wire();
   statistics.wire();
   document.getElementById("dashBudgetAlerts").addEventListener("click", (e) => {
     const alert = e.target.closest("[data-action='open-budget']");
@@ -1876,6 +1922,9 @@ function wireEvents() {
     ["budgetRecordsModal", budgets.closeRecords, "closeBudgetRecordsModal"],
     ["categoryModal", budgets.closeForm, "closeCategoryModal"],
     ["dayDetailModal", statistics.closeDay, "closeDayDetail"],
+    ["walletModal", walletsPage.closeWindow, "closeWalletModal"],
+    ["walletFormModal", walletsPage.closeForm, "closeWalletForm"],
+    ["transferModal", walletsPage.closeTransfer, "closeTransfer"],
   ]) {
     document.getElementById(button).addEventListener("click", close);
     document.getElementById(id).addEventListener("click", (e) => { if (e.target.id === id) close(); });
@@ -1896,9 +1945,11 @@ function wireEvents() {
   // Bank/TNG-style amount inputs
   if (els.txAmount) initBankAmountInput(els.txAmount);
   if (els.editTxAmount) initBankAmountInput(els.editTxAmount);
+  initBankAmountInput(document.getElementById("transferAmount"));
 
   // Duplicate detection and auto-categorization
   for (const field of [els.txCategory, els.txType, els.txAmount, els.txDate]) field.addEventListener("change", checkForm);
+  for (const [id, picker] of [["recurringCategory", recurringWallet], ["subCategory", subWallet]]) document.getElementById(id).addEventListener("change", picker.show);
   for (const field of [els.txAmount, els.txNote]) field.addEventListener("input", debounce(checkForm, 300));
   els.txForm.addEventListener("input", keepDraft);
 
@@ -2226,11 +2277,14 @@ const DIALOGS = [ // what lies on top first
   ["report", report.close],
   ["receiptLightbox", closeLightbox],
   ["receiptViewerModal", closeReceiptViewer], // the photos of the record in the edit form
-  ["editTxModal", closeEditModal], // a record of a budget or a day
+  ["editTxModal", closeEditModal], // a record of a budget, a day or a wallet
   ["categoryModal", budgets.closeForm],
+  ["transferModal", walletsPage.closeTransfer],
+  ["walletFormModal", walletsPage.closeForm],
   ["receiptModal", closeReceiptModal],
   ["dayDetailModal", statistics.closeDay],
   ["budgetRecordsModal", budgets.closeRecords],
+  ["walletModal", walletsPage.closeWindow],
 ];
 const dialogOnTop = () => DIALOGS.find(([id]) => !document.getElementById(id).hidden);
 const focusBefore = {}; // where the focus was when it moved into a dialog, by the dialog's id

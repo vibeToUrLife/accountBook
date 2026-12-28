@@ -7,7 +7,7 @@ import { forecastMonth, periodOf, recordsIn, sumUp } from "../totals.js?v=4";
 const LEVEL_ICONS = { warn: "zap", full: "check", over: "warn" };
 const LATEST = 6;
 
-export function createOverview(ctx, { budgets, recordRow, renderUpcoming }) {
+export function createOverview(ctx, { budgets, wallets, recordRow, renderUpcoming }) {
   const { money, icon, escapeHtml } = ctx;
   const byId = (id) => document.getElementById(id);
 
@@ -66,6 +66,7 @@ export function createOverview(ctx, { budgets, recordRow, renderUpcoming }) {
   function render() {
     const now = new Date();
     byId("dashMonth").innerHTML = monthHtml(now);
+    wallets.renderTiles();
 
     const alerts = alertsHtml(now);
     byId("dashAlertsBox").hidden = !alerts;

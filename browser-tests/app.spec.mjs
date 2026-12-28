@@ -288,7 +288,7 @@ test("budget records: never scroll sideways, on a phone or a computer", async ()
       await page.click('.budget-row[data-category-id="food"]');
       await settle(page, 400);
       const r = await page.evaluate(() => {
-        const wrap = document.getElementById("budgetRecordsList"), dialog = document.querySelector(".budget-records-modal");
+        const wrap = document.getElementById("budgetRecordsList"), dialog = document.querySelector("#budgetRecordsModal .edit-modal");
         return { list: [wrap.scrollWidth, wrap.clientWidth], dialog: [dialog.scrollWidth, dialog.clientWidth], page: [document.documentElement.scrollWidth, innerWidth] };
       });
       const fits = ([content, box]) => content <= box;

@@ -2,9 +2,9 @@
 // questions about it. js/assistant-parser.js reads the messages.
 import { t, getLang, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
 import { isComposingKey } from "../../utils.js?v=13";
-import { answerQuestion, parseMessage } from "../assistant-parser.js?v=7";
+import { answerQuestion, parseMessage } from "../assistant-parser.js?v=8";
 
-export function createAssistant(ctx) {
+export function createAssistant(ctx, { wallets }) {
   const { els, money, icon, todayISO, categoryLabel, saveTransaction, saveInBackground, deletion, openEditModal, showUndoToast } = ctx;
 
   // ── The chat ──────────────────────────────────────────────────────────────
@@ -48,13 +48,16 @@ export function createAssistant(ctx) {
       today: todayISO(),
       categories: ctx.categories,
       transactions: ctx.transactions,
+      wallets: ctx.wallets,
       lastCategoryId: ctx.lastUsedCategoryId,
     });
     if (read.kind === "records" && ctx.categories.length) return record(read.items);
+    if (read.kind === "transfer") return transfer(read);
     if (read.kind === "question" && ctx.arrived("transactions")) return answer(read);
+    if (read.kind === "balance" && ctx.arrived("transactions") && ctx.arrived("transfers")) return answerBalance(read);
 
     giveBack(message);
-    if (read.kind === "question" || (read.kind === "records" && !ctx.arrived("categories"))) say(ctx.stillLoading());
+    if (["question", "balance"].includes(read.kind) || (read.kind === "records" && !ctx.arrived("categories"))) say(ctx.stillLoading());
     else if (read.kind === "records") say(t("No categories yet. Please add a category first."));
     else if (read.why === "date") say(t("There is no {date}. Please check the date.", { date: read.text }));
     else if (read.why === "period") say(t('"{period}" is not a time I can add up. Ask about a day, a week, a month or a year.', { period: read.text }));
@@ -63,23 +66,34 @@ export function createAssistant(ctx) {
 
   // ── Records ───────────────────────────────────────────────────────────────
 
-  // The records each reply is about: { bubble, records: [{ id, item, seen }], drawn }
+  // The records or transfers each reply is about: { bubble, list, records: [{ id, item, seen }], drawn }
   const replies = [];
 
-  function record(items) {
-    const saved = items.map((item) => ({ item, ref: saveTransaction({ ...item, toast: false }) }));
-    const reply = { bubble: addBubble("chat-bot"), records: saved.map(({ item, ref }) => ({ id: ref.id, item, seen: false })) };
-    replies.push(reply);
-    draw(reply);
+  function reply(list, saved) {
+    const about = { bubble: addBubble("chat-bot"), list, records: saved.map(({ item, ref }) => ({ id: ref.id, item, seen: false })) };
+    replies.push(about);
+    draw(about);
     els.assistantChat.scrollTop = els.assistantChat.scrollHeight;
+  }
 
-    const [first] = items;
+  function record(items) {
+    const saved = items.map((read) => {
+      const item = { ...read, walletId: read.walletId ?? wallets.likely(read.categoryId) };
+      return { item, ref: saveTransaction({ ...item, toast: false }) };
+    });
+    reply("transactions", saved);
+    const [{ item: first }] = saved;
     showUndoToast({
       message: items.length === 1
-        ? t("Saved {amount} · {category}", { amount: money(first.amount), category: nameOfCategory(first.categoryId) })
+        ? t("Saved {amount} · {category}", { amount: money(first.amount), category: [nameOfCategory(first.categoryId), ctx.walletName(first)].filter(Boolean).join(" · ") })
         : t("Saved {n} records.", { n: items.length }),
       onUndo: () => saveInBackground(deletion(...saved.map(({ ref }) => ref)).commit()),
     });
+  }
+
+  function transfer(read) {
+    const { ref, values } = wallets.addTransfer(read);
+    reply("transfers", [{ item: values, ref }]);
   }
 
   const nameOfCategory = (id) => ctx.categories.find((c) => c.id === id)?.name || "";
@@ -88,16 +102,18 @@ export function createAssistant(ctx) {
   /** Shows the records of a reply as they are now: edited since, or undone. */
   function draw(reply) {
     const several = reply.records.length > 1;
+    const moved = reply.list === "transfers";
     const now = reply.records.map((r) => {
-      const tx = ctx.transactions.find((x) => x.id === r.id);
+      const tx = ctx[reply.list].find((x) => x.id === r.id);
       if (tx) r.seen = true;
       const gone = !tx && r.seen;
       const shown = tx || r.item;
-      const category = tx ? categoryLabel(tx) : nameOfCategory(r.item.categoryId);
+      const category = moved ? "" : tx ? categoryLabel(tx) : nameOfCategory(r.item.categoryId);
+      const what = moved ? `${shown.fromName} → ${shown.toName}` : category;
       return {
         id: r.id,
         gone,
-        parts: [several && typeName(shown.type), category, money(shown.amount), shown.dateISO, shown.note].filter(Boolean),
+        parts: [several && typeName(shown.type), what, money(shown.amount), shown.dateISO, shown.note, ctx.walletName(shown)].filter(Boolean),
         type: shown.type,
         guess: !gone && r.item.guessed && shown.categoryId === r.item.categoryId ? category : "",
       };
@@ -105,7 +121,7 @@ export function createAssistant(ctx) {
 
     const title = now.every((r) => r.gone) ? make("span", "", t("Deleted"))
       : several ? make("span", "chat-success", t("{n} transaction(s) recorded!", { n: now.length }), "check")
-      : make("span", "chat-success", t("{type} recorded!", { type: typeName(now[0].type) }), "check");
+      : make("span", "chat-success", t("{type} recorded!", { type: moved ? t("Transfer") : typeName(now[0].type) }), "check");
     const drawn = title.textContent + JSON.stringify(now);
     if (drawn === reply.drawn) return;
     reply.drawn = drawn;
@@ -116,7 +132,7 @@ export function createAssistant(ctx) {
       if (gone) return [row];
       const edit = make("button", "btn btn-secondary btn-small", t("Edit"));
       edit.type = "button";
-      edit.addEventListener("click", () => openEditModal(id));
+      edit.addEventListener("click", () => (moved ? wallets.openTransfer({ id }) : openEditModal(id)));
       row.append(edit);
       return guess ? [row, make("span", "chat-detail", t("No category matched, so it went to {category}.", { category: guess }))] : [row];
     }));
@@ -159,10 +175,23 @@ export function createAssistant(ctx) {
     }
 
     const about = by === "category" ? name : by === "words" ? word : "";
+    const paidWith = (question.walletIds ?? []).map(wallets.nameOf).join(" + ");
     addBubble("chat-bot",
-      make("span", "", [periodLabel(question.period), about].filter(Boolean).join(" · "), "chart"),
+      make("span", "", [periodLabel(question.period), about, paidWith].filter(Boolean).join(" · "), "chart"),
       make("span", "chat-amount", income ? t("{amount} income", { amount: money(revenue) }) : t("{amount} expense", { amount: money(expense) })),
       ...details.map((text) => make("span", "chat-detail", text)));
+  }
+
+  /** What is left in the wallets asked about, or in all. */
+  function answerBalance({ walletIds }) {
+    const { total, each } = wallets.left(walletIds);
+    const [first] = each;
+    const one = each.length === 1;
+    const title = one ? `${first.name} · ${first.owed ? t("Owed on it now") : t("In it now")}` : walletIds.length ? each.map((w) => w.name).join(" + ") : t("In all wallets");
+    addBubble("chat-bot",
+      make("span", "", title, "wallet"),
+      make("span", "chat-amount", one ? first.amount : total),
+      ...(one ? [] : each.map(({ name, amount, owed }) => make("span", "chat-detail", `${name}: ${amount}${owed ? ` ${t("owed")}` : ""}`))));
   }
 
   // ── Voice ─────────────────────────────────────────────────────────────────
