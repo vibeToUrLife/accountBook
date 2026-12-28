@@ -641,7 +641,10 @@ async function deleteWithUndo({ ref, find, question, done, onDelete, onUndo, onE
   setAppError();
   if (!(await showConfirmToast(question))) return false;
   const item = find();
-  if (!item) return false; // deleted on another device meanwhile
+  if (!item) { // deleted on another device meanwhile
+    clearUndoToast(); // the Undo that may still be there is for something else
+    return false;
+  }
   const data = restorable(item);
   onDelete?.();
   saveInBackground(deletion(ref).commit());

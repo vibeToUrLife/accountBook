@@ -343,6 +343,21 @@ app("editing a record saves what was changed and nothing else", {
   check("a record deleted while its form is open closes the form and says why", !(await shown(page, "#editTxModal")) && /deleted on another device/.test(await page.textContent("#appError")));
 });
 
+app("something another device deletes while the question is open: no Undo that would bring back a different one", {
+  seed: [RM, cat("c1", "Food"), tx("t1", "c1", 12, "expense", "2026-10-30"), tx("t2", "c1", 15, "expense", "2026-10-29"),
+    ...["Ali", "Mei"].map((person, i) => [U + `debts/d${i + 1}`, { person, direction: "i_owe", amount: 20, note: "", dateISO: "2026-10-01", dueDate: "", createdAt: ts("2026-10-01T00:00:00Z") }])],
+}, async (page, check) => {
+  const ask = async (id) => { await page.click(`[data-id="${id}"] [data-action="delete-debt"], [data-action="delete-debt"][data-id="${id}"]`); await settle(page, 200); };
+  await view(page, "debts"); await ask("d1"); await yes(page);
+  check("the first is deleted, with Undo", await shown(page, "#undoToast"));
+  await settle(page, 400); await ask("d2"); await otherDevice(page, "debts/d2", null); await settle(page, 200); await yes(page);
+  check("the second is gone, too: nothing to undo", !(await shown(page, "#undoToast")) && (await count(page, "debts")) === 0, `${await count(page, "debts")}`);
+  // A record's form closes by itself, and says why.
+  await view(page, "records"); await openRecord(page, "t2"); await page.click("#editTxDeleteBtn"); await settle(page, 200);
+  await otherDevice(page, "transactions/t2", null); await settle(page, 200);
+  check("a record: the question is withdrawn", !(await shown(page, "#confirmToast")) && !(await shown(page, "#editTxModal")) && /deleted on another device/.test(await page.textContent("#appError")), await page.textContent("#appError"));
+});
+
 app("the edit form follows the categories: one added or deleted on another device meanwhile", {
   seed: [RM, cat("c1", "Food"), cat("c2", "Car"), cat("c3", "Pets"), tx("t1", "c1", 12, "expense", "2026-10-30", { categoryName: "Food" })],
 }, async (page, check) => {

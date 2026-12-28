@@ -119,9 +119,10 @@ export function createRecordList(ctx) {
 
     const atEnd = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) add(ROWS_AT_A_TIME); });
 
-    function add(rows) {
+    /** Draws `rows` more, in whole days, and all days down to `last` (ISO). */
+    function add(rows, last = null) {
       let html = "";
-      for (let n = 0; n < rows && drawn < days.length; drawn++) {
+      for (let n = 0; drawn < days.length && (n < rows || (last && days[drawn].dateISO >= last)); drawn++) {
         html += dayHtml(days[drawn], options);
         n += days[drawn].records.length;
       }
@@ -137,11 +138,11 @@ export function createRecordList(ctx) {
        * a change it stays as long as it was; `anew`: other records are listed, from the top.
        */
       show(records, { none = "", anew = false } = {}) {
-        const rows = anew ? 0 : list.querySelectorAll(".rec").length;
+        const last = anew ? null : days[drawn - 1]?.dateISO;
         days = groupByDay(records);
         drawn = 0;
         list.innerHTML = days.length ? "" : `<div class="muted rec-none">${none}</div>`;
-        add(Math.max(rows, ROWS_AT_A_TIME));
+        add(ROWS_AT_A_TIME, last);
       },
     };
   }

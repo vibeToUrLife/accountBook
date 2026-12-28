@@ -1,6 +1,6 @@
 // What the app works out from the records: budgets and their alerts, Statistics, the
 // Dashboard and the monthly report.
-import { appTests, view, addForm, pick, picked, openRecord, editCategory, settle, resume, U, ts, cat } from "./lib.mjs";
+import { appTests, view, addForm, pick, picked, openRecord, deleteRecord, editCategory, settle, resume, U, ts, cat } from "./lib.mjs";
 
 const app = appTests();
 const RM = [U + "settings/preferences", { currencySymbol: "RM" }];
@@ -400,12 +400,16 @@ app("a long list is drawn bit by bit as it is scrolled, and stays that long when
   const rows = () => page.locator("#recordList .rec").count();
   const first = await rows();
   check("not all at once", first >= 60 && first < 200, String(first));
-  for (let i = 0; i < 12 && (await rows()) < 300; i++) { await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await settle(page, 80); }
-  check("all of them at the end", (await rows()) === 300, String(await rows()));
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await settle(page, 80); await page.evaluate(() => scrollTo(0, 0)); await settle(page, 80);
+  const end = () => page.locator("#recordList .rec-day-head > span:first-child").last().textContent(), day = await end(), more = await rows();
+  for (let i = 0; i < 3; i++) { await deleteRecord(page, await page.locator("#recordList .rec").first().getAttribute("data-id")); await settle(page, 450); }
+  check("three deleted: it ends at the same day, not later each time", more > first && (await end()) === day && (await rows()) === more - 3, `${await rows()} of ${more}, ${await end()}, not ${day}`);
+  for (let i = 0; i < 12 && (await rows()) < 297; i++) { await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await settle(page, 80); }
+  check("all of them at the end", (await rows()) === 297, String(await rows()));
   const last = page.locator("#recordList .rec").last();
   const id = await last.getAttribute("data-id");
   await openRecord(page, id); await page.fill("#editTxNote", "changed"); await page.click("#editTxSaveBtn"); await settle(page, 200);
-  check("still all, and still in sight", (await rows()) === 300 && /changed/.test(await last.textContent()) && await last.evaluate((el) => { const { top, bottom } = el.getBoundingClientRect(); return top > 0 && bottom < innerHeight; }), await last.textContent());
+  check("still all, and still in sight", (await rows()) === 297 && /changed/.test(await last.textContent()) && await last.evaluate((el) => { const { top, bottom } = el.getBoundingClientRect(); return top > 0 && bottom < innerHeight; }), await last.textContent());
 });
 
 // ── Dashboard ───────────────────────────────────────────────────────────────
