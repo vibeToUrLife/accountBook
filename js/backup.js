@@ -7,10 +7,11 @@
 // file twice overwrites the same records instead of adding copies.
 //
 // Pure functions only (no DOM, no Firebase), so they can be unit-tested.
-import { isRealDate, parsePositiveAmount } from "../utils.js?v=13"; // query must match app.js
+import { isRealDate, parsePositiveAmount } from "../utils.js?v=14"; // query must match app.js
 import { KINDS } from "./wallets.js?v=1";
 
 const ID_RE = /^(?!__.*__$)[A-Za-z0-9_-]{1,64}$/; // Firestore keeps __…__ for itself
+const isId = (value) => typeof value === "string" && ID_RE.test(value);
 const MONTH_RE = /^\d{4}-\d{2}$/;
 
 /** Currency label shown before every amount: short plain text only. */
@@ -85,7 +86,7 @@ function contributions(value, newId) {
     const dateISO = isoDate(c.dateISO);
     if (amount == null || !dateISO) continue;
     out.push({
-      id: typeof c.id === "string" && ID_RE.test(c.id) ? c.id : newId(),
+      id: isId(c.id) ? c.id : newId(),
       amount,
       kind: c.kind === "withdraw" ? "withdraw" : "deposit",
       dateISO,
@@ -113,13 +114,18 @@ export function missingContributions(inFile, here) {
  * `currencySymbol` (string or null) and `skipped` (records left out).
  * Returns null when the file isn't a backup at all.
  * `newId()` makes an id for a record whose own id isn't usable.
+ *
+ * In a shared book a record says who added it (`by`, `byName`), unless that was the book's
+ * owner. So the owner's have to say it when they go into somebody else's book. `into` is the
+ * id of the book they go to; `me` ({ id, name }) is taken for the owner if the file doesn't
+ * say whose book it is from.
  */
-export function parseBackup(raw, { today, newId }) {
+export function parseBackup(raw, { today, newId, into, me }) {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.categories) || !Array.isArray(raw.transactions)) {
     return null;
   }
   let skipped = 0;
-  const idOf = (value) => (typeof value === "string" && ID_RE.test(value) ? value : newId());
+  const idOf = (value) => (isId(value) ? value : newId());
 
   // Ids in the file → ids written (the same unless unusable), so records point at the right
   // category and wallet after the restore.
@@ -128,11 +134,16 @@ export function parseBackup(raw, { today, newId }) {
   const refIn = (ids) => (value) => {
     if (value == null || value === "") return "";
     if (ids.has(String(value))) return ids.get(String(value));
-    return typeof value === "string" && ID_RE.test(value) ? value : "";
+    return isId(value) ? value : "";
   };
   const categoryRef = refIn(categoryIds);
   const walletRef = refIn(walletIds);
   const record = (r, data) => ({ id: idOf(r.id), data, createdAt: timestamp(r.createdAt) });
+  const owner = isId(raw.book?.id) ? raw.book : me;
+  const addedBy = ({ by, byName }) => {
+    const who = isId(by) ? { id: by, name: byName } : owner;
+    return !who || who.id === into ? {} : { by: who.id, byName: text(who.name, 40) };
+  };
   // From before there were wallets: nothing about them is said.
   const inWallet = (r) => (r.walletId == null ? {} : { walletId: walletRef(r.walletId) });
   // Which row of a bank's statement it was: keysOf() in js/statement-records.js.
@@ -200,9 +211,9 @@ export function parseBackup(raw, { today, newId }) {
       dateISO: isoDate(t.dateISO) || today,
       ...inWallet(t),
       ...fromBank(t),
+      ...addedBy(t),
     });
-    if (ID_RE.test(t.recurringRuleId ?? "")) rec.data.recurringRuleId = t.recurringRuleId;
-    if (ID_RE.test(t.by ?? "")) Object.assign(rec.data, { by: t.by, byName: text(t.byName, 40) }); // in a shared book
+    if (isId(t.recurringRuleId)) rec.data.recurringRuleId = t.recurringRuleId;
     transactions.push(rec);
   }
 

@@ -14,12 +14,14 @@ on:
       - firebase.json
       - .firebaserc
       - firestore-tests/**
+      - server/** # tested here, too: firestore-tests/remind.spec.mjs
       - .github/workflows/firestore-rules.yml
   pull_request:
     paths:
       - firestore.rules
       - firebase.json
       - firestore-tests/**
+      - server/** # tested here, too: firestore-tests/remind.spec.mjs
       - .github/workflows/firestore-rules.yml
   workflow_dispatch:
 

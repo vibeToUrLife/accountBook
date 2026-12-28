@@ -2,7 +2,7 @@
 // through one, the forms for a wallet and for a transfer, and the row of wallets to pick from
 // in other forms. js/wallets.js does the sums.
 import { t, locale, setText } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { dateFromISO, isRealDate, roundMoney } from "../../utils.js?v=13";
+import { dateFromISO, isRealDate, roundMoney } from "../../utils.js?v=14";
 import { asChoice, fillChoice } from "../choice.js?v=1";
 import { KINDS, balancesOf, startingWith, totalOf, walletOfCategory, likelyWallet, likelyEnds, movementsOf } from "../wallets.js?v=1";
 

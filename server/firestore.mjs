@@ -47,7 +47,7 @@ function typed(value) {
   return { stringValue: String(value) }; // nothing else is written here
 }
 
-const document = ({ name, fields, updateTime }) => ({ id: name.slice(name.lastIndexOf("/") + 1), updateTime, ...plainFields(fields) });
+const document = ({ name, fields, updateTime }) => ({ ...plainFields(fields), id: name.slice(name.lastIndexOf("/") + 1), updateTime });
 
 /** The database: `token` gives the access token, `host` is another one than Google's in the tests. */
 export function database(project, token, { fetch = globalThis.fetch, host = "https://firestore.googleapis.com" } = {}) {
@@ -78,24 +78,25 @@ export function database(project, token, { fetch = globalThis.fetch, host = "htt
       }
     },
 
-    /** All documents of a list. */
-    async list(path) {
+    /** The documents of a list: all, or only the first `most`. */
+    async list(path, most = Infinity) {
       const all = [];
       let page = "";
       do {
-        const answer = await ask(`${address(path)}?${new URLSearchParams({ pageSize: "300", ...(page && { pageToken: page }) })}`);
+        const answer = await ask(`${address(path)}?${new URLSearchParams({ pageSize: String(Math.min(300, most)), ...(page && { pageToken: page }) })}`);
         all.push(...(answer.documents ?? []).map(document));
         page = answer.nextPageToken;
-      } while (page);
+      } while (page && all.length < most);
       return all;
     },
 
-    /** The documents of `list` in `parent` whose `field`, a text, is from `from` to `to`. */
+    /** The first 100 documents of `list` in `parent` whose `field`, a text, is from `from` to `to`. */
     async between(parent, list, field, from, to) {
       const filter = (op, value) => ({ fieldFilter: { field: { fieldPath: field }, op, value: { stringValue: value } } });
       const structuredQuery = {
         from: [{ collectionId: list }],
         where: { compositeFilter: { op: "AND", filters: [filter("GREATER_THAN_OR_EQUAL", from), filter("LESS_THAN_OR_EQUAL", to)] } },
+        limit: 100,
       };
       const found = await ask(`${address(parent)}:runQuery`, { method: "POST", body: JSON.stringify({ structuredQuery }) });
       return found.filter((row) => row.document).map((row) => document(row.document));

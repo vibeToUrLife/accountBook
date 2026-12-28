@@ -11,7 +11,7 @@
 // Then the two are compared: how many records there are, and what they add up to. It costs
 // a read per thousand. If it isn't the same, all of them are read again; so they are once a
 // week, whatever the comparison says.
-import { readSetting, saveSetting } from "../utils.js?v=13";
+import { readSetting, saveSetting } from "../utils.js?v=14";
 
 const MANY = 1000; // with fewer, a listener for all of them is simpler, and cheap enough
 const HOUR = 60 * 60 * 1000;

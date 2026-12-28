@@ -2,8 +2,9 @@
 // Records page, a budget's records, a day's records and the Dashboard's latest ones are such
 // lists; tapping a record opens it (see [data-action="open-record"] in app.js).
 import { t, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { addDays, dateFromISO, dateObjToISO, searchable } from "../../utils.js?v=13";
-import { sumUp } from "../totals.js?v=4";
+import { addDays, dateFromISO, dateObjToISO, searchable } from "../../utils.js?v=14";
+import { sumUp } from "../totals.js?v=5";
+import { TRANSFER } from "../wallets.js?v=1";
 
 const ROWS_AT_A_TIME = 60;
 
@@ -65,7 +66,7 @@ export function createRecordList(ctx) {
    * whether to name the wallet it is in. In a shared book it also says who added it.
    */
   function recordRow(tx, { dated = false, alike = false, wallets = !dated } = {}) {
-    if (tx.transfer) return transferRow(tx);
+    if (tx[TRANSFER]) return transferRow(tx);
     const more = [ctx.addedBy(tx), wallets && ctx.walletName(tx)].filter(Boolean).join(" · ");
     const tags = Array.isArray(tx.tags) ? tx.tags : [];
     const photos = Number(tx.receiptCount) || 0;

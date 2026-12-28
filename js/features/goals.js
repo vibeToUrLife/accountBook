@@ -1,7 +1,7 @@
 // Savings Goals feature module. Progress comes from the goal's own
 // contributions (deposits minus withdrawals), stored on the goal document.
 import { t } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { dateFromISO, isRealDate } from "../../utils.js?v=13";
+import { dateFromISO, isRealDate } from "../../utils.js?v=14";
 
 export function createGoals(ctx) {
   const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, addItem, deleteWithUndo, userCollections, firestore } = ctx;

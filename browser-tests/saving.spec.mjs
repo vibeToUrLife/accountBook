@@ -338,6 +338,20 @@ app("recurring: the form's categories follow along; a twin rule records too; 'Ru
   check("Undo brings it back with the month it was recorded for", (await stored(page, "recurring")).a?.lastPostedMonth === "2026-08");
 });
 
+app("recurring: a rule that can't be recorded doesn't keep the others from theirs", {
+  now: "2026-10-15T10:00:00+08:00",
+  seed: [RM, cat("c1", "Phone"), ...[["zero", { amount: 0 }], ["words", { amount: "a lot" }], ["refused", {}], ["long", { note: "n".repeat(600) }], ["good", {}]].map(([id, odd], i) =>
+    [U + `recurring/${id}`, { categoryId: "c1", categoryName: "Phone", type: "expense", amount: 38 + i, note: "", dayOfMonth: 15, startISO: "2026-10-01", createdAt: ts(`2026-10-0${i + 1}T00:00:00Z`), ...odd }])],
+  init: `window.__DENIED = ["users/u1/transactions/rec_refused_2026-10"];`,
+}, async (page, check) => {
+  await view(page, "recurring"); await settle(page, 300);
+  const records = await stored(page, "transactions");
+  check("those that can be are", Object.keys(records).sort().join() === "rec_good_2026-10,rec_long_2026-10" && records["rec_long_2026-10"].note.length === 500, Object.keys(records).join());
+  check("it says how many", /Auto-added 2/.test(await page.textContent("#undoText")), await page.textContent("#undoText"));
+  await page.click("#runRecurringBtn"); await settle(page, 300);
+  check("'Run now' says that one was refused", /Permission denied/.test(await page.textContent("#recurringStatus")), await page.textContent("#recurringStatus"));
+});
+
 app("subscriptions and debts: every tap can be taken back", {
   seed: [RM, cat("c1", "Bills"),
     [U + "subscriptions/s1", { name: "Netflix", categoryId: "c1", categoryName: "Bills", amount: 55, cycle: "month", nextRenewal: "2026-10-31", status: "active", createdAt: ts("2026-01-01T00:00:00Z") }],

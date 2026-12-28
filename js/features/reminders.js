@@ -3,7 +3,7 @@
 // for messages that this phone's browser gave it, the language, the time zone, and how early
 // to remind.
 import { t, getLang, locale } from "../i18n.js?v=13";
-import { readSetting, saveSetting } from "../../utils.js?v=13";
+import { readSetting, saveSetting } from "../../utils.js?v=14";
 import { asChoice } from "../choice.js?v=1";
 import { isIosHomeScreenApp, randomId } from "../google-signin.js?v=1";
 

@@ -15,8 +15,8 @@ function fakeDb(docs) {
   return {
     docs, reads,
     get: async (path) => { reads.push(path); return docs[path] ? { id: path.split("/").at(-1), updateTime: "t", ...docs[path] } : null; },
-    list: async (path) => inList(path),
-    between: async (parent, list, field, from, to) => { reads.push(`${parent}/${list} ${from}..${to}`); return inList(`${parent}/${list}`).filter((d) => d[field] >= from && d[field] <= to); },
+    list: async (path, most) => inList(path).slice(0, most),
+    between: async (parent, list, field, from, to) => { reads.push(`${parent}/${list} ${from}..${to}`); return inList(`${parent}/${list}`).filter((d) => typeof d[field] === "string" && d[field] >= from && d[field] <= to); },
     set: async (path, fields, only = {}) => {
       if (only.exists === false ? docs[path] : only.exists && !docs[path]) return false;
       docs[path] = { ...docs[path], ...fields };
@@ -160,6 +160,24 @@ test("a book that can't be read doesn't keep the others from their reminders", a
   db.between = async (parent, ...rest) => { if (parent === "users/a") throw new Error("Firestore: UNAVAILABLE"); return between(parent, ...rest); };
   const result = await remindAll({ db, send: async ({ id }) => { sent.push(id); return "sent"; }, now: noon, report: (text) => reports.push(text) });
   assert.deepEqual([sent, result.failed, reports], [["b"], 1, ["Reminder not sent: Firestore: UNAVAILABLE"]]);
+});
+
+test("whatever somebody has stored, all others get their reminders, and they themselves too", async () => {
+  const odd = { toString: 1, valueOf: 1 };
+  const docs = {
+    "devices/a": phone(), "devices/b": phone({ uid: "b", told: odd }), "devices/c": phone({ uid: "c", told: "zzz", zone: odd }), "devices/none": phone({ uid: odd }),
+    "users/a/members/b": { name: odd }, "users/b/books/a": { name: odd },
+    "users/a/debts/x": { person: odd, amount: odd, dueDate: today, direction: odd, status: odd }, "users/a/debts/y": { dueDate: today, amount: "Infinity" }, "users/a/debts/z": { dueDate: odd },
+    "users/a/subscriptions/s": { name: ["x"], amount: ["5"], nextRenewal: today, status: odd }, "users/a/settings/preferences": { currencySymbol: odd },
+    "users/b/debts/z": debt("Tom", 9, "2026-11-03"), "users/c/debts/z": debt("Ann", 7, today),
+  };
+  const { sent, result, reports } = await run(docs);
+  assert.deepEqual([result, reports], [{ phones: 4, sent: 3, gone: 0, failed: 0 }, []]);
+  assert.deepEqual(sent.map(([id, , body]) => [id, body]).sort(), [
+    ["a", "? 0.00\n还 ? 0.00\n还 ? 0.00"],
+    ["b", "今天：? 0.00\n今天：还 ? 0.00\n今天：还 ? 0.00\n明天：还 Tom 9.00"],
+    ["c", "还 Ann 7.00"],
+  ]);
 });
 
 test("many phones, a few of them at a time", async () => {

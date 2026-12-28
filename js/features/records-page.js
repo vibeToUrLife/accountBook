@@ -1,8 +1,8 @@
 // The Records page: every record, searched and filtered, as a list by day; and the same
 // records as a CSV file.
 import { t } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { csvCell, debounce, roundMoney, searchable } from "../../utils.js?v=13";
-import { sumUp } from "../totals.js?v=4";
+import { csvCell, debounce, roundMoney, searchable } from "../../utils.js?v=14";
+import { sumUp } from "../totals.js?v=5";
 import { amountMatches } from "./record-list.js?v=1";
 
 const NO_WALLET = "-"; // in the filter

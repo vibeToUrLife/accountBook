@@ -18,7 +18,8 @@
 //  window.__LISTEN_ERRORS = { path: "code" } → listening to that path fails.
 //  window.__DENIED = [path, ...] → the rules let this account read nothing there, nor below it.
 //  window.__TOTALS_ERROR = "code" → counting and adding up on the server fails.
-//  window.__HELD = [path, ...] → nothing arrives for these until window.__arrive().
+//  window.__HELD = [path, ...] → nothing arrives for these until window.__arrive(); for
+//                   "answers", neither do the answers to transactions started meanwhile.
 //  window.__KEEP = true → what was written is still there when the page is loaded again.
 //  window.__cache → the kind of local cache the app asked for.
 //  window.__COPY  = { collectionPath: [[id, data], ...] }  what the device has of a collection
@@ -120,7 +121,8 @@ window.__goOnline = () => {
   notify();
   window.dispatchEvent(new Event("online"));
 };
-window.__arrive = () => { window.__HELD = null; notify(); };
+const unanswered = []; // transactions
+window.__arrive = () => { window.__HELD = null; unanswered.splice(0).forEach((resolve) => resolve()); notify(); };
 window.__otherDevice = (path, data) => {
   if (data === null) store.delete(path);
   else store.set(path, merged(store.get(path) || {}, norm(data), true));
@@ -292,9 +294,10 @@ export async function runTransaction(db, fn) {
   if (window.__OFFLINE) throw failure("unavailable", "Failed to get document because the client is offline.");
   const ops = [];
   const tr = writer(ops);
-  tr.get = async (r) => snapOf(r.path, store.get(r.path)); // the server's copy, never a stale one
+  tr.get = getDocFromServer; // never a stale one
   const result = await fn(tr);
   if (window.__REFUSE) throw failure(window.__REFUSE);
+  if (window.__HELD?.includes("answers")) await new Promise((resolve) => unanswered.push(resolve));
   ops.forEach((op) => op());
   notify();
   if (window.__ANSWER_LOST) throw failure("unavailable");

@@ -3,7 +3,7 @@
 // from the core (app.js). Reads current state via ctx.* getters; writes go through
 // Firestore, and the core's onSnapshot listeners refresh state + re-render.
 import { t } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { isRealDate } from "../../utils.js?v=13";
+import { isRealDate } from "../../utils.js?v=14";
 
 export function createDebts(ctx) {
   const { money, icon, escapeHtml, todayISO, normalizeText, parsePositiveAmount, showUndoToast, saveInBackground, addItem, deleteWithUndo, userCollections, firestore } = ctx;

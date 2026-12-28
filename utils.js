@@ -121,7 +121,7 @@ export function parsePositiveAmount(value) {
  * a computer also accepts years like 20226, which nothing else in the app can handle.
  */
 export function isRealDate(iso) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? ""));
+  const m = typeof iso === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!m || Number(m[1]) < 1900 || Number(m[1]) > 2100) return false;
   return dateObjToISO(new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) === iso;
 }

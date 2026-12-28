@@ -6,7 +6,7 @@
 // line or more per transaction. So the columns are told by their names, and in a PDF by where
 // they stand. Most also print what was left after each transaction: with that, every amount
 // can be checked.
-import { addDays, dateFromISO, dateObjToISO, daysBetween, isRealDate } from "../utils.js?v=13";
+import { addDays, dateFromISO, dateObjToISO, daysBetween, isRealDate } from "../utils.js?v=14";
 
 const clean = (text) => String(text ?? "").normalize("NFKC").replace(/[\s\u200b\ufeff]+/g, " ").trim();
 const cents = (amount) => Math.round(amount * 100);

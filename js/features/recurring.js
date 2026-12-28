@@ -185,7 +185,7 @@ export function createRecurring(ctx) {
       const snaps = [];
       for (const ref of refs) snaps.push(await tr.get(ref)); // every read before any write
       const category = ctx.categories.find((c) => c.id === rule.categoryId);
-      const note = rule.note || "";
+      const note = rule.note.slice(0, 500); // as long as the database takes
       const walletId = ctx.walletFor(rule);
       const created = [];
       owed.forEach((o, i) => {
@@ -214,7 +214,8 @@ export function createRecurring(ctx) {
 
   // Records every month the rules owe (see dueOccurrences); with nothing owed it writes
   // nothing. Resolves to the number of records added; fails when the server can't be
-  // reached. `background`: the app started it, not the user.
+  // reached, or refused one, which doesn't keep the other rules from theirs.
+  // `background`: the app started it, not the user.
   async function recordDue(background) {
     const today = todayISO();
     const rules = ctx.recurringRules;
@@ -230,24 +231,28 @@ export function createRecurring(ctx) {
     }
 
     const created = [];
-    try {
-      for (const rule of rules) {
-        if (!dueOccurrences(rule, today).length) continue;
+    let failed;
+    for (const rule of rules) {
+      if (!(rule.amount > 0) || !dueOccurrences(rule, today).length) continue; // there is no record of nothing
+      try {
         created.push(...(await catchUpRule(rule, today)));
-      }
-    } finally {
-      // Undo removes the records just added. The rule stays marked as recorded for those
-      // months, so they aren't added back on the next run.
-      if (created.length) {
-        showUndoToast({
-          background,
-          message: background
-            ? t("Auto-added {n} recurring transaction(s).", { n: created.length })
-            : t("Added {n} recurring transaction(s).", { n: created.length }),
-          onUndo: () => saveInBackground(deletion(...created).commit()),
-        });
+      } catch (err) {
+        failed ??= err;
+        if (!["permission-denied", "invalid-argument"].includes(err.code)) break; // no server: the next would fail, too
       }
     }
+    // Undo removes the records just added. The rule stays marked as recorded for those
+    // months, so they aren't added back on the next run.
+    if (created.length) {
+      showUndoToast({
+        background,
+        message: background
+          ? t("Auto-added {n} recurring transaction(s).", { n: created.length })
+          : t("Added {n} recurring transaction(s).", { n: created.length }),
+        onUndo: () => saveInBackground(deletion(...created).commit()),
+      });
+    }
+    if (failed) throw failed;
     return created.length;
   }
 
