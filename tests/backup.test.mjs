@@ -82,6 +82,25 @@ test("what came from a bank's statement is still known after a restore, so it is
   assert.equal(out.transfers[0].data.bankKey, "1abc");
 });
 
+test("records keep who added them, whichever book of a family they go to", () => {
+  const file = (extra) => ({
+    categories: [], ...extra,
+    transactions: [{ id: "owner" }, { id: "mei", by: "mei", byName: "Mei" }, { id: "tom", by: "tom", byName: "T".repeat(60) }, { id: "odd", by: { toString: 1 }, byName: "?" }].map((t) => ({ categoryId: "c1", amount: 5, ...t })),
+  });
+  const added = (into, raw) => parseBackup(raw, { ...opts, into, me: { id: "low", name: "Low" } }).transactions.map(({ data }) => `${data.by ?? "-"} ${data.byName ?? "-"}`);
+  const tom = `tom ${"T".repeat(40)}`;
+  const lows = file({ book: { id: "low", name: "Low" } });
+  assert.deepEqual(added("low", lows), ["- -", "mei Mei", tom, "- -"], "back where they came from");
+  assert.deepEqual(added("mei", lows), ["low Low", "- -", tom, "low Low"], "one's own, into hers");
+  const meis = file({ book: { id: "mei", name: "Mei" } });
+  assert.deepEqual(added("mei", meis), ["- -", "- -", tom, "- -"], "hers, into hers");
+  assert.deepEqual(added("low", meis), ["mei Mei", "mei Mei", tom, "mei Mei"], "hers, into one's own");
+  for (const older of [file(), file({ book: "?" }), file({ book: { id: "a/b" } }), file({ book: { id: { toString: 1 } } })]) {
+    assert.deepEqual(added("low", older), ["- -", "mei Mei", tom, "- -"]);
+    assert.deepEqual(added("mei", older), ["low Low", "- -", tom, "low Low"], "the file doesn't say whose: one's own");
+  }
+});
+
 test("amounts are validated: text numbers are converted, junk is skipped", () => {
   const out = parseBackup({
     categories: [{ id: "c1", name: "Food" }],

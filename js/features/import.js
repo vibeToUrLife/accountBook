@@ -2,7 +2,7 @@
 // file. What is recorded already is left out, the others get the category they most likely have,
 // and nothing is saved before the button at the end. Loaded by app.js when a file is picked.
 import { t, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { dateFromISO, readSetting, saveSetting } from "../../utils.js?v=13";
+import { dateFromISO, readSetting, saveSetting } from "../../utils.js?v=14";
 import { asChoice, fillChoice } from "../choice.js?v=1";
 import { balancesOf, startingWith } from "../wallets.js?v=1";
 import { openStatement } from "../statement-file.js?v=1";

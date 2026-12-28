@@ -3,7 +3,7 @@
 // record. So a field that is something else than it should be, such as a list where a name
 // belongs, is taken for an empty one here; the item itself stays, to be put right or deleted.
 // Text is still only text: it is escaped where it goes into the page.
-import { isRealDate } from "../utils.js?v=13";
+import { isRealDate } from "../utils.js?v=14";
 import { KINDS } from "./wallets.js?v=1";
 
 const LONGEST = 1000; // characters of a text, more than the app lets anybody type
@@ -16,6 +16,11 @@ const number = (value) => {
 };
 const date = (value) => (isRealDate(value) ? value : "");
 const month = (value) => (isRealDate(`${text(value)}-01`) ? value : "");
+/** A day of the month; 0 for anything else. */
+const day = (value) => {
+  const n = number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 31 ? n : 0;
+};
 const yes = (value) => value === true;
 /** One of these; the first, if it is none of them. */
 const oneOf = (...values) => (value) => (values.includes(value) ? value : values[0]);
@@ -47,7 +52,7 @@ const FIELDS = {
   recurring: { ...PAYMENT, type: oneOf("expense", "revenue"), note: text, dayOfMonth: number, startISO: maybe(date), lastPostedMonth: maybe(month) },
   templates: { ...PAYMENT, type: oneOf("expense", "revenue"), label: text, note: text },
   subscriptions: {
-    ...PAYMENT, name: text, cycle: oneOf("month", "year"), nextRenewal: date, renewalDay: maybe(number),
+    ...PAYMENT, name: text, cycle: oneOf("month", "year"), nextRenewal: date, renewalDay: maybe(day),
     lastPaidISO: maybe(date), status: oneOf("active", "cancelled"), cancelledAt: time,
   },
   debts: { person: text, direction: oneOf("i_owe", "owed_to_me"), amount: number, note: text, dateISO: date, dueDate: date, status: oneOf("outstanding", "settled"), settledAt: time },

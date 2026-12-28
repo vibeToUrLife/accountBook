@@ -42,12 +42,23 @@ test("documents: read, list, change under a condition, delete", async () => {
 test("a long list is read to its end", async () => {
   await seed(Object.fromEntries(Array.from({ length: 640 }, (_, i) => [`long/d${i}`, { n: i }])));
   assert.equal(new Set((await db.list("long")).map(({ n }) => n)).size, 640);
+  assert.deepEqual((await db.list("long", 20)).length, 20, "or only its beginning");
+});
+
+test("a document's id is its own, whatever is stored as one", async () => {
+  await seed({ "odd/real": { id: "other", updateTime: "x" } });
+  const [{ id, updateTime }] = await db.list("odd");
+  assert.equal(id, "real");
+  assert.notEqual(updateTime, "x");
 });
 
 test("only what is due between two days is read", async () => {
   await seed(Object.fromEntries(["", "2026-10-31", "2026-11-01", "2026-11-03", "2026-11-04"].map((dueDate, i) => [`users/a/debts/${i}`, { person: `p${i}`, dueDate }])));
   assert.deepEqual((await db.between("users/a", "debts", "dueDate", "2026-11-01", "2026-11-03")).map(({ id }) => id), ["2", "3"]);
   assert.deepEqual(await db.between("users/nobody", "debts", "dueDate", "2026-11-01", "2026-11-03"), []);
+  await seed(Object.fromEntries(Array.from({ length: 130 }, (_, i) => [`users/many/debts/${i}`, { dueDate: i < 100 ? "2026-11-01" : "2026-11-02" }])));
+  const many = await db.between("users/many", "debts", "dueDate", "2026-11-01", "2026-11-03");
+  assert.deepEqual([many.length, many.every(({ dueDate }) => dueDate === "2026-11-01")], [100, true], "the earliest, if there are very many");
 });
 
 test("a day's reminders, from the phones in the database to the note that they were told", async () => {

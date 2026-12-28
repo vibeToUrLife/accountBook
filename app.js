@@ -33,7 +33,7 @@ import {
   dateFromISO,
   dateObjToISO,
   addDays,
-} from "./utils.js?v=13";
+} from "./utils.js?v=14";
 
 import { asChoice } from "./js/choice.js?v=1";
 import { cleaned } from "./js/clean.js?v=1";
@@ -57,7 +57,7 @@ import { createRecurring } from "./js/features/recurring.js?v=13";
 import { createUpcoming } from "./js/features/upcoming.js?v=13";
 import { createAssistant } from "./js/features/assistant.js?v=10";
 import { createReport } from "./js/features/report.js?v=7";
-import { periodOf } from "./js/totals.js?v=4";
+import { periodOf } from "./js/totals.js?v=5";
 import { t, initLang, getLang, setLang, setText, translateDom } from "./js/i18n.js?v=13";
 import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=9";
 import { readReceipt } from "./js/receipt-text.js?v=2";
@@ -333,6 +333,7 @@ const ctx = {
   allChangesSent,
   photosSaved,
   startOver,
+  storageBlocked: () => storageBlockedText(),
   dialogOnTop: () => dialogOnTop(),
   firestore,
   get refresh() { return renderAll; },
@@ -1721,6 +1722,7 @@ function exportDataAsJson() {
 
   const data = {
     exportDate: new Date().toISOString(),
+    book: sharing.owner(), // added all records that don't say who did
     categories: categories.map(exportRecord),
     transactions: transactions.map(exportRecord),
     savingsGoals: savingsGoals.map(exportRecord),
@@ -1745,7 +1747,7 @@ async function importDataFromJson(file) {
   fail(); // clears what the last one said
   let parsed = null;
   try {
-    parsed = parseBackup(JSON.parse(await file.text()), { today: todayISO(), newId: () => doc(cols.transactions).id });
+    parsed = parseBackup(JSON.parse(await file.text()), { today: todayISO(), newId: () => doc(cols.transactions).id, into: uid, me: sharing.self() });
   } catch (err) {
     console.warn("Not a backup:", err);
   }

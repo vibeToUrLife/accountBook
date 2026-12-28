@@ -1,6 +1,7 @@
 // What comes from the database, made into what the pages expect (js/clean.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { inspect } from "node:util";
 import { cleaned, photoUrl } from "../js/clean.js";
 
 const time = { toMillis: () => 5, toDate: () => new Date(5) };
@@ -48,14 +49,14 @@ test("a time that the server hasn't set yet stays null", () => {
 });
 
 test("anything else than what belongs in a field is taken for an empty one", () => {
-  const odd = [null, true, [1, { a: 2 }, null], { toMillis: 1 }, () => {}, NaN, Infinity, 1e300, "x", -5];
+  const odd = [null, true, [1, { a: 2 }, null], { toMillis: 1 }, { toString: 1, valueOf: 1 }, () => {}, NaN, Infinity, 1e300, "x", -5];
   const kindOf = (value) => (Array.isArray(value) ? "list" : typeof value);
   for (const [list, sample] of Object.entries(COMPLETE)) {
     for (const value of odd) {
       const item = cleaned(list, "x", Object.fromEntries(Object.keys(sample).map((field) => [field, value])));
       for (const field of Object.keys(sample)) {
         if (list === "books" && field === "code") continue; // compared only, see js/features/sharing.js
-        const what = `${list}.${field} = ${String(value)} → ${String(item[field])}`;
+        const what = `${list}.${field} = ${inspect(value)} → ${inspect(item[field])}`;
         if (sample[field] === time) assert.ok(item[field] === null || typeof item[field] !== "object" || typeof item[field].toMillis === "function", what);
         else assert.equal(kindOf(item[field]), kindOf(sample[field]), what);
         if (typeof sample[field] === "number") assert.ok(Math.abs(item[field]) <= 1e12, what);
@@ -70,6 +71,12 @@ test("one of the values the app knows, or the usual one", () => {
   assert.equal(cleaned("categories", "x", { budgetPeriod: "week" }).budgetPeriod, "month");
   assert.equal(cleaned("wallets", "x", { kind: "bank" }).kind, "bank");
   assert.equal(cleaned("wallets", "x", { kind: "__proto__" }).kind, "cash");
+});
+
+test("the day a subscription renews is one of a month: counting on from another might never end", () => {
+  const day = (renewalDay) => cleaned("subscriptions", "x", { renewalDay }).renewalDay;
+  assert.deepEqual([31, 1, "15"].map(day), [31, 1, 15]);
+  assert.deepEqual([-16, 0, 32, 1.5, 1e9, "x", {}].map(day), [0, 0, 0, 0, 0, 0, 0]);
 });
 
 test("dates are real ones, texts and tags not endless", () => {

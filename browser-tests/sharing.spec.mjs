@@ -111,7 +111,7 @@ app("somebody joins: the owner sees it, and can remove them", { seed: [...mine, 
 
 app("joining: what it means, then the other book opens", { seed: [...mine, ...hers, inviteOf("ABCDEFGHJK")], keep: true }, async (page, check) => {
   await openCode(page, "abcde fghjk");
-  check("whose book it is, and what joining means", /^Join Mei's book\?.*The others see what you record there\. Your own book stays private/.test(await windowSays(page)), await windowSays(page));
+  check("whose book it is, and what joining means", /^Join Mei's book\?.*The others see what you record there\. This doesn't show them your own book/.test(await windowSays(page)), await windowSays(page));
   await page.fill('#sharingForm [name="name"]', "Low");
   await andAgain(page, () => page.click('#sharingForm [type="submit"]'));
 
@@ -132,9 +132,9 @@ app("an invitation that doesn't work says why", {
 }, async (page, check) => {
   await openCode(page, "hello");
   check("not a code", /isn't an invitation code/.test(await problem(page)), await problem(page));
-  for (const code of ["ZZZZZ-ZZZZZ", "EXPAR-EDAAA"]) {
+  for (const [code, why] of [["ZZZZZ-ZZZZZ", /There's no invitation with this code/], ["EXPAR-EDAAA", /isn't valid any more/]]) {
     await page.fill('#sharingForm [name="code"]', code); await send(page);
-    check(`${code}: no longer valid`, /isn't valid any more/.test(await problem(page)), await problem(page));
+    check(code, why.test(await problem(page)), await problem(page));
   }
   await page.fill('#sharingForm [name="code"]', "MYQWN-AAAAA"); await send(page);
   check("one's own", /your own invitation/.test(await problem(page)), await problem(page));
@@ -162,6 +162,37 @@ app("the window closed while the server is asked: it doesn't open again", { seed
   check("closed", (await windowSays(page)) === "");
   await page.click("#haveCodeBtn"); await page.fill('#sharingForm [name="code"]', "ABCDE-FGHJK"); await send(page);
   check("and works the next time", /^Join Mei's book/.test(await windowSays(page)));
+});
+
+app("the window closed and opened again before the server has answered", { seed: mine }, async (page, check) => {
+  await view(page, "settings");
+  await page.evaluate(() => { window.__HELD = ["answers"]; });
+  await page.click("#inviteBtn"); await send(page);
+  check("it is busy", /One moment/.test(await windowSays(page)) && await page.isDisabled('#sharingForm [type="submit"]'), await windowSays(page));
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => { window.__HELD = null; }); // the next ones get their answer
+  await page.click("#inviteBtn"); await send(page);
+  const code = await text(page, ".invite-code");
+  check("another one can be made", /^\w{5}-\w{5}$/.test(code), await windowSays(page));
+  await page.evaluate(() => window.__arrive()); await settle(page, 200);
+  check("the late answer changes nothing in the window", (await text(page, ".invite-code")) === code);
+  await page.keyboard.press("Escape");
+  check("the settings have both", (await page.locator('[data-action="open-invitation"]').count()) === 2);
+});
+
+app("who is to be kept out isn't, until the server knows", { seed: [...mine, member(U, "mei", "Mei")] }, async (page, check) => {
+  await view(page, "settings"); await page.click("#inviteBtn"); await send(page);
+  await page.evaluate(() => { window.__OFFLINE = true; window.__notify(); });
+  await page.click('[data-action="revoke-invitation"]'); await page.click("#confirmYesBtn"); await settle(page, 200);
+  check("an invitation: it is still there, and why", /Check your connection/.test(await problem(page)) && (await page.locator(".invite-code").count()) === 1 && await page.isEnabled('[data-action="revoke-invitation"]'), await windowSays(page));
+  await page.keyboard.press("Escape");
+  await page.click('[data-action="remove-member"]'); await page.click("#confirmYesBtn"); await settle(page, 200);
+  check("a person", /Check your connection/.test(await appError(page)) && (await text(page, "#sharingPeople")).includes("Mei Remove") && await page.isEnabled('[data-action="remove-member"]'), await appError(page));
+  await page.evaluate(() => window.__goOnline()); await settle(page, 200);
+  check("nothing was left behind to be sent later", (await storeKeys(page)).some((k) => k.startsWith("invites/")) && (await storeKeys(page)).includes("users/u1/members/mei"));
+  await page.click('[data-action="remove-member"]'); await page.click("#confirmYesBtn"); await settle(page, 200);
+  await page.click('[data-action="open-invitation"]'); await page.click('[data-action="revoke-invitation"]'); await page.click("#confirmYesBtn"); await settle(page, 200);
+  check("then it works", (await text(page, "#sharingPeople")) === "" && (await appError(page)) === "" && (await windowSays(page)) === "", `${await text(page, "#sharingPeople")} ${await appError(page)}`);
 });
 
 app("the link of an invitation, signed in already", { seed: [...mine, inviteOf("ABCDEFGHJK")], path: "#join=ABCDEFGHJK" }, async (page, check) => {
@@ -208,7 +239,7 @@ app("two books: each has its own records, form and currency", { seed: [...mine, 
   check("a record goes there, with who added it", added?.by === "u1" && added.byName === "Low" && added.categoryName === "Her food", JSON.stringify(added));
   check("not to one's own", !Object.values(await docs(page, U + "transactions/")).some((t) => t.note === "fish"));
   await view(page, "settings");
-  check("in the settings, too", (await picked(page, "#bookChoice")) === "mei" && /Your own book stays private/.test(await text(page, "#sharingText")));
+  check("in the settings, too", (await picked(page, "#bookChoice")) === "mei" && /This doesn't show anybody your own book/.test(await text(page, "#sharingText")));
   check("who is in it", (await text(page, "#sharingPeople")) === "Mei (owner) Me Tom", await text(page, "#sharingPeople"));
   check("one can leave, not invite or remove", await page.isVisible("#leaveBookBtn") && await page.isHidden("#inviteBtn") && !(await page.locator('[data-action="remove-member"]').count()));
   await andAgain(page, () => pick(page, "#bookChoice", "u1"));
@@ -257,6 +288,13 @@ app("leaving a book", { seed: [...mine, ...hers, ...inHers], local: { ...known("
   check("what one recorded there stays", keys.includes(MEI + "transactions/h2") && (await records(page)).join() === "My food my own tea", (await records(page)).join());
 });
 
+app("leaving a book whose owner uses the same device: what is theirs stays on it", { seed: [...mine, ...hers, ...inHers], local: { ...known("mei"), "accountBook.sharing.mei": JSON.stringify({ name: "Mei", book: "mei" }), "accountBook.currentAge.mei": "40" }, keep: true }, async (page, check) => {
+  await view(page, "settings");
+  await andAgain(page, async () => { await page.click("#leaveBookBtn"); await page.click("#confirmYesBtn"); });
+  const local = await page.evaluate(() => ["currentAge.mei", "sharing.mei"].map((key) => localStorage.getItem(`accountBook.${key}`)));
+  check("their age and their name", local[0] === "40" && JSON.parse(local[1]).name === "Mei", local.join());
+});
+
 app("leaving without a connection: it is sent later", { seed: [...mine, ...hers, ...inHers], local: known("mei"), keep: true, init: `const later = setTimeout; window.setTimeout = (run, ms, ...more) => later(run, ms === 3000 ? 200 : ms, ...more);` }, async (page, check) => {
   await page.evaluate(() => { window.__OFFLINE = true; window.__notify(); });
   await view(page, "settings");
@@ -282,6 +320,13 @@ app("removed while the app was closed", { seed: [...mine, ...hers, ...inHers.sli
   check("one's own book, and why", /no longer in the book of/.test(await appError(page)) && (await title(page)) === "Account Book", `${await appError(page)} ${await title(page)}`);
   await view(page, "records");
   check("with its records", (await records(page)).join() === "My food my own tea");
+});
+
+app("signed out, the server refuses everything: that isn't being removed", { seed: [...mine, ...hers, ...inHers], local: known("mei"), keep: true }, async (page, check) => {
+  await page.evaluate(() => { window.__DENIED = ["users", "invites"]; window.__notify(); }); await settle(page, 400);
+  check("the book stays open", (await title(page)) === "Mei's book" && (await storeKeys(page)).includes(U + "books/mei"));
+  await reopen(page);
+  check("also the next time, and nothing is said", (await title(page)) === "Mei's book" && (await appError(page)) === "", `${await title(page)} ${await appError(page)}`);
 });
 
 app("a book that can't be read although one is in it: the usual message, nothing is given up", { seed: [...mine, ...hers, ...inHers], local: known("mei"), init: `window.__LISTEN_ERRORS = { "users/mei/debts": "permission-denied" };` }, async (page, check) => {
@@ -331,12 +376,29 @@ app("a subscription paid by a member says who did; what the app adds by itself d
 app("the backup has who added what, and doesn't wait for the lists of people and books", { seed: [...mine, tx(U, "m2", 20, "fish", { by: "mei", byName: "Mei" })], init: `window.__HELD = ["users/u1/books", "users/u1/members"]; window.__files = []; const make = URL.createObjectURL; URL.createObjectURL = (file) => { file.text().then((text) => window.__files.push(text)); return make.call(URL, file); };` }, async (page, check) => {
   await view(page, "settings"); await page.click("#exportJsonBtn"); await settle(page, 200);
   const file = await page.evaluate(() => window.__files[0]);
-  check("exported", !!file && JSON.parse(file).transactions.find((t) => t.id === "m2").byName === "Mei", file?.slice(0, 200));
+  check("exported", !!file && JSON.parse(file).transactions.find((t) => t.id === "m2").byName === "Mei" && JSON.parse(file).book.id === "u1", file?.slice(0, 200));
   await page.evaluate(() => window.__otherDevice("users/u1/transactions/m2", null));
   await page.setInputFiles("#importJsonInput", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(file ?? "{}") });
   await page.click("#confirmYesBtn"); await settle(page, 300);
   const back = (await docs(page, U + "transactions/")).m2;
   check("and restored", back?.by === "mei" && back.byName === "Mei", JSON.stringify(back));
+});
+
+app("a backup of one's own, restored in the other book: the records keep who added them", { seed: [...mine, ...hers, ...inHers], local: known("mei") }, async (page, check) => {
+  const record = (id, extra) => ({ id, categoryId: "food", amount: 5, type: "expense", dateISO: "2026-10-01", note: id, ...extra });
+  const restore = async (file) => {
+    await page.setInputFiles("#importJsonInput", { name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
+    await page.click("#confirmYesBtn"); await settle(page, 300);
+    const all = await docs(page, MEI + "transactions/");
+    return file.transactions.map(({ id }) => `${id}: ${all[id]?.by ?? "-"} ${all[id]?.byName ?? "-"}`).join(", ");
+  };
+  await view(page, "settings");
+  const own = await restore({ book: { id: "u1", name: "Low" }, categories: [], transactions: [record("a"), record("b", { by: "mei", byName: "Mei" }), record("c", { by: "tom", byName: "Tommy" })] });
+  check("with the book it is from", own === "a: u1 Low, b: - -, c: tom Tommy", own);
+  const older = await restore({ categories: [], transactions: [record("d")] });
+  check("from before a backup had that", older === "d: u1 Low", older);
+  await view(page, "records");
+  check("as the others see it", (await page.locator('.rec[data-id="b"] .rec-side').innerText()).includes("Mei") && !(await page.locator('.rec[data-id="a"] .rec-side').innerText()).includes("Mei"));
 });
 
 app("a reminder about the other book opens it on the right page", { seed: [...mine, ...hers, ...inHers], local: known("u1"), keep: true, path: "?view=debts&book=mei" }, async (page, check) => {
@@ -347,8 +409,18 @@ app("a reminder about the other book opens it on the right page", { seed: [...mi
   check("while it is open: the page", (await on(page)) === "subscriptions");
   await tapped({ view: "goals", book: "stranger" }); await settle(page, 100);
   check("a book one isn't in is none", (await title(page)) === "Mei's book" && (await on(page)) === "goals");
+  await reopen(page);
+  check("it is the one that was open last, like any other", (await title(page)) === "Mei's book", await title(page));
   await andAgain(page, () => tapped({ view: "debts", book: "u1" }));
   check("another one", (await title(page)) === "My book" && (await on(page)) === "debts", await title(page));
+});
+
+app("where the browser keeps nothing, another book can't be opened, and it says so", { seed: [...mine, ...hers, ...inHers], init: `for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(window, name, { get() { throw new DOMException("Access is denied for this document.", "SecurityError"); } });` }, async (page, check) => {
+  await page.click("#confirmYesBtn"); await settle(page, 200);
+  check("when it is offered", /blocking storage/.test(await appError(page)) && (await title(page)) === "My book", await appError(page));
+  await view(page, "settings"); await page.click("#closeAppError");
+  await page.locator('#bookChoice input[value="mei"]').click({ force: true }); await settle(page, 200);
+  check("when it is picked", /blocking storage/.test(await appError(page)) && await page.isChecked('#bookChoice input[value="u1"]'), await appError(page));
 });
 
 app("a link can't open a book that one isn't in", { seed: [...mine, ...hers], path: "?view=debts&book=mei" }, async (page, check) => {
@@ -392,7 +464,7 @@ const TEXTS = {
   wallets: { name: EVIL, kind: EVIL, opening: 5, since: EVIL },
   transfers: { fromId: ID, fromName: EVIL, toId: "w", toName: EVIL, amount: 5, note: EVIL, dateISO: "2026-10-30", bankKey: EVIL },
 };
-const ODD = [null, 5, "text", true, [1, { a: 2 }, null], { toMillis: 1, toDate: 2, a: { b: 1 } }, -1e308];
+const ODD = [null, 5, "text", true, [1, { a: 2 }, null], { toMillis: 1, toDate: 2, toString: 3, a: { b: 1 } }, -1e308];
 const hostile = [
   ...Object.entries(TEXTS).flatMap(([list, data]) => [
     [`${MEI}${list}/${ID.replaceAll("/", "")}`, evil(data)],
@@ -402,6 +474,9 @@ const hostile = [
     [`${MEI}${list}/bare`, evil({})],
     [`${MEI}${list}/times`, { ...data, createdAt: { toMillis: 5 }, updatedAt: "yesterday", id: ID }],
   ]),
+  // What the app itself never saves with a record: that it is a transfer, as in a wallet's list.
+  ...[{ transfer: true }, { transfer: true, other: {} }].map((extra, i) => [`${MEI}transactions/fake${i}`, evil({ ...TEXTS.transactions, dateISO: "2100-12-31", ...extra })]),
+  [`${MEI}subscriptions/endless`, evil({ ...TEXTS.subscriptions, status: "cancelled", cycle: "month", nextRenewal: "2026-03-31", renewalDay: -16 })],
   [`${MEI}transactions/w/receipts/${ID.replaceAll("/", "")}`, evil({ dataUrl: `data:image/jpeg;base64,x" onerror="window.__pwned=4` })],
   [`${MEI}settings/preferences`, { currencySymbol: "<b>x" }],
   [`${MEI}members/${ID.replaceAll("/", "")}`, { name: EVIL, code: EVIL, joinedAt: EVIL }], [`${MEI}members/odd`, { name: { a: 1 }, joinedAt: 5 }],
@@ -423,7 +498,7 @@ const traps = (lang) => [{ seed: [...mine, ...hostile], local: known("mei"), lan
   };
   for (const name of VIEWS) { await view(page, name); await settle(page, 80); }
   await view(page, "records");
-  for (const id of ["w", "odd0", "odd3", "odd4", "odd5", "bare", "times"]) await open(`record ${id}`, `#recordList .rec[data-id="${id}"]`);
+  for (const id of ["w", "odd0", "odd3", "odd4", "odd5", "bare", "times", "fake0", "fake1"]) await open(`record ${id}`, `#recordList .rec[data-id="${id}"]`);
   await open("photos", '#recordList .rec[data-id="w"]', "#editTxPhotosBtn", "#receiptViewerGrid img");
   await page.click("#filterBtn");
   await view(page, "budget");
@@ -432,6 +507,8 @@ const traps = (lang) => [{ seed: [...mine, ...hostile], local: known("mei"), lan
   await view(page, "wallets");
   for (const id of ["w", "odd5"]) await open(`wallet ${id}`, `#walletList .rec[data-id="${id}"]`, "#editWalletBtn");
   await open("a transfer", '#walletList .rec[data-id="w"]', '#walletRecords [data-action="open-transfer"]');
+  await view(page, "subscriptions");
+  await open("a subscription", "#subShowCancelled", '[data-action="reactivate-sub"][data-id="endless"]');
   await view(page, "goals");
   await open("a goal", '[data-action="toggle-history"][data-id="w"]', '[data-action="open-contribute"][data-id="w"]');
   await view(page, "targets");
@@ -448,7 +525,7 @@ const traps = (lang) => [{ seed: [...mine, ...hostile], local: known("mei"), lan
   await page.click("#assistantBtn"); await page.fill("#assistantInput", "how much this month"); await page.click("#assistantSendBtn"); await settle(page, 300);
   const state = await page.evaluate(() => ({ pwned: window.__pwned, images: document.querySelectorAll('img[src="x"]').length, scripts: [...document.querySelectorAll("body script")].filter((s) => /pwned/.test(s.textContent)).length, handlers: document.querySelectorAll("[onerror]").length }));
   check("nothing ran, nothing got into the page", !state.pwned && !state.images && !state.scripts && !state.handlers, JSON.stringify(state));
-  check("all windows were opened", opened.length === 19, `${opened.length}: ${opened.join()}`);
+  check("all windows were opened", opened.length === 22, `${opened.length}: ${opened.join()}`);
   check("no NaN, undefined or [object Object]", !/NaN|undefined|\[object|Infinity/.test(await page.evaluate(() => document.body.innerText)));
 }];
 app("a book full of traps: nothing of it runs, and every page works", ...traps("en"));

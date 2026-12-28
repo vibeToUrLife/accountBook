@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { balancesOf, startingWith, totalOf, walletOfCategory, likelyWallet, likelyEnds, movementsOf } from "../js/wallets.js";
+import { balancesOf, startingWith, totalOf, walletOfCategory, likelyWallet, likelyEnds, movementsOf, TRANSFER } from "../js/wallets.js";
 
 const today = "2026-10-31";
 const spent = (walletId, amount, dateISO = today, more = {}) => ({ id: "t", walletId, amount, dateISO, type: "expense", categoryId: "c1", ...more });
@@ -64,6 +64,7 @@ test("what moved through a wallet, the latest first, with transfers seen from it
     transfers: [{ ...moved("bank", "tng", 50), id: "in", createdAt: at(3), note: "reload" }, { ...moved("tng", "cash", 9, "2026-10-29"), id: "out", createdAt: at(9) }, moved("bank", "cash", 7)],
   });
   assert.deepEqual(list.map((x) => x.id), ["b", "in", "c", "a", "out"]);
+  assert.deepEqual(list.map((x) => !!x[TRANSFER]), [false, true, false, false, true]);
   assert.deepEqual([list[1].type, list[1].other, list[1].note, list[4].type, list[4].other.id], ["revenue", { id: "bank", name: "bank" }, "reload", "expense", "cash"]);
 });
 

@@ -1,7 +1,7 @@
 // Reads a chat message: records to add ("今天吃鸡饭18块", "lunch 12, coffee 5") or a question
 // ("这个月加油花了多少"), in Chinese, English and a mix of both. No DOM and no Firebase, and
 // the caller says what day it is, so all of it is unit tested (tests/assistant.test.mjs).
-import { addDays, dateFromISO, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=13";
+import { addDays, dateFromISO, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=14";
 import { HAN, categoryAbout, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=3";
 import { asksWhatIsLeft, isAboutWallet, movedBetween, paidWith, walletsIn } from "./assistant-wallets.js?v=1";
 

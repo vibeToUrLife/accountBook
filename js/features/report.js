@@ -3,10 +3,10 @@
 // and in an iPhone home-screen app one can't be filled in from here. That app has no print
 // dialog either (window.print() does nothing), so there a PDF file is made to be shared.
 import { t, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { dateFromISO } from "../../utils.js?v=13";
+import { dateFromISO } from "../../utils.js?v=14";
 import { isIosHomeScreenApp } from "../google-signin.js?v=1";
 import { reportPdf } from "../report-pdf.js?v=1";
-import { periodOf, recordsIn, sumUp } from "../totals.js?v=4";
+import { periodOf, recordsIn, sumUp } from "../totals.js?v=5";
 
 export function createReport(ctx) {
   const { money, escapeHtml, categoryLabel, showFormError } = ctx;

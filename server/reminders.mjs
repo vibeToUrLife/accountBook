@@ -1,13 +1,19 @@
 // What falls due in the books, and the phones that want to hear about it. Run once a day by
-// api/remind.mjs.
+// api/remind.mjs. Whoever is in a book can store anything in it: nothing that is read here may
+// throw, or it would keep the others from their reminders.
 const DAY = 24 * 60 * 60 * 1000;
 const SITE = "https://accbook.vercel.app"; // where a tap on a reminder goes
 const LOOK_BACK = 7; // days: what fell due while no reminders went out
 const MOST = 6; // of them in one message
+const MOST_BOOKS = 20; // that one account hears about
 
 const addDays = (dateISO, days) => new Date(Date.parse(dateISO) + days * DAY).toISOString().slice(0, 10);
 const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+const amountOf = (value) => {
+  const n = ["number", "string"].includes(typeof value) ? Number(value) : 0;
+  return Number.isFinite(n) ? n : 0;
+};
 const isDate = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 
 /** The date at this moment where the phone is. */
@@ -38,8 +44,8 @@ export function windowOf({ days, told }, today) {
 /** What is due in a book and not paid yet, as [{ kind, name, amount, date }], the earliest first. */
 export function dueIn({ subscriptions, debts }) {
   return [
-    ...subscriptions.filter((s) => s.status !== "cancelled").map((s) => ({ kind: "subscription", name: s.name, amount: s.amount, date: s.nextRenewal })),
-    ...debts.filter((d) => d.status !== "settled").map((d) => ({ kind: d.direction === "owed_to_me" ? "lent" : "borrowed", name: d.person, amount: d.amount, date: d.dueDate })),
+    ...subscriptions.filter((s) => s.status !== "cancelled").map((s) => ({ kind: "subscription", name: s.name, amount: amountOf(s.amount), date: s.nextRenewal })),
+    ...debts.filter((d) => d.status !== "settled").map((d) => ({ kind: d.direction === "owed_to_me" ? "lent" : "borrowed", name: d.person, amount: amountOf(d.amount), date: d.dueDate })),
   ].filter((item) => isDate(item.date)).sort(byDate);
 }
 
@@ -85,7 +91,7 @@ export function reminder(items, { lang, today, book }) {
   const texts = textsIn(lang);
   const short = (name) => (typeof name === "string" && name.trim() ? name.trim().slice(0, 40) : "?");
   const what = ({ kind, name, amount, symbol = "" }) => {
-    const money = `${symbol}${(Math.round((Number(amount) || 0) * 100) / 100).toFixed(2)}`;
+    const money = `${symbol}${(Math.round(amount * 100) / 100).toFixed(2)}`;
     return kind === "subscription" ? `${short(name)} ${money}` : texts[kind](short(name), money);
   };
   const day = ({ date }) => texts.day(daysBetween(today, date), new Date(date).toLocaleDateString(texts.locale, { month: "short", day: "numeric", timeZone: "UTC" }));
@@ -107,8 +113,9 @@ export async function remindAll({ db, send, now = Date.now(), report = console.e
   const isId = (id) => typeof id === "string" && id !== "" && !id.includes("/");
   const waiting = phones.filter(({ uid }) => isId(uid)).map((phone) => {
     const today = dateIn(phone.zone, now);
-    return { phone, today, ...windowOf({ days: Number(phone.days) || 0, told: phone.told }, today) };
-  }).filter(({ phone, today }) => !(phone.told >= today));
+    const told = isDate(phone.told) ? phone.told : ""; // the only other field that the rules leave unchecked
+    return { phone, today, told, ...windowOf({ days: phone.days ?? 0, told }, today) };
+  }).filter(({ told, today }) => told < today);
   // Each is read once, whoever is waiting for it. All look at the same days.
   const [from, to] = [waiting.map((w) => w.from).sort()[0], waiting.map((w) => w.to).sort().at(-1)];
   const once = (read) => {
@@ -118,7 +125,7 @@ export async function remindAll({ db, send, now = Date.now(), report = console.e
 
   /** One's own book, and those of others that one is in: somebody who was taken out hears nothing any more. */
   const booksOf = once(async (uid) => {
-    const others = (await db.list(`users/${uid}/books`)).map(({ id }) => id).filter((id) => id !== uid);
+    const others = (await db.list(`users/${uid}/books`, MOST_BOOKS)).map(({ id }) => id).filter((id) => id !== uid);
     const members = await Promise.all(others.map((book) => db.get(`users/${book}/members/${uid}`)));
     return [uid, ...others.filter((_, i) => members[i])];
   });

@@ -3,7 +3,7 @@
 // A wallet starts with what the user says is in it: `opening`, on the day `since`. From that
 // day on its records and the transfers in and out of it count. What is dated earlier was in
 // that amount already, so adding or changing it later moves nothing.
-import { roundMoney } from "../utils.js?v=13";
+import { roundMoney } from "../utils.js?v=14";
 
 export const KINDS = ["cash", "bank", "card", "ewallet"];
 
@@ -77,14 +77,17 @@ export function likelyEnds({ from, to, of }, wallets, transfers) {
   return { from, to };
 }
 
+/** Marks what is a transfer in a list of records. A symbol: nothing that was saved can have it. */
+export const TRANSFER = Symbol("transfer");
+
 /**
  * What moved through a wallet, the latest first: its records, and the transfers as records
- * of it (`transfer` is the transfer, `other` the wallet at its other end).
+ * of it (`other` is the wallet at the other end).
  */
 export function movementsOf(id, { transactions, transfers }) {
   const moved = transfers.filter((x) => x.fromId === id || x.toId === id).map((x) => {
     const out = x.fromId === id;
-    return { id: x.id, transfer: x, type: out ? "expense" : "revenue", amount: x.amount, dateISO: x.dateISO, note: x.note, createdAt: x.createdAt, other: { id: out ? x.toId : x.fromId, name: out ? x.toName : x.fromName } };
+    return { [TRANSFER]: true, id: x.id, type: out ? "expense" : "revenue", amount: x.amount, dateISO: x.dateISO, note: x.note, createdAt: x.createdAt, other: { id: out ? x.toId : x.fromId, name: out ? x.toName : x.fromName } };
   });
   const added = (x) => x.createdAt?.toMillis?.() ?? Infinity; // no time yet: added a moment ago
   return [...transactions.filter((tx) => tx.walletId === id), ...moved]
