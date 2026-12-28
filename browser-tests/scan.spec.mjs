@@ -147,6 +147,7 @@ app("scan: the camera's picture is big enough to read small print", { init: OCR(
   const [[width, height]] = await page.evaluate(() => window.__ocr.photos);
   check("size", width >= 1280 && height >= 720, `${width}x${height}`);
   check("the camera is off again", await page.evaluate(() => window.__camera.getTracks().every((track) => track.readyState === "ended")) && !(await page.isVisible("#receiptVideo")));
+  await settle(page, 450); // sooner it would be a double tap
   await page.click("#receiptRetryBtn");
   check("Try Again: empty", !(await page.isVisible("#receiptResult")) && !(await page.isVisible("#receiptPreview")) && (await status(page)) === "");
 });

@@ -143,6 +143,20 @@ app("Statistics: a large number is written smaller, not over two lines", {
   }
 });
 
+// In Safari the rows of a grid may keep the height they had before.
+app("the phone is turned: everything goes where it is when the page is opened that way", { seed: LONG }, async (page, check) => {
+  const places = () => page.$$eval(".view-section.active *", (els) => els.filter((el) => el.getClientRects().length).map((el) => { const { left, top, width, height } = el.getBoundingClientRect(); return `${el.id || el.tagName} ${[left, top + scrollY, width, height].map(Math.round)}`; }));
+  await page.addStyleTag({ content: "* { animation: none !important; }" });
+  for (const name of ["stats", "dashboard", "subscriptions"]) for (const width of [320, 852, 393]) {
+    await view(page, name); await settle(page, 100);
+    await page.setViewportSize({ width, height: 852 }); await settle(page, 150);
+    const turned = await places();
+    await view(page, "help"); await view(page, name); await settle(page, 100);
+    const opened = await places(), other = opened.filter((place, i) => place !== turned[i]);
+    check(`${name}, ${width}`, turned.length === opened.length && !other.length, `${other.length}: ${other.slice(0, 3).join(" | ")}`);
+  }
+});
+
 app("the header is one row at every width, also with the Offline sign", {
   init: "window.__OFFLINE = true; Object.defineProperty(navigator, 'onLine', { get: () => false });",
 }, async (page, check) => {
