@@ -702,7 +702,10 @@
             <div id="dashBudgetAlerts"></div>
           </div>
           <div class="panel panel-list">
-            <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-hourglass"></use></svg>Upcoming</h3>
+            <div class="panel-head">
+              <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-hourglass"></use></svg>Upcoming</h3>
+              <button data-i18n type="button" class="link-btn small" data-open-view="settings" data-scroll-to="remindersPanel" hidden>Remind me</button>
+            </div>
             <div id="dashUpcoming"></div>
           </div>
           <div class="panel panel-list">
@@ -872,6 +875,7 @@
             </form>
           </details>
           <div id="debtSummary" class="debt-summary"></div>
+          <button type="button" class="link-btn small" data-open-view="settings" data-scroll-to="remindersPanel" hidden data-i18n>Remind me before they are due</button>
 
           <div class="list-head">
             <h3 data-i18n>Outstanding</h3>
@@ -926,6 +930,7 @@
             </form>
           </details>
           <div id="subSummary" class="debt-summary"></div>
+          <button type="button" class="link-btn small" data-open-view="settings" data-scroll-to="remindersPanel" hidden data-i18n>Remind me before they are due</button>
 
           <div class="list-head">
             <h3 data-i18n>Active</h3>
@@ -959,6 +964,21 @@
               <button data-i18n id="toggleBudgetAlertsBtn" class="btn btn-secondary btn-small" type="button">Enable Budget Alerts</button>
               <span id="budgetAlertsStatus" class="muted small"></span>
             </div>
+          </div>
+
+          <div id="remindersPanel" class="panel stack-compact" hidden>
+            <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-hourglass"></use></svg> Due Reminders</h3>
+            <div data-i18n class="muted small">A notification before a subscription or a debt is due, and again on the day. The app needn't be open.</div>
+            <fieldset id="reminderDays" class="chips" aria-label="First reminder">
+              <label class="chip"><input type="radio" name="reminderDays" value="3" /><span class="chip-face" data-i18n>3 days before</span></label>
+              <label class="chip"><input type="radio" name="reminderDays" value="1" checked /><span class="chip-face" data-i18n>1 day before</span></label>
+              <label class="chip"><input type="radio" name="reminderDays" value="0" /><span class="chip-face" data-i18n>Only on the day</span></label>
+            </fieldset>
+            <div class="btn-pair">
+              <button id="remindersBtn" class="btn btn-secondary btn-small" type="button"></button>
+              <button data-i18n id="remindersTestBtn" class="btn btn-secondary btn-small" type="button" hidden>Send a test</button>
+            </div>
+            <div id="remindersStatus" class="muted small" role="status"></div>
           </div>
 
           <div class="panel stack-compact">
@@ -1141,6 +1161,7 @@
             <ul class="help-steps">
               <li data-i18n>Set the currency symbol shown in front of amounts.</li>
               <li data-i18n-html>Turn on <strong>Budget Alerts</strong> to get a notification at 80% of a budget and when you go over.</li>
+              <li data-i18n-html><strong>Due Reminders</strong> tell you every morning which subscriptions and debts are due, also when the app is closed. On an iPhone this needs the app on the home screen and iOS 16.4 or newer.</li>
               <li data-i18n-html><strong>Bank Statement:</strong> download the statement or the transaction history from your bank, card or e-wallet (PDF, CSV or Excel), then choose the file here. Check the categories, take the tick away from what you don't want, and add the rest with one tap.</li>
               <li data-i18n>Manage your Quick Templates.</li>
               <li data-i18n-html><strong>Export JSON</strong> saves a backup of everything except receipt photos; <strong>Import JSON</strong> restores one. <strong>Generate PDF</strong> makes a monthly report.</li>
