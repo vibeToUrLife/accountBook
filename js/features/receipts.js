@@ -74,9 +74,8 @@ export function createReceipts(ctx) {
   // --- Add Record form: photos waiting for the record ---
   function renderPending() {
     ctx.keepDraft();
-    const strip = document.getElementById("txReceiptPreview");
-    if (!strip) return;
-    strip.innerHTML = pending.map(({ url }, i) =>
+    if (pending.length) document.getElementById("txMore").open = true; // a photo that waits is in sight
+    document.getElementById("txReceiptPreview").innerHTML = pending.map(({ url }, i) =>
       `<div class="receipt-thumb${url ? "" : " is-loading"}">
         ${url ? `<img src="${url}" alt="${t("Pending photo {n}", { n: i + 1 })}" data-action="view-pending" />` : ""}
         <button type="button" class="receipt-thumb-remove" data-action="remove-pending" data-idx="${i}" title="${t("Remove")}" aria-label="${t("Remove")}">${icon("x", "icon-sm")}</button>
