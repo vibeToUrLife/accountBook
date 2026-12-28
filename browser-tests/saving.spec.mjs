@@ -1059,6 +1059,18 @@ app("a tap isn't lost because something arrives while the finger is down", {
   check("a debt is settled", (await stored(page, "debts")).d1.status === "settled");
   await view(page, "records");
   check("what arrived is there", (await page.locator("#recordList .rec", { hasText: "new " }).count()) === news);
+  // What a field brings about as it is left: a month typed in where there is no picker for it, a word just typed.
+  const middle = async (selector) => { const { x, y, width, height } = await page.locator(selector).first().boundingBox(); await page.mouse.move(x + width / 2, y + height / 2); };
+  await page.fill("#searchInput", "n1"); await middle('.rec[data-id="t1"]:visible'); await page.mouse.down(); await page.waitForTimeout(260); await page.mouse.up();
+  check("a tap right after typing a word", await shown(page, "#editTxModal") && (await page.inputValue("#editTxNote")) === "n1");
+  await page.keyboard.press("Escape"); await page.fill("#searchInput", "");
+  await view(page, "budget"); await page.waitForTimeout(100); await middle(".budget-row"); await page.mouse.down();
+  await page.$eval("#budgetMonth", (field) => { field.value = "2026-09"; field.dispatchEvent(new Event("change", { bubbles: true })); });
+  await page.waitForTimeout(60); await page.mouse.up();
+  check("a tap right after typing a month", await shown(page, "#budgetRecordsModal") && !/13\.00/.test(await page.textContent("#budgetRecordsSummary")), await page.textContent("#budgetRecordsSummary"));
+  await page.keyboard.press("Escape"); await page.waitForTimeout(100);
+  check("and the list is that month's", !/13\.00/.test(await page.textContent("#budgetList")), await page.textContent("#budgetList"));
+  await view(page, "records"); await page.waitForTimeout(300);
   // A finger that stays there is no tap.
   const { x, y, width, height } = await page.locator("#recordList .rec").first().boundingBox();
   await page.mouse.move(x + width / 2, y + height / 2); await page.mouse.down();
