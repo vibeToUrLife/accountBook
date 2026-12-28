@@ -1,10 +1,12 @@
 // How the app looks and reads: everything fits a phone whatever the user typed, every
 // button can be tapped, and a language switch reaches every text.
-import { appTests, view, settle, U, ts, cat, PNG } from "./lib.mjs";
+import { appTests, view, addForm, pick, openRecord, settle, U, ts, cat, PNG } from "./lib.mjs";
 
 const app = appTests();
-const VIEWS = ["record", "records", "budget", "stats", "insights", "dashboard", "goals", "targets", "debts", "subscriptions", "recurring", "settings", "help"];
+const VIEWS = ["record", "records", "budget", "stats", "dashboard", "goals", "targets", "debts", "subscriptions", "recurring", "settings", "help"];
 const at = { createdAt: ts("2026-09-01T00:00:00Z") };
+/** Opens what is folded away on the page: forms to add something, tags and photos, the filters. */
+const unfold = (page) => page.evaluate(() => { for (const box of document.querySelectorAll(".view-section.active details")) box.open = true; document.getElementById("filterForm").hidden = false; });
 const launched = (page) => page.waitForFunction(() => document.documentElement.classList.contains("splash-gone"));
 
 // Everything a user can type, as one long word, and amounts in the millions.
@@ -40,16 +42,20 @@ const tooWide = (page, width) => page.evaluate((W) => {
 
 async function everythingFits(page, check, { width }) {
   const look = async (name) => { const problem = await tooWide(page, width); check(name, !problem, problem); };
-  const dialog = async (name, viewName, button) => {
-    await view(page, viewName); await page.locator(button).first().click(); await settle(page, 250);
+  const dialog = async (name, viewName, ...buttons) => {
+    await view(page, viewName);
+    for (const button of buttons) { await page.locator(button).first().click(); await settle(page, 300); }
     await look(name);
-    await page.keyboard.press("Escape"); await settle(page, 60);
+    for (const _ of buttons) await page.keyboard.press("Escape");
+    await settle(page, 60);
   };
-  for (const name of VIEWS) { await view(page, name); await settle(page, name === "dashboard" || name === "stats" ? 400 : 60); await look(name); }
-  await dialog("a budget's records", "budget", ".budget-card-name");
-  await dialog("the edit form", "records", '[data-action="edit-tx"]');
-  await dialog("a question", "records", '[data-action="delete-tx"]');
-  await dialog("a day of the heatmap", "dashboard", '[data-date="2026-10-30"]');
+  for (const name of VIEWS) { await view(page, name); await settle(page, 60); await look(name); await unfold(page); await look(`${name}, all of it`); }
+  await dialog("a budget's records", "budget", ".budget-row");
+  await dialog("the form of a budget", "budget", ".budget-row", "#editCategoryBtn");
+  await dialog("the edit form", "records", "#recordList .rec");
+  await dialog("a question", "records", "#recordList .rec", "#editTxDeleteBtn");
+  await dialog("a category in Statistics", "stats", ".spend-row");
+  await dialog("a day of the calendar", "stats", '[data-date="2026-10-30"]');
   await dialog("a goal's history", "goals", '[data-action="toggle-history"]');
   await dialog("adding money to a goal", "goals", '[data-action="open-contribute"]');
   await dialog("editing a target", "targets", '[data-action="edit-target"]');
@@ -74,7 +80,7 @@ app("the header is one row at every width, also with the Offline sign", {
         const box = (s) => document.querySelector(s).getBoundingClientRect();
         return {
           height: box("header").height, wide: document.documentElement.scrollWidth, gap: box("#offlinePill").left - box("header h1").right,
-          narrow: [...document.querySelectorAll("header button")].filter((b) => b.getBoundingClientRect().width < 44).map((b) => b.id),
+          narrow: [...document.querySelectorAll("header button")].filter((b) => b.checkVisibility() && b.getBoundingClientRect().width < 44).map((b) => b.id),
         };
       });
       check(`${lang} ${width}`, height < 70 && wide <= width && gap >= 0 && !narrow.length, `${height}px high, ${wide}px wide, ${gap}px between, too narrow to tap: ${narrow}`);
@@ -84,54 +90,119 @@ app("the header is one row at every width, also with the Offline sign", {
 });
 
 // Buttons and fields that have no scroll position in which they can be tapped.
-const covered = (page) => page.evaluate(() => {
+const covered = (page, within = "main .view-section.active") => page.evaluate((within) => {
+  const root = document.querySelector(within);
   const end = document.documentElement.scrollHeight - innerHeight;
   const free = (el) => [0.4, 0.6, 0.25].some((part) => {
     const box = el.getBoundingClientRect();
-    scrollTo(0, Math.max(0, Math.min(end, box.top + scrollY + box.height / 2 - innerHeight * part)));
+    if (root.matches(".view-section")) scrollTo(0, Math.max(0, Math.min(end, box.top + scrollY + box.height / 2 - innerHeight * part)));
+    else el.scrollIntoView({ block: part === 0.25 ? "start" : part === 0.6 ? "end" : "center" });
     const { left, right, top, height } = el.getBoundingClientRect();
-    return [(left + right) / 2, right - 6].every((x) => {
+    return [left + 6, (left + right) / 2, right - 6].every((x) => {
       const hit = document.elementFromPoint(x, top + height / 2);
       return hit && (el.contains(hit) || hit.contains(el));
     });
   });
-  return [...document.querySelectorAll("main .view-section.active :is(button, input, select, a, label.btn)")]
-    .filter((el) => el.checkVisibility() && !free(el)).map((el) => el.id || el.dataset.action || el.textContent.trim());
-});
+  return [...root.querySelectorAll(":is(button, input, select, a, label.btn)")]
+    .filter((el) => el.checkVisibility() && !el.matches(".sr-only") && !free(el)).map((el) => el.id || el.dataset.action || el.name || el.textContent.trim());
+}, within);
 const nothingCovered = async (page, check) => {
   await launched(page);
   for (const name of VIEWS) {
-    await view(page, name); await settle(page, 80);
+    await view(page, name); await unfold(page); await settle(page, 80);
     const list = await covered(page);
     check(name, !list.length, list.join(", "));
   }
+  for (const [name, id, ...buttons] of [
+    ["budget", "budgetRecordsModal", ".budget-row"],
+    ["budget", "categoryModal", ".budget-row", "#editCategoryBtn"],
+    ["records", "editTxModal", "#recordList .rec"],
+    ["records", "receiptViewerModal", "#recordList .rec", "#editTxPhotosBtn"],
+    ["records", "confirmToast", "#recordList .rec", "#editTxDeleteBtn"],
+    ["stats", "dayDetailModal", '[data-date="2026-10-30"]'],
+    ["records", "assistantPanel", "#assistantBtn"],
+  ]) {
+    await view(page, name);
+    for (const button of buttons) { await page.locator(button).first().click(); await settle(page, 350); }
+    const list = await covered(page, `#${id}`);
+    check(id, (await page.isVisible(`#${id}`)) && !list.length, list.join(", "));
+    for (const _ of buttons) await page.keyboard.press("Escape");
+  }
+  if (await page.isHidden("#menuBtn")) return;
+  await page.click("#menuBtn"); await settle(page, 400);
+  const list = await covered(page, ".sidebar");
+  check("the menu", !list.length, list.join(", "));
 };
-app("every button can be tapped: none stays under the floating ones", { seed: LONG }, nothingCovered);
+app("every button can be tapped: none stays under the bar at the bottom", { seed: LONG }, nothingCovered);
 app("every button can be tapped on the smallest iPhone too", { width: 320, seed: LONG }, nothingCovered);
 
-app("Add Record on a phone: the assistant opens from the action row", {}, async (page, check) => {
-  check("no floating button over the form", !(await page.isVisible("#assistantFab")) && !(await page.isVisible("#quickAddFab")));
-  await page.click("#assistantBarBtn");
-  check("it opens", await page.isVisible("#assistantInput"));
-  await page.keyboard.press("Escape"); await view(page, "budget");
-  check("elsewhere it floats", (await page.isVisible("#assistantFab")) && (await page.isVisible("#quickAddFab")));
+app("on a phone: the pages used most are in the bar at the bottom, the others in the menu, the assistant in the header", { seed: LONG }, async (page, check) => {
+  const at = () => page.evaluate(() => document.body.dataset.view);
+  const tabs = await page.$$eval(".tab", (all) => all.map((tab) => tab.dataset.view));
+  check("five pages", tabs.join() === "dashboard,records,record,budget,stats", tabs.join());
+  for (const name of tabs) {
+    await page.click(`.tab[data-view="${name}"]`);
+    const current = await page.$$eval('.tab[aria-current="page"]', (all) => all.map((tab) => tab.dataset.view).join());
+    check(`${name}: opens and is marked`, (await at()) === name && current === name, `${await at()} ${current}`);
+  }
+  await page.click("#menuBtn"); await settle(page, 400);
+  const others = await page.$$eval(".sidebar-item", (all) => all.filter((item) => item.checkVisibility()).map((item) => item.dataset.view));
+  check("the menu has the rest", others.join() === "goals,targets,recurring,debts,subscriptions,settings,help", others.join());
+  check("and who is signed in", /me@example\.com|Signed in/.test(await page.textContent("#sidebarAccount")), await page.textContent("#sidebarAccount"));
+  await page.click('.sidebar-item[data-view="debts"]'); await settle(page, 400);
+  check("a page of the menu", (await at()) === "debts" && !(await page.$('.tab[aria-current="page"]')), await at());
+  await page.click("#assistantBtn");
+  check("the assistant", await page.isVisible("#assistantInput"));
+  await page.keyboard.press("Escape");
+  await page.click('.tab[data-view="record"]');
+  check("Add Record is ready for the amount", (await page.evaluate(() => document.activeElement.id)) === "txAmount");
 });
 
-app("on a computer: the assistant floats on every page, dates stay on one line", { width: 1280, seed: LONG }, async (page, check) => {
-  check("Add Record", (await page.isVisible("#assistantFab")) && !(await page.isVisible("#assistantBarBtn")) && !(await page.isVisible("#quickAddFab")));
-  await view(page, "records"); await settle(page, 80);
-  const lines = await page.$$eval("#txTbody td:first-child", (cells) => cells.map((cell) => { const text = document.createRange(); text.selectNodeContents(cell); return text.getClientRects().length; }));
-  check("dates", lines.length > 5 && lines.every((count) => count === 1), String(lines));
+// An iPhone's keyboard covers the page's lower half without making the page smaller.
+app("with the keyboard up: Save and what it says stay above it, the bar at the bottom is out of the way", {
+  seed: [cat("c1", "Food"), cat("c2", "Car")],
+  init: `const phone = window.visualViewport, box = Object.assign(new EventTarget(), { height: 852, offsetTop: 0, scale: 1 });
+    Object.defineProperty(window, "visualViewport", { value: box }); window.__keyboard = (h) => { box.height = 852 - h; box.dispatchEvent(new Event("resize")); };`,
+}, async (page, check) => {
+  await launched(page);
+  const bottom = (id) => page.$eval(id, (el) => (el.checkVisibility() ? Math.round(el.getBoundingClientRect().bottom) : 0));
+  const without = await bottom("#txSubmitBtn");
+  check("Save is over the bar", without < (await page.$eval("#tabbar", (el) => el.getBoundingClientRect().top)), String(without));
+  await page.click("#txAmount"); await page.evaluate(() => window.__keyboard(336)); await page.keyboard.type("1250"); await settle(page, 300);
+  check("Save is over the keyboard", (await bottom("#txSubmitBtn")) <= 516 && (await bottom("#txSubmitBtn")) > 440, String(await bottom("#txSubmitBtn")));
+  await page.click("#txSubmitBtn"); await settle(page, 200);
+  check("so is what is missing", (await page.textContent("#txFormError")) === "Pick a category." && (await bottom("#txFormError")) < 516 && (await bottom("#txFormError")) > 60, `${await page.textContent("#txFormError")} ${await bottom("#txFormError")}`);
+  await pick(page, "#txCategory", "c2"); await page.click("#txSubmitBtn"); await settle(page, 200);
+  check("and Undo", (await page.isVisible("#undoToast")) && (await bottom("#undoToast")) <= 516, String(await bottom("#undoToast")));
+  await page.evaluate(() => window.__keyboard(0)); await settle(page, 200);
+  check("without it as before", (await bottom("#txSubmitBtn")) === without, String(await bottom("#txSubmitBtn")));
 });
 
-app("a budget's records on a phone: the pencil doesn't lie over the note", { seed: LONG }, async (page, check) => {
-  await view(page, "budget"); await page.locator(".budget-card-name").first().click(); await settle(page, 300);
-  const over = await page.$$eval("#budgetRecordsTbody tr", (rows) => rows.filter((row) => {
-    const pencil = row.querySelector(".row-go").getBoundingClientRect(), text = document.createRange();
-    text.selectNodeContents(row.cells[3]);
-    return [...text.getClientRects()].some((line) => line.right > pencil.left && line.left < pencil.right && line.bottom > pencil.top && line.top < pencil.bottom);
-  }).length);
-  check("none", over === 0, `${over} records`);
+app("on a computer: the menu stays beside the page, without a bar at the bottom; × closes it", { width: 1280, seed: LONG }, async (page, check) => {
+  const menu = () => page.evaluate(() => document.querySelector(".sidebar").getBoundingClientRect().right > 0 && document.querySelector(".sidebar").checkVisibility({ visibilityProperty: true }));
+  const beside = () => page.evaluate(() => document.querySelector("main").getBoundingClientRect().left >= document.querySelector(".sidebar").getBoundingClientRect().right);
+  check("open at the start, beside the page", (await menu()) && (await beside()));
+  check("no bar", !(await page.isVisible("#tabbar")));
+  await page.click('.sidebar-item[data-view="records"]'); await settle(page, 400);
+  check("still open on another page", (await menu()) && (await page.isVisible("#recordList")));
+  await page.click("#closeSidebar"); await settle(page, 400);
+  check("× closes it", !(await menu()));
+  await page.click('[data-open-view="help"]:visible'); await settle(page, 200);
+  check("it stays closed", !(await menu()));
+  await page.click("#menuBtn"); await settle(page, 400);
+  check("the button opens it again", (await menu()) && !(await page.isVisible("#sidebarOverlay")));
+});
+
+app("a long note leaves room for the amount: every record's amount can be read", { width: 320, seed: LONG }, async (page, check) => {
+  for (const [name, list, open] of [["records", "#recordList"], ["dashboard", "#dashRecentTx"], ["budget", "#budgetRecordsList", ".budget-row"], ["stats", "#dayDetailList", '[data-date="2026-10-30"]']]) {
+    await view(page, name); if (open) await page.locator(open).first().click(); await settle(page, 300);
+    const rows = await page.$$eval(`${list} .rec`, (all) => all.map((rec) => {
+      const text = rec.querySelector(".rec-text").getBoundingClientRect(), amount = rec.querySelector(".rec-amount"), box = amount.getBoundingClientRect();
+      return { amount: amount.textContent, free: text.right <= box.left + 0.5, whole: amount.scrollWidth <= amount.clientWidth + 1 && box.right <= rec.getBoundingClientRect().right, high: rec.getBoundingClientRect().height };
+    }));
+    const wrong = rows.filter((r) => !r.free || !r.whole || r.high < 44);
+    check(name, rows.length > 0 && !wrong.length, JSON.stringify(wrong.slice(0, 3)));
+  }
 });
 
 app("the closed menu casts no shadow on the page and can't be reached with Tab", {}, async (page, check) => {
@@ -139,8 +210,8 @@ app("the closed menu casts no shadow on the page and can't be reached with Tab",
   check("closed", (await menu()) === "hidden", await menu());
   await page.click("#menuBtn"); await settle(page, 400);
   check("open", (await menu()) === "visible shadow", await menu());
-  await page.click('.sidebar-item[data-view="budget"]'); await settle(page, 400);
-  check("closed again, on the page picked", (await menu()) === "hidden" && (await page.isVisible("#categoryForm")), await menu());
+  await page.click('.sidebar-item[data-view="goals"]'); await settle(page, 400);
+  check("closed again, on the page picked", (await menu()) === "hidden" && (await page.isVisible("#goalsContainer")), await menu());
   // Opened again while it is still closing.
   await page.evaluate(() => { for (const id of ["menuBtn", "closeSidebar", "menuBtn"]) document.getElementById(id).click(); }); await settle(page, 500);
   check("the page behind it stays dark", await page.isVisible("#sidebarOverlay"));
@@ -148,23 +219,24 @@ app("the closed menu casts no shadow on the page and can't be reached with Tab",
   check("and a tap there closes it", (await menu()) === "hidden" && (await page.isHidden("#sidebarOverlay")), await menu());
 });
 
-app("the heatmap's day numbers can be read on every shade", {
-  seed: [cat("c1", "Food"), tx(1000, "2026-10-05"), tx(600, "2026-10-06"), tx(300, "2026-10-07")],
+app("the calendar's days and amounts can be read on every shade", {
+  seed: [cat("c1", "Food"), tx(1000, "2026-10-05"), tx(30, "2026-10-06"), tx(20, "2026-10-07"), tx(10, "2026-10-08")],
 }, async (page, check) => {
   for (const theme of ["light", "dark"]) {
-    await view(page, "dashboard"); await settle(page, 200);
-    const shades = await page.$$eval('[data-date="2026-10-05"], [data-date="2026-10-06"], [data-date="2026-10-07"]', (days) => days.map((day) => {
+    await view(page, "stats"); await settle(page, 200);
+    const shades = await page.$$eval(["05", "06", "07", "08"].flatMap((d) => [`[data-date="2026-10-${d}"] span`, `[data-date="2026-10-${d}"] b`]).join(), (texts) => texts.map((el) => {
+      const day = el.closest(".heat-day");
       const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
       const paint = (color, alpha = 1) => { canvas.globalAlpha = alpha; canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data]; };
       const light = (rgb) => rgb.slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
       paint(getComputedStyle(document.body).backgroundColor);
-      paint(getComputedStyle(day.closest(".card")).backgroundColor);
-      const number = getComputedStyle(day.querySelector(".heatmap-daynum"));
+      paint(getComputedStyle(day.closest(".panel")).backgroundColor);
+      const number = getComputedStyle(el);
       const back = light(paint(getComputedStyle(day).backgroundColor)), text = light(paint(number.color, Number(number.opacity)));
-      return { shade: day.className.match(/heatmap-l\d/)[0], contrast: (Math.max(back, text) + 0.05) / (Math.min(back, text) + 0.05) };
+      return { shade: day.className.match(/heat-\d/)[0], text: el.textContent, contrast: (Math.max(back, text) + 0.05) / (Math.min(back, text) + 0.05) };
     }));
-    check(`${theme}: three shades`, new Set(shades.map((s) => s.shade)).size === 3, JSON.stringify(shades));
-    for (const { shade, contrast } of shades) check(`${theme} ${shade}`, contrast >= 4.5, contrast.toFixed(2));
+    check(`${theme}: four shades`, new Set(shades.map((s) => s.shade)).size === 4 && shades.length === 8, JSON.stringify(shades));
+    for (const { shade, text, contrast } of shades) check(`${theme} ${shade}, "${text}"`, contrast >= 4.5, contrast.toFixed(2));
     await page.click("#themeToggleBtn"); await settle(page, 300);
   }
 });
@@ -222,20 +294,21 @@ const WORDS = [
 
 app("a language switch changes everything on the page, also what the code wrote there", { waitSignedIn: false }, async (_, check) => {
   const steps = async (page) => {
-    // The budget form's button after "Edit", and messages that were on screen.
-    await view(page, "budget"); await page.locator('[data-action="edit-category"]').first().click(); await page.click("#cancelCategoryEdit");
+    // Titles and hints of windows that were open, and messages that were on screen.
+    await addForm(page, "budget"); await page.click("#closeCategoryModal"); await page.click(".budget-row"); await page.click("#closeBudgetRecordsModal");
+    await view(page, "stats"); await page.click(".spend-row");
     await view(page, "goals"); await page.click('[data-action="toggle-history"]'); await page.locator('[data-action="delete-contribution"]').last().click(); await page.click('[data-action="open-contribute"]');
     await page.fill('.goal-contrib-form [name="amount"]', "70"); await page.selectOption('.goal-contrib-form [name="kind"]', "withdraw"); await page.click('.goal-contrib-form [type="submit"]');
     await view(page, "settings"); await page.fill("#pdfReportMonth", "2020-01"); await page.click("#exportPdfBtn");
-    await view(page, "record"); await page.setInputFiles("#txReceiptInput", { name: "a.png", mimeType: "image/png", buffer: PNG });
-    await page.selectOption("#txCategory", "c3"); await page.fill("#txNote", "lunch"); await page.click("#txSubmitBtn"); await settle(page, 400);
+    await view(page, "record"); await page.click("#txMore > summary"); await page.setInputFiles("#txReceiptInput", { name: "a.png", mimeType: "image/png", buffer: PNG });
+    await pick(page, "#txCategory", "c3"); await page.fill("#txNote", "lunch"); await page.click("#txSubmitBtn"); await settle(page, 400);
   };
   const [en] = await Promise.all(["en", "zh"].map((lang) => readsTheSame(check, lang, { seed: WORDS }, steps, VIEWS)));
   for (const [name, text] of [
     ["now", "Enter an amount greater than 0."], ["now", "alt: Pending photo 1"], ["budget", "Add category"], ["settings", "No transactions found for 2020-01"],
     ["goals", "Part of this deposit was already withdrawn. Remove that withdrawal first."], ["goals", "You can only withdraw up to 50.00."],
   ]) check(`on screen: ${text}`, en[name].includes(text));
-  check("on screen: the suggested category", en.now.some((text) => text.startsWith("Suggest: Food")));
+  check("on screen: the suggested category", en.now.includes("Usually") && en.now.includes(": tap to use it"));
 });
 
 app("a language switch changes the sign-in error and the page's own error", { waitSignedIn: false }, async (_, check) => {
@@ -245,7 +318,7 @@ app("a language switch changes the sign-in error and the page's own error", { wa
   await readsTheSame(check, "zh", signedOut, signIn);
   const refused = async (page) => {
     await page.evaluate(() => { window.__REFUSE = "resource-exhausted"; });
-    await view(page, "targets"); await page.fill("#targetText", "Swim"); await page.fill("#targetAge", "40"); await page.click('#targetForm [type="submit"]'); await settle(page, 200);
+    await addForm(page, "targets"); await page.fill("#targetText", "Swim"); await page.fill("#targetAge", "40"); await page.click('#targetForm [type="submit"]'); await settle(page, 200);
   };
   check("page error", (await readsTheSame(check, "en", {}, refused)).now.some((text) => text.startsWith("Quota exceeded")));
   await readsTheSame(check, "zh", {}, refused);
@@ -253,14 +326,17 @@ app("a language switch changes the sign-in error and the page's own error", { wa
 
 app("keyboard: Tab goes round inside a dialog, Escape goes back to where it was opened, and N does nothing behind it", { width: 1200, seed: LONG, init: "window.print = () => {};" }, async (page, check) => {
   const at = () => page.evaluate(() => { const el = document.activeElement; return { id: el.id, action: el.dataset.action, dialog: el.closest('[role="dialog"], [role="alertdialog"], #report')?.closest("[id]").id }; });
-  for (const [viewName, button, id] of [
-    ["budget", ".budget-card-name", "budgetRecordsModal"],
-    ["records", '[data-action="receipts-tx"]', "receiptViewerModal"],
-    ["records", '[data-action="delete-tx"]', "confirmToast"],
-    ["dashboard", '[data-date="2026-10-30"]', "dayDetailModal"],
+  for (const [viewName, button, id, first] of [
+    ["budget", ".budget-row", "budgetRecordsModal"],
+    ["budget", "#addCategoryBtn", "categoryModal"],
+    ["records", '#recordList .rec:has-text("teh tarik")', "editTxModal"], // income: the second of the two types is picked
+    ["records", "#editTxPhotosBtn", "receiptViewerModal", "#recordList .rec"],
+    ["records", "#editTxDeleteBtn", "confirmToast", "#recordList .rec"],
+    ["stats", '[data-date="2026-10-30"]', "dayDetailModal"],
     ["settings", "#exportPdfBtn", "report"],
   ]) {
     await view(page, viewName); await settle(page, 100);
+    if (first) { await page.locator(first).first().click(); await settle(page, 150); }
     await page.locator(button).first().focus();
     const from = await at();
     await page.locator(button).first().click(); await settle(page, 150);

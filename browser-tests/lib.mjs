@@ -133,8 +133,37 @@ export const docs = (page, prefix) => page.evaluate((prefix) => Object.fromEntri
   [...window.__store].filter(([k]) => k.startsWith(prefix) && !k.slice(prefix.length).includes("/"))
     .map(([k, v]) => [k.slice(prefix.length), JSON.parse(JSON.stringify(v))])), prefix);
 export const storeKeys = (page) => page.evaluate(() => [...window.__store.keys()]);
-export const view = (page, name) => page.evaluate((n) => document.querySelector(`.sidebar-item[data-view="${n}"]`).click(), name);
 export const settle = (page, ms = 400) => page.waitForTimeout(ms);
+export const view = (page, name) => page.evaluate((n) => document.querySelector(`.sidebar-item[data-view="${n}"]`).click(), name);
+
+/** Goes to a page and opens its form to add something, as its button does. */
+export async function addForm(page, name) {
+  await view(page, name);
+  if (name === "budget") return page.click("#addCategoryBtn");
+  const button = page.locator(`.view-section[data-view="${name}"] .add-form:not([open]) > summary`);
+  if (await button.count()) await button.click();
+}
+
+/** Taps one of the buttons of `box` (js/choice.js), such as a category or "Revenue". */
+export const pick = (page, box, value) => page.check(`${box} input[value="${value}"]`);
+/** What is picked there, or the value of any other field. */
+export const picked = (page, field) => page.$eval(field, (el) => el.value);
+
+/** Taps a record in the list on the screen: its form slides up. */
+export async function openRecord(page, id) {
+  await page.click(`.rec[data-action="open-record"][data-id="${id}"]:visible`);
+  await settle(page, 350);
+}
+/** Deletes a record of the list on the screen, with a yes to the question. */
+export async function deleteRecord(page, id) {
+  await openRecord(page, id);
+  await page.click("#editTxDeleteBtn"); await page.click("#confirmYesBtn");
+  await settle(page, 200);
+}
+/** From the Budget page: opens a category's records, and from there the form to change it. */
+export async function editCategory(page, id) {
+  await page.click(`.budget-row[data-category-id="${id}"]`); await page.click("#editCategoryBtn");
+}
 export const resume = (page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 
 /** Collect named checks and report every failure at the end of a test. */

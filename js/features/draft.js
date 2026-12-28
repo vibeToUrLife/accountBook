@@ -74,6 +74,7 @@ export function createDraft(ctx, receipts) {
     els.txTags.value = draft.tags || "";
     if (isRealDate(draft.dateISO)) els.txDate.value = draft.dateISO;
     receipts.putBack(photosKept);
+    if (draft.tags || photosKept.length) els.txMore.open = true;
     ctx.checkForm();
   }
 

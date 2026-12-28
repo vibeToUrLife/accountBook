@@ -5,7 +5,7 @@
 // - setText(el, say) → a text from the code that a language switch changes too
 // Anything without a translation falls back to the English key, so a missing
 // entry can never blank out the UI.
-import { zh } from "./i18n.zh.js?v=13";
+import { zh } from "./i18n.zh.js?v=14";
 
 export { zh };
 
@@ -53,6 +53,14 @@ export function initLang() {
 // BCP-47 tag for Intl / toLocaleDateString.
 export function locale() {
   return currentLang === "zh" ? "zh-CN" : "en-US";
+}
+
+/** "October" / "10月", with the year unless it is this one. */
+export function monthName(date) {
+  return date.toLocaleDateString(locale(), {
+    month: currentLang === "zh" ? "short" : "long", // the long form of 10月 is 十月
+    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+  });
 }
 
 function interpolate(text, vars) {

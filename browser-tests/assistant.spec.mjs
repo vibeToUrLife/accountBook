@@ -1,6 +1,6 @@
 // The assistant's chat: what it saves and answers, and voice input with a stand-in for
 // the browser's speech recognition. How messages are read: tests/assistant.test.mjs.
-import { appTests, docs, settle, U, ts, cat } from "./lib.mjs";
+import { appTests, docs, pick, settle, U, ts, cat } from "./lib.mjs";
 
 const app = appTests();
 const RM = [U + "settings/preferences", { currencySymbol: "RM" }];
@@ -9,7 +9,7 @@ const tx = (id, catId, amount, dateISO, note = "", type = "expense") =>
   [U + "transactions/" + id, { categoryId: catId, categoryName: "", type, amount, note, dateISO, createdAt: ts(dateISO + "T03:00:00Z") }];
 
 const records = async (page) => Object.values(await docs(page, U + "transactions/"));
-const open = async (page) => { await page.click("#assistantBarBtn"); await settle(page, 350); };
+const open = async (page) => { await page.click("#assistantBtn"); await settle(page, 350); };
 const say = async (page, text) => { await page.fill("#assistantInput", text); await page.click("#assistantSendBtn"); await settle(page, 200); };
 const reply = (page) => page.evaluate(() => [...document.querySelectorAll("#assistantChat .chat-bot")].at(-1)?.innerText.replace(/\s+/g, " ").trim() ?? "");
 const bubbles = (page) => page.evaluate(() => document.querySelectorAll("#assistantChat .chat-bubble").length);
@@ -25,7 +25,7 @@ app("a message is recorded, shown as it was saved, and can be edited or undone f
 
   await page.click(".chat-record button"); await settle(page, 300);
   check("Edit opens that record", (await page.inputValue("#editTxNote")) === "fuel");
-  await page.fill("#editTxNote", "Shell"); await page.selectOption("#editTxType", "revenue");
+  await page.fill("#editTxNote", "Shell"); await pick(page, "#editTxType", "revenue");
   await page.click("#editTxSaveBtn"); await settle(page, 300);
   check("the chat shows the change", (await reply(page)) === "Income recorded! 交通 · RM50.00 · 2026-10-31 · Shell Edit", await reply(page));
 
@@ -43,7 +43,7 @@ app("no word for a category: the one used last, and the reply says so", { seed: 
   check("saved in the last one", (await records(page)).some((t) => t.amount === 80 && t.categoryId === "car"));
   check("and said", /No category matched, so it went to 交通\./.test(await reply(page)), await reply(page));
   await page.click(".chat-record button"); await settle(page, 250);
-  await page.selectOption("#editTxCategory", "food"); await page.click("#editTxSaveBtn"); await settle(page, 300);
+  await pick(page, "#editTxCategory", "food"); await page.click("#editTxSaveBtn"); await settle(page, 300);
   check("not any more once it is moved", !/No category/.test(await reply(page)) && /餐饮/.test(await reply(page)), await reply(page));
 });
 
@@ -73,7 +73,7 @@ app("without a category there is nothing to save in", { seed: [RM] }, async (pag
 });
 
 app("categories that haven't arrived aren't missing: it says that they are loading", { seed: [RM, ...CATEGORIES], init: `window.__LISTEN_ERRORS = { "${U}categories": "unavailable" };` }, async (page, check) => {
-  check("in the form", (await page.textContent("#txCategory")) === "Loading…", await page.textContent("#txCategory"));
+  check("in the form", (await page.textContent("#txCategory")).trim() === "Loading…", await page.textContent("#txCategory"));
   await page.fill("#txAmount", "12"); await page.press("#txAmount", "Enter"); await settle(page);
   check("and next to its button", /still loading/.test(await page.textContent("#txFormError")), await page.textContent("#txFormError"));
   await open(page);

@@ -164,8 +164,8 @@
     </style>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=25" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./styles.css?v=26" />
     <!-- Start downloading the Firebase SDK right away; otherwise it is only found
          after app.js and firebase.js have been fetched and parsed. -->
     <link rel="modulepreload" href="./firebase.js?v=11" />
@@ -317,6 +317,9 @@
       <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></symbol>
       <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
       <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+      <symbol id="i-filter" viewBox="0 0 24 24"><line x1="4" x2="20" y1="6" y2="6"/><line x1="7" x2="17" y1="12" y2="12"/><line x1="10" x2="14" y1="18" y2="18"/></symbol>
       <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
     </defs></svg>
 
@@ -330,9 +333,11 @@
         <div class="header-right">
           <span id="offlinePill" class="offline-pill" role="status" aria-label="Offline" title="Offline — changes will sync when you're back online" hidden><svg class="icon icon-sm" aria-hidden="true"><use href="#i-alert"></use></svg><span data-i18n class="offline-pill-text">Offline</span></span>
           <div data-i18n id="authStatus" class="muted small">Connecting…</div>
+          <button id="quickAddBtn" class="btn" type="button" title="Add Record (N)" aria-label="Add Record" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg></button>
+          <button id="assistantBtn" class="btn btn-secondary" type="button" title="Voice assistant" aria-label="Voice assistant" hidden><svg class="icon" aria-hidden="true"><use href="#i-mic"></use></svg></button>
           <button id="themeToggleBtn" class="btn btn-secondary" type="button" aria-pressed="false" title="Toggle dark mode"><svg class="icon" aria-hidden="true"><use href="#i-moon"></use></svg></button>
           <button id="langToggleBtn" class="btn btn-secondary lang-toggle" type="button" title="切换到中文" aria-label="切换到中文"><svg class="icon" aria-hidden="true"><use href="#i-globe"></use></svg><span class="lang-toggle-label">中文</span></button>
-          <button id="signOutBtn" class="btn btn-secondary" type="button" aria-label="Sign out" disabled><svg class="icon signout-icon" aria-hidden="true"><use href="#i-logout"></use></svg><span data-i18n class="signout-label">Sign out</span></button>
+          <button data-i18n id="signOutBtn" class="btn btn-secondary" type="button" disabled>Sign out</button>
         </div>
       </div>
     </header>
@@ -344,32 +349,31 @@
         <h2 data-i18n><img class="app-logo app-logo-sm" src="./favicon.svg?v=2" alt="" width="24" height="24" />Menu</h2>
         <button id="closeSidebar" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
       </div>
-      <!-- Phones hide the header's sign-in label; app.js mirrors it here. -->
-      <div id="sidebarAccount" class="sidebar-account muted small"></div>
+      <!-- Phones: who is signed in, and signing out, are here instead of in the header. -->
+      <div class="sidebar-account">
+        <span id="sidebarAccount" class="muted small"></span>
+        <button data-i18n id="menuSignOutBtn" class="btn btn-secondary btn-small" type="button" disabled><svg class="icon icon-sm" aria-hidden="true"><use href="#i-logout"></use></svg>Sign out</button>
+      </div>
       <div class="sidebar-nav">
-        <button class="sidebar-item active" data-view="record" type="button">
+        <button class="sidebar-item in-tabbar" data-view="dashboard" type="button">
+          <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg></span>
+          <span data-i18n>Dashboard</span>
+        </button>
+        <button class="sidebar-item in-tabbar" data-view="records" type="button">
+          <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg></span>
+          <span data-i18n>Records</span>
+        </button>
+        <button class="sidebar-item in-tabbar" data-view="record" type="button">
           <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg></span>
           <span data-i18n>Add Record</span>
         </button>
-        <button class="sidebar-item" data-view="records" type="button">
-          <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg></span>
-          <span data-i18n>Record List</span>
-        </button>
-        <button class="sidebar-item" data-view="budget" type="button">
+        <button class="sidebar-item in-tabbar" data-view="budget" type="button">
           <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-landmark"></use></svg></span>
           <span data-i18n>Budget</span>
         </button>
-        <button class="sidebar-item" data-view="stats" type="button">
+        <button class="sidebar-item in-tabbar" data-view="stats" type="button">
           <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg></span>
           <span data-i18n>Statistics</span>
-        </button>
-        <button class="sidebar-item" data-view="insights" type="button">
-          <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-bulb"></use></svg></span>
-          <span data-i18n>Insights</span>
-        </button>
-        <button class="sidebar-item" data-view="dashboard" type="button">
-          <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg></span>
-          <span data-i18n>Dashboard</span>
         </button>
         <button class="sidebar-item" data-view="goals" type="button">
           <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-target"></use></svg></span>
@@ -466,14 +470,9 @@
 
       <div class="view-container">
 
-        <!-- VIEW: Add Record -->
+        <!-- VIEW: Add Record. The amount comes first and a category takes one tap; what is
+             rarely filled in is folded away, so the form fits on a phone's screen. -->
         <section class="card stack view-section" data-view="record" aria-label="New record">
-          <div class="row">
-            <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>Add Record</h2>
-            <div data-i18n class="muted small">Log one expense or income: pick a category, type the amount, add a note, tap Record. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="record" title="Open the guide for this section">What's this?</button></div>
-          </div>
-
-
           <div id="firstRunTip" class="callout callout-info help-tip" hidden>
             <div class="row wrap help-tip-row">
               <div data-i18n-html class="small"><strong>New here?</strong> The guide explains what every section does and how to use it.</div>
@@ -484,441 +483,233 @@
             </div>
           </div>
 
-          <div id="templateChipsWrap" class="template-chips-wrap" hidden>
-            <div data-i18n class="muted small"><svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg> Quick templates:</div>
-            <div id="templateChips" class="template-chips"></div>
-          </div>
-
           <form id="txForm" class="stack" autocomplete="off" novalidate>
-            <label class="field">
-              <span data-i18n>Category</span>
-              <select id="txCategory" required></select>
-            </label>
-
-            <div class="grid-2">
-              <label class="field">
-                <span data-i18n>Type</span>
-                <select id="txType" required>
-                  <option data-i18n value="expense">Expense</option>
-                  <option data-i18n value="revenue">Revenue</option>
-                </select>
-              </label>
-              <label class="field">
-                <span data-i18n>Amount</span>
-                <input id="txAmount" type="text" inputmode="numeric" placeholder="0.00" required autocomplete="off" />
-              </label>
+            <div class="view-head">
+              <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>Add Record</h2>
+              <button type="button" class="icon-btn" data-open-view="help" data-help-topic="record" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
+              <fieldset id="txType" class="segmented" aria-label="Type">
+                <label><input type="radio" name="txType" value="expense" checked /><span data-i18n>Expense</span></label>
+                <label><input type="radio" name="txType" value="revenue" /><span data-i18n>Revenue</span></label>
+              </fieldset>
             </div>
 
-            <label class="field">
-              <span data-i18n>Note</span>
-              <input id="txNote" type="text" placeholder="e.g., eat" maxlength="80" list="noteSuggestions" />
-              <datalist id="noteSuggestions"></datalist>
-              <div id="autoCategorySuggestion" class="auto-cat-hint small" hidden></div>
+            <div id="templateChipsWrap" class="template-chips-wrap" hidden>
+              <span title="Quick templates" aria-label="Quick templates" role="img"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-zap"></use></svg></span>
+              <div id="templateChips" class="template-chips"></div>
+            </div>
+
+            <label class="amount-field">
+              <span class="amount-symbol" data-currency aria-hidden="true"></span>
+              <input id="txAmount" type="text" inputmode="numeric" placeholder="0.00" aria-label="Amount" required autocomplete="off" />
             </label>
 
-            <label class="field">
-              <span data-i18n>Tags <span data-i18n class="muted small">(comma-separated, optional)</span></span>
-              <input id="txTags" type="text" placeholder="e.g., work, urgent" maxlength="80" />
-            </label>
+            <fieldset id="txCategory" class="chips" aria-label="Category"></fieldset>
 
-            <div class="field">
-              <label class="field">
-                <span data-i18n><svg class="icon" aria-hidden="true"><use href="#i-paperclip"></use></svg> Photos <span data-i18n class="muted small">(receipt or item, optional)</span></span>
-                <input id="txReceiptInput" type="file" accept="image/*" multiple />
+            <div class="form-rows">
+              <label class="form-row">
+                <span data-i18n>Note</span>
+                <input id="txNote" type="text" placeholder="e.g., eat" maxlength="80" list="noteSuggestions" />
+                <datalist id="noteSuggestions"></datalist>
               </label>
-              <div id="txReceiptPreview" class="receipt-preview-strip"></div>
+              <button id="autoCategorySuggestion" type="button" class="auto-cat-hint small" hidden></button>
+              <div class="form-row">
+                <label data-i18n for="txDate">Date</label>
+                <input id="txDate" type="date" min="1900-01-01" max="2100-12-31" required />
+                <button data-i18n id="yesterdayBtn" class="day-btn" type="button">Yesterday</button>
+                <button data-i18n id="todayBtn" class="day-btn" type="button">Today</button>
+              </div>
+              <details id="txMore" class="form-more">
+                <summary data-i18n>Tags and photos</summary>
+                <label class="form-row">
+                  <span data-i18n>Tags</span>
+                  <input id="txTags" type="text" placeholder="e.g., work, urgent" maxlength="80" />
+                </label>
+                <div class="form-row">
+                  <span data-i18n>Photos</span>
+                  <label class="btn btn-secondary btn-small file-btn"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-paperclip"></use></svg><span data-i18n>Add Photos</span><input id="txReceiptInput" class="sr-only" type="file" accept="image/*" multiple /></label>
+                </div>
+                <div id="txReceiptPreview" class="receipt-preview-strip"></div>
+              </details>
             </div>
 
             <div data-i18n id="duplicateWarning" class="callout callout-warning small" hidden role="alert">
               <svg class="icon" aria-hidden="true"><use href="#i-warn"></use></svg> Similar record exists — same date, category & amount. Still add?
             </div>
 
-            <label class="field">
-              <span data-i18n>Date</span>
-              <div class="row" style="gap:8px">
-                <input id="txDate" type="date" min="1900-01-01" max="2100-12-31" required />
-                <button data-i18n id="todayBtn" class="btn btn-secondary btn-small" type="button" title="Set to today">Today</button>
-              </div>
-            </label>
-
-            <div id="txFormError" class="form-error small" role="alert" hidden></div>
-
-            <!-- On phones this row sticks to the bottom of the screen, so Record is always in reach. -->
-            <div class="row wrap tx-actions">
-              <button data-i18n id="txSubmitBtn" class="btn" type="submit">Record</button>
-              <button id="saveTemplateBtn" class="btn btn-secondary" type="button" title="Save current form as a quick template" aria-label="Save as Template"><svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg><span data-i18n class="btn-label">Save as Template</span></button>
-              <button id="scanReceiptBtn" class="btn btn-secondary" type="button" title="Scan a receipt with camera" aria-label="Scan Receipt"><svg class="icon" aria-hidden="true"><use href="#i-camera"></use></svg><span data-i18n class="btn-label">Scan Receipt</span></button>
-              <button id="assistantBarBtn" class="btn btn-secondary" type="button" title="Voice assistant" aria-label="Voice assistant"><svg class="icon" aria-hidden="true"><use href="#i-mic"></use></svg></button>
+            <!-- On phones this stays above the bottom bar (or the keyboard), so Save is always in reach and what it says in sight. -->
+            <div class="tx-actions">
+              <div id="txFormError" class="form-error small" role="alert" hidden></div>
+              <button data-i18n id="txSubmitBtn" class="btn" type="submit">Save</button>
+              <button id="saveTemplateBtn" class="btn btn-secondary" type="button" title="Save current form as a quick template" aria-label="Save as Template"><svg class="icon" aria-hidden="true"><use href="#i-star"></use></svg></button>
+              <button id="scanReceiptBtn" class="btn btn-secondary" type="button" title="Scan a receipt with camera" aria-label="Scan Receipt"><svg class="icon" aria-hidden="true"><use href="#i-camera"></use></svg></button>
             </div>
           </form>
         </section>
 
-        <!-- VIEW: Record List -->
-        <section class="card stack view-section" data-view="records" aria-label="Record List">
-          <div class="row">
-            <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg>Record List</h2>
-            <div data-i18n class="muted small">Every record you have added. Search, filter, edit or delete. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="records" title="Open the guide for this section">What's this?</button></div>
+        <!-- VIEW: Records -->
+        <section class="card stack view-section" data-view="records" aria-label="Records">
+          <div class="view-head">
+            <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg>Records</h2>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="records" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
+            <button id="exportCsvBtn" class="btn btn-secondary btn-small end" type="button" title="Export filtered transactions to CSV"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-download"></use></svg><span data-i18n>Export</span></button>
           </div>
 
-          <div class="row">
-            <h3 data-i18n class="h3"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>Search notes</h3>
-            <div data-i18n class="muted small">Type a word like "eat" to filter notes.</div>
-          </div>
-          <div class="row">
-            <input id="searchInput" class="search" type="search" placeholder="Search note text…" />
-            <button data-i18n id="clearSearchBtn" class="btn btn-secondary" type="button">Clear</button>
+          <div class="search-row">
+            <input id="searchInput" class="search" type="search" placeholder="Note, category or amount…" />
+            <button id="filterBtn" class="btn btn-secondary" type="button" aria-expanded="false" aria-controls="filterForm"><svg class="icon" aria-hidden="true"><use href="#i-filter"></use></svg><span data-i18n>Filter</span><b id="filterCount" class="count-badge" hidden></b></button>
           </div>
 
-          <details id="advancedFilters" class="advanced-filters">
-            <summary data-i18n><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg> Advanced filters</summary>
-            <div class="advanced-filters-grid">
-              <label class="field inline-sm">
-                <span data-i18n>From date</span>
-                <input id="filterDateFrom" type="date" min="1900-01-01" max="2100-12-31" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>To date</span>
-                <input id="filterDateTo" type="date" min="1900-01-01" max="2100-12-31" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Type</span>
-                <select id="filterType">
-                  <option data-i18n value="">All</option>
-                  <option data-i18n value="expense">Expense</option>
-                  <option data-i18n value="revenue">Revenue</option>
-                </select>
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Category</span>
-                <select id="filterCategory">
-                  <option data-i18n value="">All</option>
-                </select>
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Min amount</span>
-                <input id="filterMinAmount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Max amount</span>
-                <input id="filterMaxAmount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="∞" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Tag</span>
-                <input id="filterTag" type="text" placeholder="e.g., work" maxlength="40" />
-              </label>
-            </div>
-            <div class="row wrap" style="margin-top:8px">
-              <button data-i18n id="clearFiltersBtn" class="btn btn-secondary btn-small" type="button">Reset filters</button>
-              <div id="filterSummary" class="muted small"></div>
-            </div>
-          </details>
+          <form id="filterForm" class="filter-form" autocomplete="off" hidden>
+            <label class="field"><span data-i18n>From date</span><input name="from" type="date" min="1900-01-01" max="2100-12-31" /></label>
+            <label class="field"><span data-i18n>To date</span><input name="to" type="date" min="1900-01-01" max="2100-12-31" /></label>
+            <label class="field"><span data-i18n>Type</span>
+              <select name="type">
+                <option data-i18n value="">All</option>
+                <option data-i18n value="expense">Expense</option>
+                <option data-i18n value="revenue">Revenue</option>
+              </select>
+            </label>
+            <label class="field"><span data-i18n>Category</span><select name="category"></select></label>
+            <label class="field"><span data-i18n>Min amount</span><input name="min" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" /></label>
+            <label class="field"><span data-i18n>Max amount</span><input name="max" type="number" inputmode="decimal" min="0" step="0.01" placeholder="∞" /></label>
+            <label class="field"><span data-i18n>Tag</span><input name="tag" type="text" placeholder="e.g., work" maxlength="40" /></label>
+          </form>
 
-          <div class="table-wrap">
-            <table class="table" aria-label="Transactions table">
-              <thead>
-                <tr>
-                  <th data-i18n>Date</th>
-                  <th data-i18n>Category</th>
-                  <th data-i18n>Type</th>
-                  <th data-i18n class="right">Amount</th>
-                  <th data-i18n>Note</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody id="txTbody"></tbody>
-            </table>
+          <div class="records-found muted small">
+            <span id="recordsFound"></span>
+            <span id="filterSummary"></span>
+            <button data-i18n id="clearFiltersBtn" class="link-btn" type="button" hidden>Reset filters</button>
           </div>
-
-          <div class="pager" aria-label="Transactions pagination">
-            <div id="txPageInfo" class="muted small"></div>
-            <div class="pager-actions">
-              <button data-i18n id="txPrevBtn" class="btn btn-secondary" type="button">Prev</button>
-              <button data-i18n id="txNextBtn" class="btn btn-secondary" type="button">Next</button>
-            </div>
-          </div>
-
-          <div class="row wrap">
-            <button data-i18n id="exportCsvBtn" class="btn btn-secondary" type="button" title="Export filtered transactions to CSV">Export CSV</button>
-          </div>
+          <div id="recordList"></div>
         </section>
 
         <!-- VIEW: Budget -->
-        <section class="card stack view-section" data-view="budget" aria-label="Categories & Budgets">
-          <div class="row">
-            <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-landmark"></use></svg>Categories & Budgets</h2>
-            <div data-i18n class="muted small">Create categories and set a spending limit for each. Cards show how much is left. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="budget" title="Open the guide for this section">What's this?</button></div>
+        <section class="card stack view-section" data-view="budget" aria-label="Budget">
+          <div class="view-head">
+            <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-landmark"></use></svg>Budget</h2>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="budget" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
+            <button id="addCategoryBtn" class="btn btn-secondary btn-small end" type="button"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"></use></svg><span data-i18n>Add category</span></button>
           </div>
 
-          <form id="categoryForm" class="stack-compact" autocomplete="off">
-            <div class="grid-3-budget">
-              <label class="field inline-sm">
-                <span data-i18n>Name</span>
-                <input id="categoryName" type="text" placeholder="e.g., Food" required maxlength="32" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Budget</span>
-                <input id="categoryBudget" type="number" inputmode="decimal" placeholder="0" min="0" step="0.01" required />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Period</span>
-                <select id="categoryPeriod" required>
-                  <option data-i18n value="month" selected>Monthly</option>
-                  <option data-i18n value="year">Yearly</option>
-                  <option data-i18n value="lifetime">Lifetime</option>
-                </select>
-              </label>
-            </div>
-            <div class="row">
-              <button data-i18n id="categorySubmitBtn" class="btn" type="submit">Add category</button>
-              <button data-i18n id="cancelCategoryEdit" class="btn btn-secondary" type="button" hidden>Cancel</button>
-              <div data-i18n class="muted small">Tip: Budget = 0 means no limit.</div>
-            </div>
-            <div id="categoryBudgetHint" class="muted small"></div>
-          </form>
-
-          <div class="divider-thin"></div>
-
-          <div class="compact-row">
-            <label class="field inline-sm">
-              <span data-i18n>Budget month</span>
-              <input id="budgetMonth" type="month" required />
-            </label>
-            <div id="budgetScope" class="muted small"></div>
+          <div class="stepper">
+            <button id="budgetPrevMonth" class="icon-btn" type="button" title="Month before" aria-label="Month before"><svg class="icon" aria-hidden="true"><use href="#i-left"></use></svg></button>
+            <input id="budgetMonth" type="month" aria-label="Budget month" required />
+            <button id="budgetNextMonth" class="icon-btn" type="button" title="Next month" aria-label="Next month"><svg class="icon" aria-hidden="true"><use href="#i-right"></use></svg></button>
           </div>
-
-          <div class="budget-list-wrap">
-            <div class="table-wrap">
-              <table class="table budget-table" aria-label="Category table">
-                <thead class="sr-only">
-                  <tr>
-                    <th data-i18n>Name</th>
-                    <th data-i18n>Period</th>
-                    <th data-i18n class="right">Budget</th>
-                    <th data-i18n class="right">Spent</th>
-                    <th data-i18n class="right">Income</th>
-                    <th data-i18n class="right">Balance</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody id="categoryTbody"></tbody>
-              </table>
-            </div>
-          </div>
+          <div id="budgetSummary"></div>
+          <div id="budgetList"></div>
         </section>
 
         <!-- VIEW: Statistics -->
-        <section class="card stack view-section stats-view" data-view="stats" aria-label="Statistics">
-
-          <div class="stats-header">
-            <h2 data-i18n>Statistics</h2>
-            <div data-i18n class="muted small stats-hint">Totals and a category breakdown for a week, month or year. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="stats" title="Open the guide for this section">What's this?</button></div>
-            <div class="stats-controls">
-              <select id="statsRange" class="stats-range-select">
-                <option data-i18n value="week">Weekly</option>
-                <option data-i18n value="month" selected>Monthly</option>
-                <option data-i18n value="year">Yearly</option>
-              </select>
-              <label id="statsDateField" class="field inline-sm" hidden>
-                <input id="statsAnchorDate" type="date" min="1900-01-01" max="2100-12-31" required />
-              </label>
-              <label id="statsMonthField" class="field inline-sm">
-                <input id="statsMonth" type="month" required />
-              </label>
-              <label id="statsYearField" class="field inline-sm" hidden>
-                <select id="statsYear" required></select>
-              </label>
-              <button data-i18n id="refreshStatsBtn" class="btn btn-secondary btn-small" type="button">Refresh</button>
-            </div>
-            <div id="statsRangeLabel" class="muted small"></div>
+        <section class="card stack view-section" data-view="stats" aria-label="Statistics">
+          <div class="view-head">
+            <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>Statistics</h2>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="stats" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
+            <fieldset id="statsRange" class="segmented end" aria-label="Period">
+              <label><input type="radio" name="statsRange" value="week" /><span data-i18n>Week</span></label>
+              <label><input type="radio" name="statsRange" value="month" checked /><span data-i18n>Month</span></label>
+              <label><input type="radio" name="statsRange" value="year" /><span data-i18n>Year</span></label>
+            </fieldset>
           </div>
 
-          <div class="stats-summary">
-            <div class="stat-card stat-expense">
-              <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-down"></use></svg></div>
-              <div class="stat-info">
-                <div data-i18n class="stat-label">Total Expense</div>
-                <div id="totalExpense" class="stat-value">0.00</div>
-                <div id="expenseTrend" class="trend-label muted small"></div>
-              </div>
+          <div class="stepper">
+            <button id="statsPrev" class="icon-btn" type="button" title="Period before" aria-label="Period before"><svg class="icon" aria-hidden="true"><use href="#i-left"></use></svg></button>
+            <input id="statsAnchorDate" type="date" min="1900-01-01" max="2100-12-31" aria-label="A day of the week" required hidden />
+            <input id="statsMonth" type="month" aria-label="Month" required />
+            <select id="statsYear" aria-label="Year" required hidden></select>
+            <button id="statsNext" class="icon-btn" type="button" title="Next period" aria-label="Next period"><svg class="icon" aria-hidden="true"><use href="#i-right"></use></svg></button>
+          </div>
+          <div id="statsRangeLabel" class="muted small stats-range-label"></div>
+
+          <div class="panel stack">
+            <div class="stat-row">
+              <div><span data-i18n class="muted small">Total Expense</span><b id="totalExpense" class="stat-value">0.00</b><span id="expenseTrend" class="small"></span></div>
+              <div><span data-i18n class="muted small">Total Revenue</span><b id="totalRevenue" class="stat-value val-positive">0.00</b><span id="revenueTrend" class="small"></span></div>
+              <div><span data-i18n class="muted small">Net</span><b id="netTotal" class="stat-value">0.00</b></div>
             </div>
-            <div class="stat-card stat-revenue">
-              <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-up"></use></svg></div>
-              <div class="stat-info">
-                <div data-i18n class="stat-label">Total Revenue</div>
-                <div id="totalRevenue" class="stat-value">0.00</div>
-                <div id="revenueTrend" class="trend-label muted small"></div>
-              </div>
-            </div>
-            <div class="stat-card stat-net">
-              <div class="stat-icon"><svg class="icon" aria-hidden="true"><use href="#i-gem"></use></svg></div>
-              <div class="stat-info">
-                <div data-i18n class="stat-label">Net</div>
-                <div id="netTotal" class="stat-value">0.00</div>
-              </div>
+            <div id="statsCompared" class="muted small" hidden></div>
+            <div id="projectionRow" class="stat-row projection" hidden>
+              <div><span data-i18n class="muted small">Daily Avg</span><b id="dailyAvgExpense">—</b></div>
+              <div><span data-i18n class="muted small">Projected</span><b id="projectedExpense">—</b></div>
+              <div><span data-i18n class="muted small">Days Left</span><b id="daysLeft">—</b></div>
             </div>
           </div>
 
-          <div id="projectionRow" class="stats-projection" hidden>
-            <div class="projection-item">
-              <span data-i18n class="projection-label"><svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg>Daily Avg</span>
-              <span id="dailyAvgExpense" class="projection-val">—</span>
+          <div id="statsPeriodsBox" class="panel" hidden>
+            <div class="panel-head">
+              <h3 data-i18n>Side by side</h3>
+              <span class="legend small"><i class="bar-out"></i><span data-i18n>Expense</span><i class="bar-in"></i><span data-i18n>Income</span></span>
             </div>
-            <div class="projection-item">
-              <span data-i18n class="projection-label"><svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg>Projected</span>
-              <span id="projectedExpense" class="projection-val">—</span>
+            <div id="statsPeriods"></div>
+          </div>
+
+          <div class="panel">
+            <h3 data-i18n>Where your money went</h3>
+            <div id="statsTbody"></div>
+          </div>
+
+          <div id="statsCalendarBox" class="panel" hidden>
+            <div class="panel-head">
+              <h3 data-i18n>What each day cost</h3>
+              <span class="legend scale small" aria-hidden="true"><span data-i18n>less</span><i class="heat-1"></i><i class="heat-2"></i><i class="heat-3"></i><i class="heat-4"></i><span data-i18n>more</span></span>
             </div>
-            <div class="projection-item">
-              <span data-i18n class="projection-label"><svg class="icon" aria-hidden="true"><use href="#i-hourglass"></use></svg>Days Left</span>
-              <span id="daysLeft" class="projection-val">—</span>
-            </div>
+            <div id="heatmapCalendar" class="heat"></div>
           </div>
 
-          <div class="stats-chart-card" aria-label="Statistics chart">
-            <div id="statsChartMessage" class="muted small" hidden></div>
-            <!-- Chart.js fills this box; the category chips below double as the legend. -->
-            <div class="stats-chart-box"><canvas id="statsChart"></canvas></div>
-          </div>
-
-          <div class="stats-breakdown">
-            <h3 data-i18n class="stats-breakdown-title">Category Breakdown</h3>
-            <div id="statsTbody" class="stats-category-grid"></div>
-          </div>
-
-        </section>
-
-        <!-- VIEW: Insights -->
-        <section class="card stack view-section" data-view="insights" aria-label="Spending Insights">
-          <div class="row">
-            <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-bulb"></use></svg>Spending Insights</h2>
-            <button data-i18n id="refreshInsightsBtn" class="btn btn-secondary btn-small" type="button">Refresh</button>
-          </div>
-          <div data-i18n class="muted small">Automatic observations about your spending this month. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="insights" title="Open the guide for this section">What's this?</button></div>
-          <div id="insightsContent" class="insights-content">
-            <div data-i18n class="muted">Add some records to see insights.</div>
-          </div>
+          <div id="statsHabit" class="panel habit small" hidden></div>
         </section>
 
         <!-- VIEW: Dashboard -->
         <section class="card stack view-section" data-view="dashboard" aria-label="Dashboard">
-          <div class="row">
+          <div class="view-head">
             <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg>Dashboard</h2>
-            <div data-i18n class="muted small">Your month at a glance, plus what is due soon. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="dashboard" title="Open the guide for this section">What's this?</button></div>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="dashboard" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
           </div>
-          <div id="dashboardContent" class="dashboard-grid">
-            <div class="dash-card">
-              <div class="dash-card-icon"><svg class="icon" aria-hidden="true"><use href="#i-down"></use></svg></div>
-              <div data-i18n class="dash-card-label">This Month Expense</div>
-              <div id="dashExpense" class="dash-card-value">0.00</div>
-            </div>
-            <div class="dash-card">
-              <div class="dash-card-icon"><svg class="icon" aria-hidden="true"><use href="#i-up"></use></svg></div>
-              <div data-i18n class="dash-card-label">This Month Revenue</div>
-              <div id="dashRevenue" class="dash-card-value">0.00</div>
-            </div>
-            <div class="dash-card">
-              <div class="dash-card-icon"><svg class="icon" aria-hidden="true"><use href="#i-gem"></use></svg></div>
-              <div data-i18n class="dash-card-label">Net Balance</div>
-              <div id="dashNet" class="dash-card-value">0.00</div>
-            </div>
-            <div class="dash-card">
-              <div class="dash-card-icon"><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg></div>
-              <div data-i18n class="dash-card-label">Total Records</div>
-              <div id="dashCount" class="dash-card-value">0</div>
-            </div>
+
+          <div id="dashMonth" class="panel"></div>
+          <div id="dashAlertsBox" class="panel panel-list" hidden>
+            <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-warn"></use></svg>Budgets to watch</h3>
+            <div id="dashBudgetAlerts"></div>
           </div>
-          <div class="dash-section">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-hourglass"></use></svg>Upcoming</h3>
-            <div data-i18n class="muted small">Subscription renewals, debts and recurring items due in the next 14 days. Tap one to open it.</div>
-            <div id="dashUpcoming" class="dash-upcoming">
-              <div data-i18n class="muted small">Nothing due in the next 14 days.</div>
+          <div class="panel panel-list">
+            <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-hourglass"></use></svg>Upcoming</h3>
+            <div id="dashUpcoming"></div>
+          </div>
+          <div class="panel panel-list">
+            <div class="panel-head">
+              <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-list"></use></svg>Recent Transactions</h3>
+              <button data-i18n type="button" class="link-btn small" data-open-view="records">All records</button>
             </div>
-          </div>
-          <div class="dash-section alloc-section">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-wallet"></use></svg>Salary Allocation</h3>
-            <div data-i18n class="muted small">This month's income minus your monthly category budgets.</div>
-            <div class="alloc-rows">
-              <div class="alloc-row">
-                <span data-i18n class="alloc-label">Income (this month)</span>
-                <span id="allocIncome" class="alloc-value">0.00</span>
-              </div>
-              <div class="alloc-row">
-                <span data-i18n class="alloc-label">− Budgeted (monthly)</span>
-                <span id="allocBudgeted" class="alloc-value">0.00</span>
-              </div>
-              <div class="alloc-row alloc-row-total">
-                <span data-i18n class="alloc-label">= Remaining / Unallocated</span>
-                <span id="allocRemaining" class="alloc-value">0.00</span>
-              </div>
-            </div>
-            <div class="alloc-bar-wrap">
-              <div id="allocBar" class="alloc-bar"></div>
-            </div>
-            <div id="allocNote" class="muted small"></div>
-          </div>
-          <div class="dash-section">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>This Month vs Last Month</h3>
-            <div data-i18n class="muted small">Spending and income compared to the previous month.</div>
-            <div id="momSummary" class="mom-summary"></div>
-            <div id="momCategories" class="mom-categories"></div>
-          </div>
-          <div class="dash-section">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-clipboard"></use></svg>Recent Transactions</h3>
-            <div id="dashRecentTx" class="dash-recent-list">
-              <div data-i18n class="muted small">No recent transactions.</div>
-            </div>
-          </div>
-          <div class="dash-section">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-warn"></use></svg>Budget Alerts</h3>
-            <div id="dashBudgetAlerts" class="dash-alerts">
-              <div data-i18n class="muted small">All budgets are on track.</div>
-            </div>
-          </div>
-          <div class="dash-section">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-activity"></use></svg> Cashflow (Income vs Expense)</h3>
-            <div data-i18n class="muted small">Last 6 months income compared with expense.</div>
-            <canvas id="cashflowChart" height="200"></canvas>
-            <div id="cashflowChartMessage" class="muted small" hidden></div>
-          </div>
-          <div class="dash-section">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg>Spending Heatmap</h3>
-            <div data-i18n class="muted small">Daily expense this month — darker = more spent.</div>
-            <div id="heatmapCalendar" class="heatmap-calendar"></div>
-          </div>
-          <div class="dash-section">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-up"></use></svg> Category Trends</h3>
-            <div data-i18n class="muted small">Monthly spending by category over time. Tap a category to show or hide it.</div>
-            <div id="trendCategoryPicker" class="trend-cat-picker" hidden></div>
-            <canvas id="trendChart" height="200"></canvas>
-            <div id="trendChartMessage" class="muted small" hidden></div>
+            <div id="dashRecentTx"></div>
           </div>
         </section>
 
         <!-- VIEW: Savings Goals -->
         <section class="card stack view-section" data-view="goals" aria-label="Savings Goals">
-          <div class="row">
+          <div class="view-head">
             <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-target"></use></svg>Savings Goals</h2>
-            <div data-i18n class="muted small">Save toward something specific. Add money to a goal to track progress. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="goals" title="Open the guide for this section">What's this?</button></div>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="goals" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
           </div>
-          <form id="goalForm" class="stack-compact" autocomplete="off">
-            <div class="grid-3-budget">
-              <label class="field inline-sm">
-                <span data-i18n>Goal Name</span>
-                <input id="goalName" type="text" placeholder="e.g., Emergency Fund" required maxlength="40" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Target Amount</span>
-                <input id="goalTarget" type="number" inputmode="decimal" min="1" step="0.01" placeholder="5000" required />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Deadline</span>
-                <input id="goalDeadline" type="date" min="1900-01-01" max="2100-12-31" />
-              </label>
-            </div>
-            <div class="row">
-              <button data-i18n id="goalSubmitBtn" class="btn" type="submit">Add Goal</button>
-            </div>
-          </form>
-          <div class="divider-thin"></div>
+          <details class="add-form">
+            <summary class="btn btn-secondary"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span data-i18n>Add Goal</span></summary>
+            <form id="goalForm" class="panel stack" autocomplete="off">
+              <div class="grid-3-budget">
+                <label class="field inline-sm">
+                  <span data-i18n>Goal Name</span>
+                  <input id="goalName" type="text" placeholder="e.g., Emergency Fund" required maxlength="40" />
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Target Amount</span>
+                  <input id="goalTarget" type="number" inputmode="decimal" min="1" step="0.01" placeholder="5000" required />
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Deadline</span>
+                  <input id="goalDeadline" type="date" min="1900-01-01" max="2100-12-31" />
+                </label>
+              </div>
+              <button data-i18n id="goalSubmitBtn" class="btn" type="submit">Save</button>
+            </form>
+          </details>
           <div id="goalsContainer" class="goals-list">
             <div data-i18n class="muted small">No savings goals yet.</div>
           </div>
@@ -926,26 +717,26 @@
 
         <!-- VIEW: Life Targets -->
         <section class="card stack view-section" data-view="targets" aria-label="Life Targets">
-          <div class="row">
+          <div class="view-head">
             <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-trophy"></use></svg>Target</h2>
-            <div data-i18n class="muted small">Things you want to achieve by a certain age, as a checklist timeline. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="targets" title="Open the guide for this section">What's this?</button></div>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="targets" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
           </div>
-          <form id="targetForm" class="stack-compact" autocomplete="off">
-            <div class="grid-3-budget">
-              <label class="field inline-sm">
-                <span data-i18n>What do you want to achieve?</span>
-                <input id="targetText" type="text" placeholder="e.g., Travel around the world" required maxlength="80" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Achieve by age</span>
-                <input id="targetAge" type="number" inputmode="numeric" min="1" max="120" step="1" placeholder="30" required />
-              </label>
-            </div>
-            <div class="row">
-              <button data-i18n id="targetSubmitBtn" class="btn" type="submit">Add Target</button>
-            </div>
-          </form>
-          <div class="divider-thin"></div>
+          <details class="add-form">
+            <summary class="btn btn-secondary"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span data-i18n>Add Target</span></summary>
+            <form id="targetForm" class="panel stack" autocomplete="off">
+              <div class="grid-3-budget">
+                <label class="field inline-sm">
+                  <span data-i18n>What do you want to achieve?</span>
+                  <input id="targetText" type="text" placeholder="e.g., Travel around the world" required maxlength="80" />
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Achieve by age</span>
+                  <input id="targetAge" type="number" inputmode="numeric" min="1" max="120" step="1" placeholder="30" required />
+                </label>
+              </div>
+              <button data-i18n id="targetSubmitBtn" class="btn" type="submit">Save</button>
+            </form>
+          </details>
           <div class="row wrap targets-controls">
             <label class="field inline-sm targets-age-field">
               <span data-i18n>Your current age (optional)</span>
@@ -960,102 +751,97 @@
 
         <!-- VIEW: Recurring Transactions -->
         <section class="card stack view-section" data-view="recurring" aria-label="Recurring Transactions">
-          <div class="row">
+          <div class="view-head">
             <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-repeat"></use></svg>Recurring Transactions</h2>
-            <div data-i18n class="muted small">Bills or income that repeat every month. Added for you on the chosen day. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="recurring" title="Open the guide for this section">What's this?</button></div>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="recurring" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
           </div>
-          <form id="recurringForm" class="stack-compact" autocomplete="off">
-            <div class="grid-2">
-              <label class="field inline-sm">
-                <span data-i18n>Category</span>
-                <select id="recurringCategory" required></select>
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Type</span>
-                <select id="recurringType" required>
-                  <option data-i18n value="expense">Expense</option>
-                  <option data-i18n value="revenue">Revenue</option>
-                </select>
-              </label>
-            </div>
-            <div class="grid-3-budget">
-              <label class="field inline-sm">
-                <span data-i18n>Amount</span>
-                <input id="recurringAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Note</span>
-                <input id="recurringNote" type="text" placeholder="e.g., Netflix" maxlength="80" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Day of Month</span>
-                <input id="recurringDay" type="number" inputmode="numeric" min="1" max="31" placeholder="1" required />
-              </label>
-            </div>
-            <div class="row">
-              <button data-i18n id="recurringSubmitBtn" class="btn" type="submit">Add Rule</button>
-            </div>
-          </form>
-          <div class="divider-thin"></div>
+          <details class="add-form">
+            <summary class="btn btn-secondary"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span data-i18n>Add Rule</span></summary>
+            <form id="recurringForm" class="panel stack" autocomplete="off">
+              <div class="grid-2">
+                <label class="field inline-sm">
+                  <span data-i18n>Category</span>
+                  <select id="recurringCategory" required></select>
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Type</span>
+                  <select id="recurringType" required>
+                    <option data-i18n value="expense">Expense</option>
+                    <option data-i18n value="revenue">Revenue</option>
+                  </select>
+                </label>
+              </div>
+              <div class="grid-3-budget">
+                <label class="field inline-sm">
+                  <span data-i18n>Amount</span>
+                  <input id="recurringAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Note</span>
+                  <input id="recurringNote" type="text" placeholder="e.g., Netflix" maxlength="80" />
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Day of Month</span>
+                  <input id="recurringDay" type="number" inputmode="numeric" min="1" max="31" placeholder="1" required />
+                </label>
+              </div>
+              <button data-i18n id="recurringSubmitBtn" class="btn" type="submit">Save</button>
+            </form>
+          </details>
           <div id="recurringContainer" class="recurring-list">
             <div data-i18n class="muted small">No recurring rules yet.</div>
           </div>
-          <div class="row wrap" style="margin-top:12px;">
+          <div class="stack-compact">
             <button data-i18n id="runRecurringBtn" class="btn btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-play"></use></svg>Run Due Recurring Now</button>
             <div id="recurringStatus" class="small" role="status"></div>
             <div data-i18n class="muted small">Manually trigger any recurring transactions due today.</div>
           </div>
         </section>
 
-        <!-- VIEW: Settings -->
         <!-- VIEW: Debts -->
         <section class="card stack view-section" data-view="debts" aria-label="Debts & Lending">
-          <div class="row">
+          <div class="view-head">
             <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-card"></use></svg>Debts & Lending</h2>
-            <div data-i18n class="muted small">Money you lent or borrowed, and when it is due. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="debts" title="Open the guide for this section">What's this?</button></div>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="debts" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
           </div>
-          <form id="debtForm" class="stack-compact" autocomplete="off">
-            <div class="grid-2">
-              <label class="field inline-sm">
-                <span data-i18n>Person</span>
-                <input id="debtPerson" type="text" placeholder="e.g., Ali" required maxlength="40" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Direction</span>
-                <select id="debtDirection" required>
-                  <option data-i18n value="owed_to_me">They owe me</option>
-                  <option data-i18n value="i_owe">I owe them</option>
-                </select>
-              </label>
-            </div>
-            <div class="grid-3-budget">
-              <label class="field inline-sm">
-                <span data-i18n>Amount</span>
-                <input id="debtAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Note</span>
-                <input id="debtNote" type="text" placeholder="optional" maxlength="60" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Due Date</span>
-                <input id="debtDueDate" type="date" min="1900-01-01" max="2100-12-31" />
-              </label>
-            </div>
-            <div class="row">
-              <button data-i18n id="debtSubmitBtn" class="btn" type="submit">Add Debt</button>
-            </div>
-          </form>
-
-          <div class="divider-thin"></div>
-
+          <details class="add-form">
+            <summary class="btn btn-secondary"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span data-i18n>Add Debt</span></summary>
+            <form id="debtForm" class="panel stack" autocomplete="off">
+              <div class="grid-2">
+                <label class="field inline-sm">
+                  <span data-i18n>Person</span>
+                  <input id="debtPerson" type="text" placeholder="e.g., Ali" required maxlength="40" />
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Direction</span>
+                  <select id="debtDirection" required>
+                    <option data-i18n value="owed_to_me">They owe me</option>
+                    <option data-i18n value="i_owe">I owe them</option>
+                  </select>
+                </label>
+              </div>
+              <div class="grid-3-budget">
+                <label class="field inline-sm">
+                  <span data-i18n>Amount</span>
+                  <input id="debtAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Note</span>
+                  <input id="debtNote" type="text" placeholder="optional" maxlength="60" />
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Due Date</span>
+                  <input id="debtDueDate" type="date" min="1900-01-01" max="2100-12-31" />
+                </label>
+              </div>
+              <button data-i18n id="debtSubmitBtn" class="btn" type="submit">Save</button>
+            </form>
+          </details>
           <div id="debtSummary" class="debt-summary"></div>
 
-          <div class="row wrap" style="gap:8px">
-            <h3 data-i18n style="margin:0"><svg class="icon" aria-hidden="true"><use href="#i-clipboard"></use></svg>Outstanding</h3>
-            <label data-i18n class="muted small" style="display:flex;align-items:center;gap:6px;cursor:pointer">
-              <input id="debtShowSettled" type="checkbox" /> Show settled
-            </label>
+          <div class="list-head">
+            <h3 data-i18n>Outstanding</h3>
+            <label data-i18n class="muted small"><input id="debtShowSettled" type="checkbox" /> Show settled</label>
           </div>
           <div id="debtsContainer" class="debts-list">
             <div data-i18n class="muted small">No debts recorded yet.</div>
@@ -1064,65 +850,62 @@
 
         <!-- VIEW: Subscriptions -->
         <section class="card stack view-section" data-view="subscriptions" aria-label="Subscriptions">
-          <div class="row">
+          <div class="view-head">
             <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-tv"></use></svg>Subscriptions</h2>
-            <div data-i18n class="muted small">Services you pay for regularly. Pay &amp; Record logs the expense when due. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="subscriptions" title="Open the guide for this section">What's this?</button></div>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="subscriptions" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
           </div>
-          <form id="subForm" class="stack-compact" autocomplete="off">
-            <div class="grid-2">
-              <label class="field inline-sm">
-                <span data-i18n>Name</span>
-                <input id="subName" type="text" placeholder="e.g., Netflix" required maxlength="40" />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Category</span>
-                <select id="subCategory" required></select>
-              </label>
-            </div>
-            <div class="grid-3-budget">
-              <label class="field inline-sm">
-                <span data-i18n>Amount</span>
-                <input id="subAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Billing Cycle</span>
-                <select id="subCycle" required>
-                  <option data-i18n value="month">Monthly</option>
-                  <option data-i18n value="year">Yearly</option>
-                </select>
-              </label>
-              <label class="field inline-sm">
-                <span data-i18n>Next Renewal</span>
-                <input id="subRenewal" type="date" min="1900-01-01" max="2100-12-31" required />
-              </label>
-            </div>
-            <div class="row">
-              <button data-i18n id="subSubmitBtn" class="btn" type="submit">Add Subscription</button>
-            </div>
-          </form>
-
-          <div class="divider-thin"></div>
-
+          <details class="add-form">
+            <summary class="btn btn-secondary"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span data-i18n>Add Subscription</span></summary>
+            <form id="subForm" class="panel stack" autocomplete="off">
+              <div class="grid-2">
+                <label class="field inline-sm">
+                  <span data-i18n>Name</span>
+                  <input id="subName" type="text" placeholder="e.g., Netflix" required maxlength="40" />
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Category</span>
+                  <select id="subCategory" required></select>
+                </label>
+              </div>
+              <div class="grid-3-budget">
+                <label class="field inline-sm">
+                  <span data-i18n>Amount</span>
+                  <input id="subAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Billing Cycle</span>
+                  <select id="subCycle" required>
+                    <option data-i18n value="month">Monthly</option>
+                    <option data-i18n value="year">Yearly</option>
+                  </select>
+                </label>
+                <label class="field inline-sm">
+                  <span data-i18n>Next Renewal</span>
+                  <input id="subRenewal" type="date" min="1900-01-01" max="2100-12-31" required />
+                </label>
+              </div>
+              <button data-i18n id="subSubmitBtn" class="btn" type="submit">Save</button>
+            </form>
+          </details>
           <div id="subSummary" class="debt-summary"></div>
 
-          <div class="row wrap" style="gap:8px">
-            <h3 data-i18n style="margin:0"><svg class="icon" aria-hidden="true"><use href="#i-clipboard"></use></svg>Active</h3>
-            <label data-i18n class="muted small" style="display:flex;align-items:center;gap:6px;cursor:pointer">
-              <input id="subShowCancelled" type="checkbox" /> Show cancelled
-            </label>
+          <div class="list-head">
+            <h3 data-i18n>Active</h3>
+            <label data-i18n class="muted small"><input id="subShowCancelled" type="checkbox" /> Show cancelled</label>
           </div>
           <div id="subsContainer" class="debts-list">
             <div data-i18n class="muted small">No subscriptions yet.</div>
           </div>
         </section>
 
+        <!-- VIEW: Settings -->
         <section class="card stack view-section" data-view="settings" aria-label="Settings">
-          <div class="row">
+          <div class="view-head">
             <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>Settings</h2>
-            <div data-i18n class="muted small">Currency, alerts, templates, backups and PDF reports. <button data-i18n type="button" class="help-link" data-open-view="help" data-help-topic="settings" title="Open the guide for this section">What's this?</button></div>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="settings" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
           </div>
 
-          <div class="stack-compact">
+          <div class="panel stack-compact">
             <label class="field">
               <span data-i18n>Currency Symbol</span>
               <div data-i18n class="muted small">Prefix for all amounts (e.g., RM, $, €, £, ¥). Leave empty for no prefix.</div>
@@ -1131,10 +914,8 @@
             <button data-i18n id="saveCurrencyBtn" class="btn btn-secondary btn-small" type="button">Save Currency</button>
           </div>
 
-          <div class="divider-thin"></div>
-
-          <div class="stack-compact">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-bell"></use></svg> Budget Alerts</h3>
+          <div class="panel stack-compact">
+            <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-bell"></use></svg> Budget Alerts</h3>
             <div data-i18n class="muted small">Get a notification when a budget reaches 80%, and when you go over it.</div>
             <div class="row wrap" style="gap:8px">
               <button data-i18n id="toggleBudgetAlertsBtn" class="btn btn-secondary btn-small" type="button">Enable Budget Alerts</button>
@@ -1142,20 +923,16 @@
             </div>
           </div>
 
-          <div class="divider-thin"></div>
-
-          <div class="stack-compact">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg>Quick Templates</h3>
-            <div data-i18n class="muted small">Saved templates appear as one-tap chips on the Add Record screen. Create them with "Save as Template" on that screen.</div>
+          <div class="panel stack-compact">
+            <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-zap"></use></svg>Quick Templates</h3>
+            <div data-i18n class="muted small">Saved templates appear as one-tap chips on the Add Record screen. Create them with the star button on that screen.</div>
             <div id="templateManageList" class="template-manage-list">
               <div data-i18n class="muted small">No templates yet.</div>
             </div>
           </div>
 
-          <div class="divider-thin"></div>
-
-          <div class="stack-compact">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-box"></use></svg>Data Backup</h3>
+          <div class="panel stack-compact">
+            <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-box"></use></svg>Data Backup</h3>
             <div data-i18n class="muted small">Export your data as JSON, or import a backup file. Receipt photos aren't in the file.</div>
             <div class="row wrap" style="gap:8px">
               <button data-i18n id="exportJsonBtn" class="btn btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>Export JSON</button>
@@ -1168,37 +945,29 @@
             <div id="backupError" class="form-error small" role="alert" hidden></div>
           </div>
 
-          <div class="divider-thin"></div>
-
-          <div class="stack-compact">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-file-text"></use></svg>PDF Report</h3>
+          <div class="panel stack-compact">
+            <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-file-text"></use></svg>PDF Report</h3>
             <div data-i18n class="muted small">Generate a monthly PDF report of your transactions.</div>
-            <div class="grid-2" style="max-width:360px">
-              <label class="field inline-sm">
-                <span data-i18n>Report Month</span>
-                <input id="pdfReportMonth" type="month" required />
-              </label>
-              <div style="display:flex;align-items:flex-end;">
-                <button data-i18n id="exportPdfBtn" class="btn btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-file-text"></use></svg>Generate PDF</button>
-              </div>
-            </div>
+            <label class="field">
+              <span data-i18n>Report Month</span>
+              <input id="pdfReportMonth" type="month" required />
+            </label>
+            <button data-i18n id="exportPdfBtn" class="btn btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-file-text"></use></svg>Generate PDF</button>
             <div id="reportError" class="form-error small" role="alert" hidden></div>
           </div>
         </section>
 
-
         <!-- VIEW: Help & Guide -->
         <section class="card stack view-section" data-view="help" aria-label="Help and guide">
-          <div class="row">
+          <div class="view-head">
             <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg>Help &amp; Guide</h2>
-            <div data-i18n class="muted small">What each part of Account Book does and how to use it.</div>
           </div>
 
           <div class="callout callout-info help-quickstart">
             <strong data-i18n>Quick start</strong>
             <ol>
               <li data-i18n-html>Go to <button type="button" class="link-btn" data-open-view="budget">Budget</button> and create a few categories, each with a monthly limit (for example Food, Transport, Bills).</li>
-              <li data-i18n-html>Log every expense or income in <button type="button" class="link-btn" data-open-view="record">Add Record</button>. The purple <strong>+</strong> button, or the <strong>N</strong> key on a keyboard, takes you there from anywhere.</li>
+              <li data-i18n-html>Log every expense or income in <button type="button" class="link-btn" data-open-view="record">Add Record</button>. The <strong>+</strong> button, or the <strong>N</strong> key on a keyboard, takes you there from anywhere.</li>
               <li data-i18n-html>Open <button type="button" class="link-btn" data-open-view="dashboard">Dashboard</button> to see this month at a glance and what is due soon.</li>
             </ol>
           </div>
@@ -1208,7 +977,8 @@
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>Add Record</h3>
             <p data-i18n class="help-for">Log one expense or one income.</p>
             <ul class="help-steps">
-              <li data-i18n-html>Pick a category, choose Expense or Revenue, type the amount, add a short note and the date, then tap <strong>Record</strong>.</li>
+              <li data-i18n-html>Type the amount, tap a category, add a short note if you like, then tap <strong>Save</strong>. The date is today unless you change it.</li>
+              <li data-i18n-html>Under <strong>Tags and photos</strong> you can add tags, or photos of the receipt.</li>
               <li data-i18n-html>Enter something often? Tap the star button to save it as a <strong>Quick Template</strong>, then add it with one tap next time.</li>
               <li data-i18n-html>Tap the camera button to <strong>scan a receipt</strong>: the amount is read from the photo and filled in for you.</li>
               <li data-i18n>The app warns you if you seem to be adding the same record twice.</li>
@@ -1216,54 +986,45 @@
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="record">Open Add Record</button>
           </article>
           <article class="help-card" id="help-records">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg>Record List</h3>
+            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg>Records</h3>
             <p data-i18n class="help-for">Everything you have recorded, newest first.</p>
             <ul class="help-steps">
-              <li data-i18n>Type in the search box to find records by note, category or tag.</li>
-              <li data-i18n-html>Open <strong>Advanced filters</strong> to narrow by date range, expense or revenue, category, amount or tag.</li>
-              <li data-i18n-html>Tap <strong>Edit</strong> to change a record, <strong>Delete</strong> to remove it (you get a few seconds to undo), or the paperclip to see its receipt photos.</li>
-              <li data-i18n-html><strong>Export CSV</strong> downloads the records currently shown, for Excel or Google Sheets.</li>
+              <li data-i18n>Type in the search box to find records by note, category, tag or amount, for example 12.50.</li>
+              <li data-i18n-html>Tap <strong>Filter</strong> to narrow by date, expense or revenue, category, amount or tag.</li>
+              <li data-i18n>Tap a record to change it, look at its photos or delete it (you get a few seconds to undo).</li>
+              <li data-i18n-html><strong>Export</strong> saves the records currently shown as a CSV file, for Excel or Google Sheets.</li>
             </ul>
-            <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="records">Open Record List</button>
+            <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="records">Open Records</button>
           </article>
           <article class="help-card" id="help-budget">
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-landmark"></use></svg>Budget</h3>
             <p data-i18n class="help-for">Create categories and give each one a spending limit.</p>
             <ul class="help-steps">
-              <li data-i18n>Add a category (for example Food) with a budget for the month, the year, or with no time limit.</li>
-              <li data-i18n>Each card shows what you spent, what came in and how much of the budget is left. It turns orange at 80% and red when you go over.</li>
-              <li data-i18n>Tap a card to see every record in that category. Use the month picker to look at another month.</li>
-              <li data-i18n>Leave the budget at 0 if you only want to group records without a limit.</li>
+              <li data-i18n-html>Tap <strong>Add category</strong> (for example Food) and give it a budget for the month, the year, or with no time limit.</li>
+              <li data-i18n>At the top you see what is left of all monthly budgets together, and how much that is a day. Below that, what is left of each one: the bar turns orange at 80% and red when you go over.</li>
+              <li data-i18n-html>Tap a budget to see its records. <strong>Edit budget</strong> there changes or deletes it. The arrows go to another month.</li>
+              <li data-i18n>Leave the budget empty if you only want to group records without a limit.</li>
             </ul>
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="budget">Open Budget</button>
           </article>
           <article class="help-card" id="help-stats">
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>Statistics</h3>
-            <p data-i18n class="help-for">Totals and a category breakdown for any week, month or year.</p>
+            <p data-i18n class="help-for">Where your money goes, for any week, month or year.</p>
             <ul class="help-steps">
-              <li data-i18n>Choose Weekly, Monthly or Yearly, pick the date, and read the chart and the table below it.</li>
-              <li data-i18n>The trend line compares this period with the previous one.</li>
-              <li data-i18n>For the current month you also get a projection: your daily average and where the month is heading.</li>
+              <li data-i18n>Choose Week, Month or Year at the top; the arrows go back and forth. The percentages compare with the period before.</li>
+              <li data-i18n-html><strong>Side by side</strong> shows the latest six periods. Tap one to go to it.</li>
+              <li data-i18n-html><strong>Where your money went</strong> lists your categories, the largest first. Tap one to see it in the periods before, and its records.</li>
+              <li data-i18n>For a month, a calendar shows what each day cost: tap a day to see its records. For the current month you also see where it is heading.</li>
             </ul>
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="stats">Open Statistics</button>
-          </article>
-          <article class="help-card" id="help-insights">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-bulb"></use></svg>Insights</h3>
-            <p data-i18n class="help-for">Short, automatic observations about your spending.</p>
-            <ul class="help-steps">
-              <li data-i18n>Open the view and read the list. It follows your records as you add them.</li>
-              <li data-i18n>Insights compare this month with last month, point out categories close to their budget, and spot weekend versus weekday habits.</li>
-            </ul>
-            <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="insights">Open Insights</button>
           </article>
           <article class="help-card" id="help-dashboard">
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg>Dashboard</h3>
             <p data-i18n class="help-for">Your month at a glance, on one screen.</p>
             <ul class="help-steps">
-              <li data-i18n>The top cards show this month's expense, revenue and the difference.</li>
+              <li data-i18n>At the top: what you spent this month, what came in, and what is left of your budgets.</li>
+              <li data-i18n-html><strong>Budgets to watch</strong> are nearly used up, over, or heading there. Tap one to see its records.</li>
               <li data-i18n-html><strong>Upcoming</strong> lists what is due in the next 14 days: subscription renewals, debts, and recurring bills or income. Red means overdue. Tap a row to open it.</li>
-              <li data-i18n-html><strong>Salary Allocation</strong> compares this month's income with the total of your monthly budgets.</li>
-              <li data-i18n>Further down: this month versus last month, a cashflow chart, a spending heatmap (tap a day for details) and category trends.</li>
             </ul>
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="dashboard">Open Dashboard</button>
           </article>
@@ -1334,9 +1095,9 @@
           <article class="help-card" id="help-extras">
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg>Handy things</h3>
             <ul class="help-steps">
-              <li data-i18n-html><strong>Quick add:</strong> the purple <strong>+</strong> button (or the N key) jumps to Add Record. Press <strong>/</strong> to search records.</li>
+              <li data-i18n-html><strong>Quick add:</strong> the <strong>+</strong> button (or the N key) opens Add Record. Press <strong>/</strong> to search records.</li>
               <li data-i18n-html><strong>Assistant:</strong> the microphone button opens a chat. Type or speak to add records, for example "lunch 12, coffee 5 yesterday" or "今天吃鸡饭18块", or to ask, for example "how much on food last month". A date like 5/3 is read as day/month.</li>
-              <li data-i18n-html><strong>Receipts:</strong> attach photos when adding a record; the paperclip on a record opens them.</li>
+              <li data-i18n-html><strong>Receipts:</strong> attach photos when adding a record. To see them later, tap the record, then <strong>Photos</strong>.</li>
               <li data-i18n-html><strong>Undo:</strong> after you save a record or delete something, an Undo button appears for a few seconds.</li>
               <li data-i18n-html><strong>Offline:</strong> an Offline badge appears in the header when there is no connection. Keep using the app; changes sync when you are back online.</li>
               <li data-i18n-html><strong>Dark mode:</strong> the moon or sun button in the header switches the theme.</li>
@@ -1348,89 +1109,104 @@
       </div> <!-- .view-container -->
       </div>
 
-      <!-- Budget Records Modal -->
+      <!-- A budget's records -->
       <div id="budgetRecordsModal" class="edit-modal-overlay" hidden>
         <div class="edit-modal budget-records-modal" role="dialog" aria-modal="true" aria-labelledby="budgetRecordsTitle" aria-describedby="budgetRecordsMeta">
           <div class="edit-modal-header">
-            <div class="stack-compact budget-records-header">
-              <h3 data-i18n id="budgetRecordsTitle">Budget Records</h3>
+            <div>
+              <h3 id="budgetRecordsTitle"></h3>
               <div id="budgetRecordsMeta" class="muted small"></div>
             </div>
+            <button id="editCategoryBtn" class="btn btn-secondary btn-small end" type="button"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-edit"></use></svg><span data-i18n>Edit budget</span></button>
             <button id="closeBudgetRecordsModal" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
           </div>
-          <div id="budgetRecordsSummary" class="budget-records-summary"></div>
-          <div class="budget-records-filters">
-            <input id="budgetRecordsSearch" class="search" type="search" placeholder="Search by note or date…" />
-            <div class="budget-records-date-filter">
-              <input id="budgetRecordsDateFilter" type="date" min="1900-01-01" max="2100-12-31" title="Filter by date" />
-              <button data-i18n id="budgetRecordsClearDate" class="btn btn-secondary btn-small" type="button">Clear</button>
+          <div class="stack">
+            <div id="budgetRecordsSummary"></div>
+            <div class="search-row">
+              <input id="budgetRecordsSearch" class="search" type="search" placeholder="Note, date or amount…" />
+              <label class="btn btn-secondary date-btn"><svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg><span id="budgetRecordsDay"></span><input id="budgetRecordsDateFilter" type="date" min="1900-01-01" max="2100-12-31" title="Filter by date" aria-label="Filter by date" /></label>
+              <button id="budgetRecordsClearDate" class="btn btn-secondary" type="button" title="Clear" aria-label="Clear" hidden><svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg></button>
             </div>
-          </div>
-          <div class="table-wrap budget-records-table-wrap">
-            <table class="table" aria-label="Budget records table">
-              <thead>
-                <tr>
-                  <th data-i18n>Date</th>
-                  <th data-i18n>Type</th>
-                  <th data-i18n class="right">Amount</th>
-                  <th data-i18n>Note</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody id="budgetRecordsTbody"></tbody>
-            </table>
-          </div>
-          <div class="pager" aria-label="Budget records pagination">
-            <div id="budgetRecordsPageInfo" class="muted small"></div>
-            <div class="pager-actions">
-              <button data-i18n id="budgetRecordsPrevBtn" class="btn btn-secondary" type="button">Prev</button>
-              <button data-i18n id="budgetRecordsNextBtn" class="btn btn-secondary" type="button">Next</button>
-            </div>
+            <div id="budgetRecordsList"></div>
           </div>
         </div>
       </div>
 
-      <!-- Edit Transaction Modal -->
-      <div id="editTxModal" class="edit-modal-overlay" hidden>
-        <div class="edit-modal" role="dialog" aria-modal="true" aria-label="Edit Record">
+      <!-- The records of a day, from the calendar in Statistics -->
+      <div id="dayDetailModal" class="edit-modal-overlay" hidden>
+        <div class="edit-modal" role="dialog" aria-modal="true" aria-labelledby="dayDetailTitle">
           <div class="edit-modal-header">
-            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>Edit Record</h3>
-            <button id="closeEditModal" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
+            <div>
+              <h3 id="dayDetailTitle"></h3>
+              <div id="dayDetailSummary" class="muted small"></div>
+            </div>
+            <button id="closeDayDetail" class="btn btn-secondary btn-small end" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
           </div>
-          <form id="editTxForm" class="stack" autocomplete="off" novalidate>
+          <div id="dayDetailList" class="rec-group"></div>
+        </div>
+      </div>
+
+      <!-- A category and its budget: add, change or delete -->
+      <div id="categoryModal" class="edit-modal-overlay" hidden>
+        <div class="edit-modal" role="dialog" aria-modal="true" aria-labelledby="categoryModalTitle">
+          <div class="edit-modal-header">
+            <h3 id="categoryModalTitle"></h3>
+            <button id="closeCategoryModal" class="btn btn-secondary btn-small end" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
+          </div>
+          <form id="categoryForm" class="stack" autocomplete="off">
             <label class="field">
-              <span data-i18n>Category</span>
-              <select id="editTxCategory" required></select>
+              <span data-i18n>Name</span>
+              <input id="categoryName" type="text" placeholder="e.g., Food" required maxlength="32" />
             </label>
-            <div class="grid-2">
+            <div class="grid-2 two">
               <label class="field">
-                <span data-i18n>Type</span>
-                <select id="editTxType" required>
-                  <option data-i18n value="expense">Expense</option>
-                  <option data-i18n value="revenue">Revenue</option>
+                <span data-i18n>Budget</span>
+                <input id="categoryBudget" type="number" inputmode="decimal" placeholder="No limit" min="0" step="0.01" />
+              </label>
+              <label class="field">
+                <span data-i18n>Period</span>
+                <select id="categoryPeriod" required>
+                  <option data-i18n value="month" selected>Monthly</option>
+                  <option data-i18n value="year">Yearly</option>
+                  <option data-i18n value="lifetime">Lifetime</option>
                 </select>
               </label>
-              <label class="field">
-                <span data-i18n>Amount</span>
-                <input id="editTxAmount" type="text" inputmode="numeric" placeholder="0.00" required autocomplete="off" />
-              </label>
             </div>
-            <label class="field">
-              <span data-i18n>Note</span>
-              <input id="editTxNote" type="text" placeholder="e.g., eat" maxlength="80" />
+            <div id="categoryBudgetHint" class="muted small"></div>
+            <div class="form-actions">
+              <button data-i18n id="categorySubmitBtn" class="btn" type="submit">Save</button>
+              <button data-i18n id="deleteCategoryBtn" class="btn btn-danger" type="button" hidden>Delete</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- A record: change it, look at its photos or delete it -->
+      <div id="editTxModal" class="edit-modal-overlay" hidden>
+        <div class="edit-modal" role="dialog" aria-modal="true" aria-label="Edit Record">
+          <form id="editTxForm" class="stack" autocomplete="off" novalidate>
+            <div class="edit-modal-header">
+              <h3 data-i18n>Edit Record</h3>
+              <fieldset id="editTxType" class="segmented" aria-label="Type">
+                <label><input type="radio" name="editTxType" value="expense" checked /><span data-i18n>Expense</span></label>
+                <label><input type="radio" name="editTxType" value="revenue" /><span data-i18n>Revenue</span></label>
+              </fieldset>
+              <button id="closeEditModal" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
+            </div>
+            <label class="amount-field">
+              <span class="amount-symbol" data-currency aria-hidden="true"></span>
+              <input id="editTxAmount" type="text" inputmode="numeric" placeholder="0.00" aria-label="Amount" required autocomplete="off" />
             </label>
-            <label class="field">
-              <span data-i18n>Tags <span data-i18n class="muted small">(comma-separated)</span></span>
-              <input id="editTxTags" type="text" placeholder="e.g., work, urgent" maxlength="80" />
-            </label>
-            <label class="field">
-              <span data-i18n>Date</span>
-              <input id="editTxDate" type="date" min="1900-01-01" max="2100-12-31" required />
-            </label>
+            <fieldset id="editTxCategory" class="chips" aria-label="Category"></fieldset>
+            <div class="form-rows">
+              <label class="form-row"><span data-i18n>Note</span><input id="editTxNote" type="text" placeholder="e.g., eat" maxlength="80" /></label>
+              <label class="form-row"><span data-i18n>Date</span><input id="editTxDate" type="date" min="1900-01-01" max="2100-12-31" required /></label>
+              <label class="form-row"><span data-i18n>Tags</span><input id="editTxTags" type="text" placeholder="e.g., work, urgent" maxlength="80" /></label>
+            </div>
             <div id="editTxError" class="form-error small" role="alert" hidden></div>
-            <div class="row wrap">
+            <div class="form-actions">
               <button data-i18n id="editTxSaveBtn" class="btn" type="submit">Save</button>
-              <button data-i18n id="editTxCancelBtn" class="btn btn-secondary" type="button">Cancel</button>
+              <button id="editTxPhotosBtn" class="btn btn-secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-paperclip"></use></svg><span data-i18n>Photos</span><b id="editTxPhotoCount" class="count-badge" hidden></b></button>
               <button data-i18n id="editTxDeleteBtn" class="btn btn-danger" type="button">Delete</button>
             </div>
           </form>
@@ -1498,30 +1274,18 @@
         <img id="receiptLightboxImg" alt="Receipt full view" />
       </div>
 
-      <!-- Day Detail Modal -->
-      <div id="dayDetailModal" class="edit-modal-overlay" hidden>
-        <div class="edit-modal" role="dialog" aria-modal="true" aria-labelledby="dayDetailTitle">
-          <div class="edit-modal-header">
-            <h3 data-i18n id="dayDetailTitle"><svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg>Day</h3>
-            <button id="closeDayDetail" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
-          </div>
-          <div id="dayDetailSummary" class="day-detail-summary"></div>
-          <div id="dayDetailList" class="day-detail-list"></div>
-        </div>
-      </div>
-
     </main>
 
+    <!-- Phones: the pages used most, one tap away. The others are in the menu. -->
+    <nav id="tabbar" class="tabbar" aria-label="Main pages" hidden>
+      <button type="button" class="tab" data-view="dashboard"><svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg><span data-i18n>Dashboard</span></button>
+      <button type="button" class="tab" data-view="records"><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg><span data-i18n>Records</span></button>
+      <button type="button" class="tab tab-add" data-view="record"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg><span data-i18n>Add Record</span></button>
+      <button type="button" class="tab" data-view="budget"><svg class="icon" aria-hidden="true"><use href="#i-landmark"></use></svg><span data-i18n>Budget</span></button>
+      <button type="button" class="tab" data-view="stats"><svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg><span data-i18n>Statistics</span></button>
+    </nav>
+
     <!-- Voice / Text Assistant -->
-    <button id="assistantFab" class="assistant-fab" type="button" title="Voice assistant" hidden>
-      <span class="fab-icon"><svg class="icon" aria-hidden="true"><use href="#i-mic"></use></svg></span>
-    </button>
-
-    <!-- Quick Add (jump to Add Record from any view) -->
-    <button id="quickAddFab" class="quick-add-fab" type="button" title="Quick add record (N)" hidden aria-label="Quick add record">
-      <span class="fab-icon"><svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg></span>
-    </button>
-
     <div id="assistantPanel" class="assistant-panel" hidden>
       <div class="assistant-header">
         <div data-i18n class="assistant-title"><svg class="icon" aria-hidden="true"><use href="#i-chat"></use></svg>Smart Assistant</div>
@@ -1545,19 +1309,8 @@
       <div id="reportPage" class="report-page"></div>
     </div>
 
-    <script type="module" src="./js/boot.js?v=11"></script>
-    <script type="module" src="./app.js?v=35"></script>
-    <script>
-      // Desktop sidebar close – inline fallback
-      document.addEventListener("DOMContentLoaded", () => {
-        const closeBtn = document.getElementById("closeSidebar");
-        if (closeBtn) {
-          closeBtn.addEventListener("click", () => {
-            document.body.classList.add("sidebar-collapsed");
-          });
-        }
-      });
-    </script>
+    <script type="module" src="./js/boot.js?v=12"></script>
+    <script type="module" src="./app.js?v=36"></script>
     <script>
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./sw.js").catch(() => {});

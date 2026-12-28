@@ -1,6 +1,6 @@
 // Signing in and out: nothing of one account is left for the next, what goes wrong is said
 // in the interface's language, and the app starts in a browser that blocks storage.
-import { appTests, docs, signInAs, reopen, SLOW_PHOTOS, view, settle, U, ts, cat, PNG } from "./lib.mjs";
+import { appTests, docs, signInAs, reopen, SLOW_PHOTOS, view, addForm, editCategory, settle, U, ts, cat, PNG } from "./lib.mjs";
 
 const app = appTests();
 const RM = [U + "settings/preferences", { currencySymbol: "RM" }];
@@ -11,7 +11,9 @@ const authError = (page) => page.evaluate(() => { const el = document.getElement
 const appError = (page) => page.evaluate(() => { const el = document.getElementById("appError"); return el.hidden ? "" : document.getElementById("appErrorText").textContent; });
 const signedOut = (page) => page.evaluate(() => !document.getElementById("authCard").hidden && document.getElementById("appContent").hidden);
 const calls = (page) => page.evaluate(() => (window.__authCalls || []).join());
-const VIEWS = ["records", "budget", "stats", "dashboard", "goals", "targets", "debts", "subscriptions", "recurring", "settings", "insights", "record"];
+const VIEWS = ["records", "budget", "stats", "dashboard", "goals", "targets", "debts", "subscriptions", "recurring", "settings", "record"];
+// On a phone signing out is in the menu.
+const signOut = async (page) => { await page.click("#menuBtn"); await page.click("#menuSignOutBtn"); };
 
 // Everything on the page that says `word`: drawn, typed or only in the markup.
 const traces = (page, word) => page.evaluate((w) => {
@@ -43,13 +45,14 @@ async function aliceAtWork(page) {
   for (const name of VIEWS) { await view(page, name); await settle(page, 60); }
   await page.fill("#txNote", "Alice draft");
   await page.setInputFiles("#txReceiptInput", { name: "alice.png", mimeType: "image/png", buffer: PNG }); await settle(page, 300);
-  await view(page, "goals"); await page.click('[data-action="open-contribute"]'); await page.fill('.goal-contrib-form [name="note"]', "Alice bonus"); await page.fill("#goalName", "Alice boat");
+  await addForm(page, "goals"); await page.click('[data-action="open-contribute"]'); await page.fill('.goal-contrib-form [name="note"]', "Alice bonus"); await page.fill("#goalName", "Alice boat");
   await view(page, "targets"); await page.click('[data-action="edit-target"]'); await page.fill("#targetCurrentAge", "33");
-  await view(page, "debts"); await page.fill("#debtPerson", "Alice's cousin");
-  await view(page, "budget"); await page.click('[data-action="edit-category"][data-id="a1"]');
+  await addForm(page, "debts"); await page.fill("#debtPerson", "Alice's cousin");
+  await view(page, "budget"); await editCategory(page, "a1"); await page.fill("#categoryName", "Alice food 2");
+  await view(page, "stats"); await page.click(".spend-row"); await page.click('[data-date="2026-10-05"]'); await settle(page, 200);
   await view(page, "records"); await page.fill("#searchInput", "alice d"); await settle(page, 400);
-  await view(page, "insights"); await settle(page, 200);
-  await page.click("#assistantFab"); await settle(page, 300);
+  await page.click(".rec:visible"); await settle(page, 300); await page.click("#closeEditModal");
+  await page.click("#assistantBtn"); await settle(page, 300);
   await page.fill("#assistantInput", "Alice lunch 5"); await page.click("#assistantSendBtn"); await page.fill("#assistantInput", "Alice again"); await settle(page, 200);
 }
 
@@ -63,17 +66,18 @@ async function bobSeesOnlyHisOwn(page, check) {
   }
   check("no currency of hers in Settings", (await page.inputValue("#currencySymbolInput")) === "", await page.inputValue("#currencySymbolInput"));
   check("nor her age", (await page.inputValue("#targetCurrentAge")) === "", await page.inputValue("#targetCurrentAge"));
-  await view(page, "budget");
-  check("a new category, not a change to hers", (await page.textContent("#categorySubmitBtn")).trim() === "Add category");
+  await addForm(page, "budget");
+  check("a new category, not a change to hers", (await page.textContent("#categoryModalTitle")) === "Add category" && (await page.inputValue("#categoryName")) === "", await page.inputValue("#categoryName"));
+  await page.click("#closeCategoryModal");
   await view(page, "records"); await settle(page, 80);
-  check("his own records are there", /Bob tea/.test(await page.textContent("#txTbody")));
+  check("his own records are there", /Bob tea/.test(await page.textContent("#recordList")), await page.textContent("#recordList"));
 }
 
 app("signing out leaves nothing for the next account, on screen or in a form", { seed: [...ALICE, ...BOBS] }, async (page, check) => {
   await aliceAtWork(page);
   await page.click("#closeAssistant");
   const loaded = page.waitForEvent("load", { timeout: 5000 });
-  await page.click("#signOutBtn");
+  await signOut(page);
   await loaded; await settle(page, 300);
   check("the sign-in form is there, and empty", (await signedOut(page)) && (await page.inputValue("#authEmail")) === "" && (await page.inputValue("#authPassword")) === "");
   const left = await traces(page, "alice");
@@ -98,11 +102,11 @@ app("another account signing in from another tab: this one starts over for it", 
 app("signing out offline asks first: what isn't sent yet would wait for this account to come back", { seed: [RM, cat("c1", "Food")] }, async (page, check) => {
   await page.evaluate(() => { window.__OFFLINE = true; window.__notify(); window.__before = true; });
   await page.fill("#txAmount", "12"); await page.keyboard.press("Enter"); await settle(page, 300);
-  await page.click("#signOutBtn"); await settle(page, 1900);
+  await signOut(page); await settle(page, 1900);
   check("asks", /haven't reached the server yet/.test(await page.textContent("#confirmText")) && (await page.isVisible("#confirmToast")), await page.textContent("#confirmText"));
   await page.click("#confirmNoBtn"); await settle(page, 200);
-  check("no: still signed in, and can be tapped again", !(await signedOut(page)) && (await page.isEnabled("#signOutBtn")) && (await page.evaluate(() => window.__before)));
-  await page.click("#signOutBtn"); await settle(page, 1900);
+  check("no: still signed in, and can be tapped again", !(await signedOut(page)) && (await page.isEnabled("#menuSignOutBtn")) && (await page.evaluate(() => window.__before)));
+  await signOut(page); await settle(page, 1900);
   const loaded = page.waitForEvent("load", { timeout: 5000 });
   await page.click("#confirmYesBtn"); await loaded; await settle(page, 300);
   check("yes: signed out", await signedOut(page));
@@ -113,7 +117,7 @@ app("signing out: a photo just picked still gets to its record, a record that is
   init: `${SLOW_PHOTOS}; addEventListener("pagehide", () => sessionStorage.setItem("writes", JSON.stringify(window.__writes)));`,
 }, async (page, check) => {
   const form = () => page.evaluate(() => txAmount.value + txNote.value + document.querySelectorAll("#txReceiptPreview .receipt-thumb").length);
-  const leave = async () => { const loaded = page.waitForEvent("load", { timeout: 5000 }); await page.click("#signOutBtn"); await loaded; await settle(page, 300); };
+  const leave = async () => { const loaded = page.waitForEvent("load", { timeout: 5000 }); await signOut(page); await loaded; await settle(page, 300); };
   await page.setInputFiles("#txReceiptInput", { name: "receipt.png", mimeType: "image/png", buffer: PNG });
   await page.fill("#txAmount", "12"); await page.click("#txSubmitBtn");
   await page.fill("#txNote", "half a record");
@@ -240,5 +244,5 @@ app("records that can't be loaded: says so instead of showing an empty book, and
   check("the launch screen didn't wait for them", await page.evaluate(() => document.documentElement.classList.contains("splash-leaving") || !document.getElementById("splash")));
   await page.evaluate(() => { window.__LISTEN_ERRORS = {}; }); await settle(page, 600);
   await view(page, "records"); await settle(page, 100);
-  check("there once it works again", /noodles/.test(await page.textContent("#txTbody")));
+  check("there once it works again", /noodles/.test(await page.textContent("#recordList")));
 });

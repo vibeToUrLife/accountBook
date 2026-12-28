@@ -1,6 +1,6 @@
-// What the app works out from the records: budgets and their alerts, Statistics, Insights,
-// the Dashboard and the monthly report.
-import { appTests, view, settle, resume, U, ts, cat } from "./lib.mjs";
+// What the app works out from the records: budgets and their alerts, Statistics, the
+// Dashboard and the monthly report.
+import { appTests, view, addForm, pick, picked, openRecord, editCategory, settle, resume, U, ts, cat } from "./lib.mjs";
 
 const app = appTests();
 const RM = [U + "settings/preferences", { currencySymbol: "RM" }];
@@ -14,7 +14,7 @@ const text = async (page, selector) => (await page.locator(selector).innerText()
 const all = (page, selector) => page.$$eval(selector, (els) => els.map((el) => el.textContent.replace(/\s+/g, " ").trim()));
 const add = async (page, amount, categoryId) => {
   await view(page, "record");
-  if (categoryId) await page.selectOption("#txCategory", categoryId);
+  if (categoryId) await pick(page, "#txCategory", categoryId);
   await page.fill("#txAmount", amount); await page.keyboard.press("Enter"); await settle(page, 250);
 };
 
@@ -35,11 +35,12 @@ app("budget alerts are about this month, whichever month the Budget page shows",
   ...ALERTS, seed: [RM, monthly("c1", "Food", 100), tx("c1", 130, "2026-09-12"), tx("c1", 20, "2026-10-12")],
 }, async (page, check) => {
   await view(page, "budget"); await page.fill("#budgetMonth", "2026-09"); await settle(page, 100);
-  check("September was over", /OVER BY RM30\.00/i.test(await text(page, "#categoryTbody")), await text(page, "#categoryTbody"));
+  check("September was over", (await text(page, "#budgetList")) === "Food Over by RM30.00 RM130.00 / RM100.00 130%", await text(page, "#budgetList"));
   await add(page, "5.00");
   check("no alert about September", (await alerts(page)) === "", await alerts(page));
   await view(page, "dashboard"); await settle(page, 100);
-  check("nothing to worry about in October", (await text(page, "#dashBudgetAlerts")) === "All budgets are on track.", await text(page, "#dashBudgetAlerts"));
+  check("nothing to worry about in October", await page.isHidden("#dashAlertsBox"), await text(page, "#dashBudgetAlerts"));
+  check("and what is left is October's", (await text(page, "#dashMonth .budget-row")).startsWith("RM75.00 left in your budgets"), await text(page, "#dashMonth .budget-row"));
 });
 
 app("an alert comes once for each budget, not at every launch", {
@@ -50,7 +51,7 @@ app("an alert comes once for each budget, not at every launch", {
   check("second launch: nothing new", (await alerts(page)) === "", await alerts(page));
   await add(page, "2.00");
   check("nor with another record", (await alerts(page)) === "");
-  await view(page, "budget"); await page.click('[data-action="edit-category"]'); await page.fill("#categoryBudget", "150"); await page.click("#categorySubmitBtn"); await settle(page, 250);
+  await view(page, "budget"); await editCategory(page, "c1"); await page.fill("#categoryBudget", "150"); await page.click("#categorySubmitBtn"); await settle(page, 250);
   check("the budget raised to 150: 88% of that is worth a warning", (await alerts(page)) === "Budget warning: Food: 88% of budget used (RM132.00 / RM150.00)", await alerts(page));
   await add(page, "20.00");
   check("and it is over again", /^Budget exceeded: Food: RM152\.00 \/ RM150\.00/.test(await alerts(page)));
@@ -63,14 +64,15 @@ app("yearly and lifetime budgets are watched too", {
   const sent = await alerts(page);
   check("alerts", /Budget exceeded: Travel · Yearly: RM1500\.00 \/ RM1000\.00/.test(sent) && /Budget warning: Course · Lifetime: 85% of budget used/.test(sent) && !/Food/.test(sent), sent);
   await view(page, "dashboard"); await settle(page, 100);
-  const lines = await all(page, "#dashBudgetAlerts .dash-alert-item");
-  check("Dashboard", lines.join(" | ") === "Travel · Yearly: RM1500.00 / RM1000.00 — Over by RM500.00 | Course · Lifetime: RM340.00 / RM400.00 — 85% used", lines.join(" | "));
-  await view(page, "insights"); await settle(page, 100);
-  const insights = await text(page, "#insightsContent");
-  check("Insights", /Travel · Yearly Over by RM500\.00/.test(insights) && /Course · Lifetime 85% used/.test(insights), insights);
+  const lines = await all(page, "#dashBudgetAlerts .rec");
+  check("Dashboard", lines.join(" | ") === "Travel · Yearly RM1500.00 / RM1000.00 Over by RM500.00 | Course · Lifetime RM340.00 / RM400.00 85% used", lines.join(" | "));
+  await view(page, "budget"); await settle(page, 100);
+  const groups = await all(page, "#budgetList .budget-group");
+  check("Budget: a group for each kind, the month's first", groups.map((g) => g.split(" ")[0]).join() === "Monthly,Yearly,Lifetime", groups.join(" | "));
+  check("the sum is the month's alone", /^Left to spend in October RM490\.00 RM10\.00 \/ RM500\.00 2%/.test(await text(page, "#budgetSummary")), await text(page, "#budgetSummary"));
 });
 
-app("a budget card opens with a tap, also when the finger moves a little", { seed: [RM, monthly("c1", "Food", 100)] }, async (page, check) => {
+app("a budget opens with a tap, also when the finger moves a little", { seed: [RM, monthly("c1", "Food", 100)] }, async (page, check) => {
   await view(page, "budget");
   // What a phone sends for a tap that wobbles by 2 px. (Playwright's own tap never moves.)
   const tap = (selector) => page.evaluate((s) => {
@@ -81,26 +83,64 @@ app("a budget card opens with a tap, also when the finger moves a little", { see
     }
     target.click();
   }, selector);
-  await tap(".budget-card-name");
-  check("the card", await page.isVisible("#budgetRecordsModal"));
-  await page.click("#closeBudgetRecordsModal");
-  await tap('[data-action="edit-category"]');
+  await tap(".budget-row");
+  check("its records", await page.isVisible("#budgetRecordsModal"));
+  await tap("#editCategoryBtn");
   check("its Edit button", (await page.inputValue("#categoryName")) === "Food");
 });
 
 app("99.6% of a budget isn't all of it", { seed: [RM, monthly("c1", "Food", 1000), tx("c1", 996, "2026-10-12")] }, async (page, check) => {
   await view(page, "budget");
-  check("the card", /99% used/i.test(await text(page, ".budget-badge")) && (await text(page, ".budget-progress-label")) === "99%", await text(page, "#categoryTbody"));
+  check("4 are left", (await text(page, "#budgetList")) === "Food RM4.00 left RM996.00 / RM1000.00 99%", await text(page, "#budgetList"));
 });
 
 app("29 of 100 is 29%, and 110 of 100 is 110%", {
   seed: [RM, monthly("c1", "Food", 100), tx("c1", 29, "2026-10-12"), monthly("c2", "Fun", 100), tx("c2", 110, "2026-10-12"), monthly("c3", "Rent", 90), tx("s", 1000, "2026-10-01", { type: "revenue" })],
 }, async (page, check) => {
   await view(page, "budget");
-  const shares = await all(page, ".budget-progress-label");
-  check("the cards", shares.join() === "29%,110%,0%", shares.join());
-  await view(page, "dashboard");
-  check("290 of an income of 1000", (await text(page, "#allocNote")).startsWith("29% of income budgeted"), await text(page, "#allocNote"));
+  const shares = await all(page, "#budgetList .budget-line.small > :last-child");
+  check("each budget", shares.join() === "29%,110%,0%", shares.join());
+  const together = await text(page, "#budgetSummary");
+  check("290 together, of an income of 1000", /RM151\.00 RM139\.00 \/ RM290\.00 47%/.test(together) && /RM710\.00 of the month's income isn't in any budget\./.test(together), together);
+});
+
+app("the Budget page starts with what is left of all budgets, and what that is a day", {
+  now: "2026-10-22T10:00:00+08:00",
+  seed: [RM, monthly("c1", "Food", 600), monthly("c2", "Car", 400), cat("c3", "Gifts"), tx("c1", 250.5, "2026-10-12"), tx("c2", 420, "2026-10-13"), tx("c3", 80, "2026-10-14"), tx("c1", 700, "2026-09-14"), income("c3", 900, "2026-10-01")],
+}, async (page, check) => {
+  await view(page, "budget"); await settle(page, 100);
+  const total = () => text(page, "#budgetSummary");
+  // One category over its budget eats into what is left for the others.
+  check("this month", (await total()) === "Left to spend in October RM329.50 RM670.50 / RM1000.00 67% That is RM32.95 a day for the 10 days left. Your monthly budgets are RM100.00 more than this month's income.", await total());
+  check("each, and those without a limit at the end", (await all(page, "#budgetList .budget-group")).join(" | ") === "Monthly FoodRM349.50 left RM250.50 / RM600.0041% CarOver by RM20.00 RM420.00 / RM400.00105% | No limit Gifts+RM900.00 -RM80.00", (await all(page, "#budgetList .budget-group")).join(" | "));
+  await page.click("#budgetPrevMonth"); await settle(page, 100);
+  check("the month before", (await total()) === "Left over in September RM300.00 RM700.00 / RM1000.00 70%", await total());
+  await page.click('.budget-row[data-category-id="c1"]');
+  check("its records are that month's", /2026-09-01 → 2026-09-30 · 1 record$/.test(await text(page, "#budgetRecordsMeta")), await text(page, "#budgetRecordsMeta"));
+  await page.click("#closeBudgetRecordsModal"); await page.click("#budgetNextMonth"); await page.click("#budgetNextMonth"); await settle(page, 100);
+  check("and forward", (await page.inputValue("#budgetMonth")) === "2026-11" && (await total()) === "Left over in November RM1000.00 RM0.00 / RM1000.00 0%", await total());
+});
+
+app("a category added while recording is picked, and its budget starts this month", { seed: [RM, cat("c1", "Food"), cat("c2", "Car")] }, async (page, check) => {
+  await view(page, "budget"); await page.fill("#budgetMonth", "2026-08");
+  await view(page, "record"); await page.fill("#txAmount", "45.00");
+  await page.click('[data-action="new-category"]'); await page.fill("#categoryName", "Pets"); await page.fill("#categoryBudget", "80"); await page.keyboard.press("Enter"); await page.keyboard.press("Enter"); await settle(page, 200);
+  const pets = await page.evaluate(() => [...window.__store].filter(([, c]) => c.name === "Pets").map(([path, c]) => [path.split("/").pop(), JSON.stringify(c.monthlyBudgets)]));
+  check("added once", pets.length === 1 && pets[0][1] === '{"2026-10":80}', JSON.stringify(pets));
+  check("picked, and the amount is still there", (await picked(page, "#txCategory")) === pets[0]?.[0] && (await page.inputValue("#txAmount")) === "45.00", await picked(page, "#txCategory"));
+});
+
+app("many categories: those used most are on the form, the others behind More", {
+  seed: [RM, ...Array.from({ length: 16 }, (_, i) => cat(`c${i}`, `Kind ${i}`, { createdAt: ts(`2026-08-01T00:${10 + i}:00Z`) })), ...[13, 14, 15, 15, 0].map((i, k) => tx(`c${i}`, 5, `2026-10-0${k + 1}`)), ...[12, 12, 12].map((i) => tx(`c${i}`, 5, "2026-05-01"))],
+}, async (page, check) => {
+  const shown = () => page.$$eval("#txCategory .chip", (chips) => chips.filter((c) => c.checkVisibility()).map((c) => c.textContent.trim().replace("Kind ", "")).join());
+  check("eleven, always in the same order", (await shown()) === "0,1,2,3,4,5,6,7,13,14,15", await shown());
+  await page.click('[data-action="all-categories"]');
+  check("More: all of them", (await shown()).split(",").length === 16 && !(await page.isVisible('[data-action="all-categories"]')), await shown());
+  await pick(page, "#txCategory", "c12"); await page.fill("#txAmount", "3.00"); await page.click("#txSubmitBtn"); await settle(page, 200);
+  check("after saving the short list again, with the one just used", (await shown()) === "0,1,2,3,4,5,6,12,13,14,15", await shown());
+  await view(page, "records"); await page.click("#recordList .rec"); await settle(page, 300);
+  check("a record's own category is there too", (await picked(page, "#editTxCategory")) === "c12" && (await page.isVisible('#editTxCategory .chip:has([value="c12"])')) && !(await page.isVisible('#editTxCategory .chip:has([value="c11"])')));
 });
 
 app("budget alerts the phone doesn't allow (any more) aren't said to be on", {
@@ -125,8 +165,8 @@ app("budget alerts the phone doesn't allow (any more) aren't said to be on", {
 
 // ── Statistics ──────────────────────────────────────────────────────────────
 
-const stats = async (page) => { await view(page, "stats"); await page.waitForFunction(() => window.Chart?.getChart?.("statsChart") || !document.getElementById("statsChartMessage").hidden); await settle(page, 200); };
-const chart = (page) => page.evaluate(() => { const c = window.Chart.getChart("statsChart"); return c.data.labels.map((l, i) => `${l} ${c.data.datasets[0].data[i]}`); });
+const stats = async (page, unit) => { await view(page, "stats"); if (unit) await pick(page, "#statsRange", unit); await settle(page, 100); };
+const trends = async (page) => `${await text(page, "#expenseTrend")} | ${await text(page, "#revenueTrend")}`;
 
 app("Statistics compares with the calendar month before", {
   now: "2026-11-15T10:00:00+08:00",
@@ -134,34 +174,79 @@ app("Statistics compares with the calendar month before", {
     tx("c1", 500, "2026-09-30"), tx("c1", 500, "2026-10-31"), tx("c1", 500, "2026-11-10")],
 }, async (page, check) => {
   await stats(page);
-  const trends = async () => `${await text(page, "#expenseTrend")} | ${await text(page, "#revenueTrend")}`;
-  check("November like October", (await trends()) === "→ 0% vs prev | → 0% vs prev", await trends());
+  check("November like October", (await trends(page)) === "→ 0% | → 0%" && (await text(page, "#statsCompared")) === "Percentages compare with the month before.", await trends(page));
   await page.fill("#statsMonth", "2026-10"); await settle(page, 150);
-  check("October like September", (await trends()) === "→ 0% vs prev | → 0% vs prev", await trends());
-  await page.selectOption("#statsRange", "year"); await settle(page, 150);
-  check("no records the year before", (await trends()) === "↑ new | ↑ new", await trends());
+  check("October like September", (await trends(page)) === "→ 0% | → 0%", await trends(page));
+  await page.click("#statsPrev"); await settle(page, 100);
+  check("nothing before September", (await page.inputValue("#statsMonth")) === "2026-09" && (await trends(page)) === " | " && await page.isHidden("#statsCompared"), await trends(page));
+  await stats(page, "year");
+  check("no records the year before", (await trends(page)) === " | " && await page.isHidden("#statsCompared"), await trends(page));
+});
+
+app("Statistics: the periods side by side; tapping one goes there", {
+  seed: [RM, cat("c1", "Food"), cat("c2", "Salary"), tx("c1", 100, "2026-04-03"), tx("c1", 300, "2026-06-03"), tx("c1", 200, "2026-09-03"), tx("c1", 400, "2026-10-03"), income("c2", 800, "2026-10-01"), tx("c1", 50, "2026-10-29")],
+}, async (page, check) => {
+  // [name, height of the expense column, of the income column] and which one is chosen.
+  const columns = () => page.$$eval("#statsPeriods .column", (all) => all.map((c) => `${c.classList.contains("chosen") ? "*" : ""}${c.innerText.trim()} ${[...c.querySelectorAll("i")].map((i) => parseInt(i.style.height)).join("/")}`).join(", "));
+  await stats(page);
+  check("six months, none of them left out", (await columns()) === "May 0/0, Jun 37/0, Jul 0/0, Aug 0/0, Sep 25/0, *Oct 56/100", await columns());
+  const said = await page.getAttribute("#statsPeriods .column:last-child", "aria-label");
+  check("each says what it was", said === "October: spent RM450.00, income RM800.00", said);
+  await page.click('#statsPeriods [data-from="2026-06-01"]'); await settle(page, 100);
+  check("June", (await page.inputValue("#statsMonth")) === "2026-06" && (await text(page, "#totalExpense")) === "RM300.00" && (await columns()).includes("*Jun"), await columns());
+  await page.fill("#statsMonth", "2026-04"); await settle(page, 100);
+  check("the first month has none before it to compare with", await page.isHidden("#statsPeriodsBox"), await columns());
+  await stats(page, "week");
+  check("weeks, from Monday", (await text(page, "#statsRangeLabel")) === "Oct 26 – Nov 1" && /^9\/21 \S+, .*\*10\/26 \S+$/.test(await columns()), `${await text(page, "#statsRangeLabel")} ${await columns()}`);
+  await page.click("#statsPrev"); await settle(page, 100);
+  check("the week before", (await text(page, "#statsRangeLabel")) === "Oct 19 – Oct 25" && (await text(page, "#totalExpense")) === "RM0.00", await text(page, "#statsRangeLabel"));
 });
 
 app("Statistics counts a deleted category's spending, and leaves income out of the breakdown", {
   seed: [RM, cat("c1", "Food"), cat("c2", "Salary"), cat("c3", "Shopping"), cat("c5", "Coffee"),
-    tx("c1", 300, "2026-10-03"), tx("gone", 700, "2026-10-04", { categoryName: "Travel" }), income("c2", 5000, "2026-10-01"),
+    tx("c1", 300, "2026-10-03"), tx("gone", 700, "2026-10-04", { categoryName: "Travel" }), income("c2", 5000, "2026-10-01"), tx("c1", 200, "2026-09-03"),
     tx("c3", 900, "2026-10-05"), income("c3", 850, "2026-10-06"), tx("old", 40, "2026-10-07", { categoryName: "Coffee" }), tx("c5", 10, "2026-10-08")],
 }, async (page, check) => {
   await stats(page);
-  const expected = ["Shopping 900", "Travel 700", "Food 300", "Coffee 50"];
-  check("the doughnut adds up to the total", (await chart(page)).join() === expected.join() && (await text(page, "#totalExpense")) === "RM1950.00", (await chart(page)).join());
-  const chips = await all(page, ".stats-cat-chip");
-  check("the list below is the same", chips.join() === expected.map((c) => c.replace(" ", " RM") + ".00").join(), chips.join());
-  const colours = await page.evaluate(() => {
-    const slices = window.Chart.getChart("statsChart").data.datasets[0].backgroundColor.map((c) => c.replace(" / 0.85", ""));
-    return [...document.querySelectorAll(".stats-cat-chip .cat-dot")].every((dot, i) => dot.getAttribute("style") === `background:${slices[i]}`);
-  });
-  check("in the same colours", colours);
+  const rows = await all(page, ".spend-row");
+  check("the categories add up to the total", rows.join(" | ") === "ShoppingRM900.00 46%new | TravelRM700.00 36%new | FoodRM300.00 15%↑ 50% | CoffeeRM50.00 3%new" && (await text(page, "#totalExpense")) === "RM1950.00", rows.join(" | "));
+  const bars = await page.$$eval(".spend-row .budget-bar i", (all) => all.map((bar) => parseInt(bar.style.width)).join());
+  check("the bars are as long as they should be", bars === "100,77,33,5", bars);
+
+  await page.click('.spend[data-name="Food"] .spend-row'); await settle(page, 100);
+  const months = await page.$$eval(".spend-detail .column", (all) => all.map((c) => `${c.innerText.trim()} ${c.querySelector("i").style.height}`).join());
+  check("a tap shows the category in the months before", /^Sep 6\d.*%,Oct 100%$/.test(months), months);
+  await page.click('.spend-detail [data-action="show-category"]'); await settle(page, 100);
+  check("and leads to its records of that month", (await page.evaluate(() => document.body.dataset.view)) === "records" && (await all(page, "#recordList .rec")).join() === "Food -RM300.00" && (await text(page, "#filterSummary")) === "2026-10-01 → 2026-10-31 · Expense · Food", `${await all(page, "#recordList .rec")} ${await text(page, "#filterSummary")}`);
+  await stats(page); await page.click('.spend[data-name="Travel"] .spend-row'); await page.click('.spend-detail [data-action="show-category"]'); await settle(page, 100);
+  check("also those of a deleted one", (await all(page, "#recordList .rec")).join() === "Travel -RM700.00", (await all(page, "#recordList .rec")).join());
+  await page.click("#clearFiltersBtn"); await page.fill("#searchInput", ""); await settle(page, 300);
+  check("all records again", (await page.locator("#recordList .rec").count()) === 8);
 });
 
 app("only income in a month: Statistics says there is no spending", { seed: [RM, cat("c2", "Salary"), income("c2", 5000, "2026-10-01")] }, async (page, check) => {
   await stats(page);
-  check("chart and list", (await text(page, "#statsChartMessage")) === "No expense data in this range." && (await text(page, "#statsTbody")) === "No expense data in this range.");
+  check("no categories, no calendar", (await text(page, "#statsTbody")) === "No expense data in this range." && await page.isHidden("#statsCalendarBox"), await text(page, "#statsTbody"));
+});
+
+app("the calendar: the day the rent is paid doesn't make the others pale; a day opens with its records", {
+  seed: [RM, cat("c1", "Food"), cat("c2", "Rent"), tx("c2", 1200, "2026-10-01"), tx("c1", 20, "2026-10-02", { note: "lunch" }), tx("c1", 25, "2026-10-02", { note: "dinner" }), tx("c1", 20, "2026-10-03"), tx("c1", 8, "2026-10-05"), tx("c1", 22, "2026-10-06"), income("c1", 5, "2026-10-06")],
+}, async (page, check) => {
+  await stats(page);
+  const day = (d) => page.$eval(`[data-date="2026-10-${d}"]`, (el) => `${el.className.match(/heat-(\d)/)[1]}:${el.querySelector("b").textContent}`);
+  const shades = [];
+  for (const d of ["01", "02", "03", "04", "05", "06"]) shades.push(await day(d));
+  check("shades and amounts", shades.join() === "4:1200,4:45,2:20,0:,1:8,2:22", shades.join());
+  check("the 1st is a Thursday", (await page.evaluate(() => [...document.querySelectorAll("#heatmapCalendar > *")].indexOf(document.querySelector('[data-date="2026-10-01"]')))) === 7 + 3);
+  await page.click('[data-date="2026-10-02"]'); await settle(page, 300);
+  const open = async () => `${await text(page, "#dayDetailTitle")} | ${await text(page, "#dayDetailSummary")} | ${(await all(page, "#dayDetailList .rec")).join(", ")}`;
+  check("a day", (await open()) === "Fri, October 2, 2026 | spent RM45.00 | Food lunch -RM20.00, Food dinner -RM25.00", await open());
+  await openRecord(page, await page.$eval("#dayDetailList .rec", (el) => el.dataset.id));
+  await page.fill("#editTxAmount", "5.00"); await page.click("#editTxSaveBtn"); await settle(page, 300);
+  check("a record changed there: the day and the calendar follow", (await open()).includes("spent RM30.00") && (await day("02")) === "3:30", `${await open()} ${await day("02")}`);
+  await page.click("#closeDayDetail");
+  await stats(page, "year");
+  check("only a month has one", await page.isHidden("#statsCalendarBox"));
 });
 
 app("rent due later this month is counted once, not every day", {
@@ -170,30 +255,37 @@ app("rent due later this month is counted once, not every day", {
 }, async (page, check) => {
   await stats(page);
   check("Statistics", (await text(page, "#dailyAvgExpense")) === "RM50.00" && (await text(page, "#projectedExpense")) === `~RM${60 + 20 * 28 + 1200 + 90}.00`, `${await text(page, "#dailyAvgExpense")} ${await text(page, "#projectedExpense")}`);
-  await view(page, "insights"); await settle(page, 100);
-  check("Insights", /spend about RM1910\.00 by month-end \(RM50\.00 a day so far\)/.test(await text(page, "#insightsContent")), await text(page, "#insightsContent"));
+  await page.click("#statsPrev"); await settle(page, 50);
+  check("only for the current month", await page.isHidden("#projectionRow"));
   await view(page, "dashboard"); await settle(page, 100);
-  const lines = () => all(page, "#dashBudgetAlerts > div");
-  check("Dashboard: rent isn't going over", (await lines()).join() === "Rent: RM1200.00 / RM1300.00 — 92% used", (await lines()).join(" | "));
+  const lines = () => all(page, "#dashBudgetAlerts .rec");
+  check("Dashboard: rent isn't going over", (await lines()).join() === "Rent RM1200.00 / RM1300.00 92% used", (await lines()).join(" | "));
   await add(page, "15.00", "c1");
   await view(page, "dashboard"); await settle(page, 100);
-  check("food is, and says when", (await lines()).includes("Food: at this rate you'll spend ~RM775.00 (budget RM700.00) — likely over around day 29."), (await lines()).join(" | "));
+  check("food is, and says when", (await lines()).includes("Food at this rate ~RM775.00 of RM700.00 over around day 29"), (await lines()).join(" | "));
 });
 
-app("the day before a month's last: 1 day left", { now: "2026-10-30T10:00:00+08:00", seed: [RM, cat("c1", "Food"), tx("c1", 20, "2026-10-01")] }, async (page, check) => {
+app("the day before a month's last: 1 day left", { now: "2026-10-30T10:00:00+08:00", seed: [RM, cat("c1", "Food", { budget: 100 }), tx("c1", 20, "2026-10-01")] }, async (page, check, { ctx }) => {
   await stats(page);
   check("singular", (await text(page, "#daysLeft")) === "1 day", await text(page, "#daysLeft"));
+  await view(page, "budget"); await settle(page, 50);
+  check("today counts for the budgets", /RM40\.00 a day for the 2 days left/.test(await text(page, "#budgetSummary")), await text(page, "#budgetSummary"));
+  await ctx.clock.setFixedTime(new Date("2026-10-31T10:00:00+08:00")); await resume(page); await settle(page, 200);
+  check("the last day", /It's the last day of the month\./.test(await text(page, "#budgetSummary")), await text(page, "#budgetSummary"));
 });
 
-app("yearly Statistics without any records is about this year", { seed: [RM] }, async (page, check) => {
-  await view(page, "stats"); await page.selectOption("#statsRange", "year"); await settle(page, 150);
-  check("range", (await text(page, "#statsRangeLabel")) === "Year range: 2026-01-01 → 2026-12-31", await text(page, "#statsRangeLabel"));
+app("yearly Statistics without any records is about this year", { seed: [RM, cat("c1", "Food")] }, async (page, check) => {
+  await stats(page, "year");
+  check("this year", (await page.inputValue("#statsYear")) === "2026" && (await text(page, "#totalExpense")) === "RM0.00", await page.inputValue("#statsYear"));
   await add(page, "9.00"); await view(page, "stats"); await settle(page, 100);
-  check("the year can be chosen", (await all(page, "#statsYear option")).join() === "2026" && (await page.inputValue("#statsYear")) === "2026");
+  check("the year can be chosen", (await all(page, "#statsYear option")).join() === "2026" && (await page.inputValue("#statsYear")) === "2026" && (await text(page, "#totalExpense")) === "RM9.00");
 });
 
 app("a record of next year doesn't become the year shown", { seed: [RM, cat("c1", "Food"), tx("c1", 5, "2027-01-02"), tx("c1", 9, "2026-10-01"), tx("c1", 7, "2024-05-01")] }, async (page, check) => {
+  await stats(page, "year");
   check("this year first", (await page.inputValue("#statsYear")) === "2026" && (await all(page, "#statsYear option")).join() === "2027,2026,2024", (await all(page, "#statsYear option")).join());
+  await page.click("#statsPrev"); await settle(page, 50);
+  check("a year without records can't be gone to", (await page.inputValue("#statsYear")) !== "", await page.inputValue("#statsYear"));
 });
 
 // Los Angeles is a day behind for most of Malaysia's day; a record's date is a day, not a moment.
@@ -202,61 +294,91 @@ app("abroad, a record stays in the month and week it is dated in", {
   seed: [RM, monthly("c1", "Food", 1000), tx("c1", 70, "2026-10-01"), tx("c1", 400, "2026-11-01"), tx("c1", 30, "2026-11-02"), income("c1", 6, "2026-12-01")],
 }, async (page, check) => {
   await view(page, "budget"); await settle(page, 100);
-  check("Budget", /SPENT RM430\.00 INCOME RM0\.00/i.test(await text(page, "#categoryTbody")), await text(page, "#categoryTbody"));
+  check("Budget", (await text(page, "#budgetList")) === "Food RM570.00 left RM430.00 / RM1000.00 43%", await text(page, "#budgetList"));
   await stats(page);
   check("Statistics, the month", (await text(page, "#totalExpense")) === "RM430.00", await text(page, "#totalExpense"));
-  await page.selectOption("#statsRange", "week"); await settle(page, 150);
-  check("and the week from Monday", (await text(page, "#statsRangeLabel")) === "Week range: 2026-11-02 → 2026-11-08" && (await text(page, "#totalExpense")) === "RM30.00", `${await text(page, "#statsRangeLabel")} ${await text(page, "#totalExpense")}`);
+  await stats(page, "week");
+  check("and the week from Monday", (await text(page, "#statsRangeLabel")) === "Nov 2 – Nov 8" && (await text(page, "#totalExpense")) === "RM30.00", `${await text(page, "#statsRangeLabel")} ${await text(page, "#totalExpense")}`);
+  await view(page, "records"); await settle(page, 100);
+  check("Records, each under its day", (await all(page, ".rec-day-head > :first-child")).join(" | ") === "Tue, Dec 1 | Mon, Nov 2 | Sun, Nov 1 | Thu, Oct 1", (await all(page, ".rec-day-head > :first-child")).join(" | "));
 });
 
-// ── Insights and Dashboard ──────────────────────────────────────────────────
+// ── Records ─────────────────────────────────────────────────────────────────
 
-app("Insights follows the records and the calendar", { seed: [RM, cat("c1", "Food"), tx("c1", 500, "2026-09-03")] }, async (page, check, { ctx }) => {
-  await view(page, "insights"); await settle(page, 100);
-  check("nothing yet in October", /Nothing logged this month yet/.test(await text(page, "#insightsContent")));
-  await page.evaluate(({ path, data }) => window.__otherDevice(path, { ...data, createdAt: { __ts: Date.now() } }), { path: U + "transactions/new", data: { categoryId: "c1", categoryName: "Food", type: "revenue", amount: 5000, note: "", dateISO: "2026-10-31" } });
+app("records by day: a line for each, what the day came to, and an amount can be searched for", {
+  seed: [RM, cat("c1", "Food"), cat("c2", "Car"), tx("c1", 70.14, "2026-10-30", { note: "dinner" }), tx("c1", 12.5, "2026-10-31", { note: "lunch" }), income("c1", 3, "2026-10-31"), tx("c2", 170, "2026-10-29", { note: "petrol 70" }), tx("c2", 700, "2025-12-29", { note: "tyres" })],
+}, async (page, check) => {
+  await view(page, "records"); await settle(page, 100);
+  const days = async () => (await all(page, "#recordList .rec-day")).join(" | ");
+  check("today, yesterday, a day, and one of last year", (await days()) === "Today · Sat, Oct 31+RM3.00 -RM12.50 Food lunch -RM12.50 Food +RM3.00 | Yesterday · Fri, Oct 30-RM70.14 Food dinner -RM70.14 | Thu, Oct 29-RM170.00 Car petrol 70 -RM170.00 | Mon, Dec 29, 2025-RM700.00 Car tyres -RM700.00", await days());
+  check("all together", (await text(page, "#recordsFound")) === "5 records · spent RM952.64 · income RM3.00", await text(page, "#recordsFound"));
+  const found = async (term) => { await page.fill("#searchInput", term); await settle(page, 280); return (await all(page, "#recordList .rec")).map((r) => r.split(" ").at(-1)).join(); };
+  for (const [term, amounts] of [["70.14", "-RM70.14"], ["RM70.14", "-RM70.14"], ["70", "-RM70.14,-RM170.00"], ["170", "-RM170.00"], ["700", "-RM700.00"], ["car", "-RM170.00,-RM700.00"], ["LUNCH", "-RM12.50"], ["99", ""]]) {
+    const got = await found(term);
+    check(`"${term}"`, got === amounts, got);
+  }
+  check("nothing found says so", (await text(page, "#recordList")) === "No records found." && (await text(page, "#recordsFound")) === "", await text(page, "#recordList"));
+  await found("");
+  await page.click("#filterBtn"); await page.selectOption('#filterForm [name="category"]', "c2"); await page.fill('#filterForm [name="min"]', "200"); await settle(page, 320);
+  check("filters", (await all(page, "#recordList .rec")).join() === "Car tyres -RM700.00" && (await text(page, "#filterSummary")) === "Car · ≥ 200" && (await text(page, "#filterCount")) === "2", await text(page, "#filterSummary"));
+  await page.click("#clearFiltersBtn"); await settle(page, 50);
+  check("taken off again", (await page.locator("#recordList .rec").count()) === 5 && await page.isHidden("#filterForm") && await page.isHidden("#filterCount"));
+});
+
+app("a long list is drawn bit by bit as it is scrolled, and stays that long when a record changes", {
+  seed: [RM, cat("c1", "Food"), ...Array.from({ length: 300 }, (_, i) => tx("c1", 1 + i, `2026-0${9 - Math.floor(i / 30 / 2)}-${String(28 - (i % 28)).padStart(2, "0")}`, { note: `n${i}` }))],
+}, async (page, check) => {
+  await view(page, "records"); await settle(page, 200);
+  const rows = () => page.locator("#recordList .rec").count();
+  const first = await rows();
+  check("not all at once", first >= 60 && first < 200, String(first));
+  for (let i = 0; i < 12 && (await rows()) < 300; i++) { await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight)); await settle(page, 80); }
+  check("all of them at the end", (await rows()) === 300, String(await rows()));
+  const last = page.locator("#recordList .rec").last();
+  const id = await last.getAttribute("data-id");
+  await openRecord(page, id); await page.fill("#editTxNote", "changed"); await page.click("#editTxSaveBtn"); await settle(page, 200);
+  check("still all, and still in sight", (await rows()) === 300 && /changed/.test(await last.textContent()) && await last.evaluate((el) => { const { top, bottom } = el.getBoundingClientRect(); return top > 0 && bottom < innerHeight; }), await last.textContent());
+});
+
+// ── Dashboard ───────────────────────────────────────────────────────────────
+
+app("the Dashboard follows the records and the calendar", { seed: [RM, monthly("c1", "Food", 600), cat("c2", "Pay"), tx("c1", 500, "2026-09-03")] }, async (page, check, { ctx }) => {
+  await view(page, "dashboard"); await settle(page, 100);
+  const month = () => text(page, "#dashMonth");
+  check("nothing yet in October", (await month()) === "Spent in October RM0.00 Income RM0.00 Net RM0.00 RM600.00 left in your budgets", await month());
+  const other = (id, data) => page.evaluate(({ path, data }) => window.__otherDevice(path, { ...data, createdAt: { __ts: Date.now() } }), { path: `${U}transactions/${id}`, data: { categoryName: "", note: "", dateISO: "2026-10-31", ...data } });
+  await other("pay", { categoryId: "c2", type: "revenue", amount: 5000 }); await other("eat", { categoryId: "c1", type: "expense", amount: 620, note: "party" });
   await settle(page, 200);
-  const insights = await text(page, "#insightsContent");
-  check("a record from another device shows at once", /You're up RM5000\.00/.test(insights), insights);
-  check("and compares with a month without income", /↓ spending 100% less/.test(insights) && /↑ income \(none last month\)/.test(insights), insights);
+  check("records from another device show at once", (await month()) === "Spent in October RM620.00 Income RM5000.00 Net RM4380.00 Over budget by RM20.00", await month());
+  check("also among the latest, with their day", (await all(page, "#dashRecentTx .rec")).join(" | ") === "Food party -RM620.00Today · Sat, Oct 31 | Pay +RM5000.00Today · Sat, Oct 31 | Food -RM500.00Thu, Sep 3", (await all(page, "#dashRecentTx .rec")).join(" | "));
+  await view(page, "budget"); await page.fill("#budgetMonth", "2026-09"); await view(page, "dashboard"); await settle(page, 100);
+  await page.click("#dashBudgetAlerts .rec"); await settle(page, 300);
+  check("a budget to watch opens with this month's records, whatever the Budget page showed", /2026-10-01 → 2026-10-31 · 1 record$/.test(await text(page, "#budgetRecordsMeta")), await text(page, "#budgetRecordsMeta"));
+  await page.click("#closeBudgetRecordsModal");
+  await openRecord(page, "eat"); await page.fill("#editTxAmount", "20.00"); await page.click("#editTxSaveBtn"); await settle(page, 200);
+  check("a record can be changed from here", /Spent in October RM20\.00/.test(await month()) && await page.isHidden("#dashAlertsBox"), await month());
   await ctx.clock.setFixedTime(new Date("2026-11-01T08:00:00+08:00")); await resume(page); await settle(page, 200);
-  check("next day it is about November", /Your November so far/.test(await text(page, "#insightsContent")), await text(page, "#insightsContent"));
+  check("next day it is about November", (await month()).startsWith("Spent in November RM0.00 Income RM0.00"), await month());
+  await page.click("#dashMonth .budget-row"); await settle(page, 100);
+  check("what is left leads to the budgets", (await page.evaluate(() => document.body.dataset.view)) === "budget" && /^Left to spend in November/.test(await text(page, "#budgetSummary")), await text(page, "#budgetSummary"));
 });
 
-app("budgets that add up to the income leave nothing over", {
+app("what falls due soon leads to its page", {
+  seed: [RM, cat("c1", "Bills"), [U + "subscriptions/s1", { name: "Netflix", categoryId: "c1", categoryName: "Bills", amount: 55, cycle: "month", nextRenewal: "2026-11-05", status: "active", createdAt: ts("2026-01-01T00:00:00Z") }],
+    [U + "debts/d1", { person: "Ali", direction: "i_owe", amount: 30, dueDate: "2026-10-29", status: "outstanding", createdAt: ts("2026-10-01T00:00:00Z") }]],
+}, async (page, check) => {
+  await view(page, "dashboard"); await settle(page, 100);
+  const lines = await all(page, "#dashUpcoming .rec");
+  check("the overdue one first", lines.join(" | ") === "Ali You owe -RM30.00Oct 29 · 2 days overdue | Netflix Subscription renewal -RM55.00Nov 5 · in 5 days", lines.join(" | "));
+  await page.click('#dashUpcoming .rec:has-text("Netflix")'); await settle(page, 200);
+  check("Netflix", (await page.evaluate(() => document.body.dataset.view)) === "subscriptions", await page.evaluate(() => document.body.dataset.view));
+});
+
+app("budgets that add up to the income: nothing is left over and nothing is said about it", {
   seed: [RM, monthly("c1", "Food", 1000.1), monthly("c2", "Transport", 900.2), monthly("c3", "Rental", 900.3), cat("c4", "Salary"), income("c4", 2800.6, "2026-10-01")],
 }, async (page, check) => {
-  await view(page, "dashboard"); await settle(page, 100);
-  check("allocated to the cent", (await text(page, "#allocNote")) === "100% of income budgeted — RM0.00 still unallocated." && !(await page.evaluate(() => document.getElementById("allocBar").classList.contains("over"))), await text(page, "#allocNote"));
-});
-
-app("the Dashboard names deleted categories", {
-  seed: [RM, cat("c1", "Food"), tx("gone", 80, "2026-09-02", { categoryName: "Travel" }), tx("gone2", 30, "2026-09-02", { categoryName: "Gym" }), tx("c1", 0.1, "2026-09-02"), tx("c1", 0.3, "2026-10-02")],
-}, async (page, check) => {
-  await view(page, "dashboard"); await settle(page, 100);
-  const rows = await all(page, ".mom-cat-row");
-  check("this month vs last month", rows.join(" | ") === "Travel ↓ RM-80.00 (-100%) | Gym ↓ RM-30.00 (-100%) | Food ↑ +RM0.20 (+200%)", rows.join(" | "));
-  await page.waitForFunction(() => window.Chart?.getChart?.("trendChart"));
-  const chips = await all(page, ".trend-chip");
-  check("trends", chips.join(" | ") === "Travel RM80.00 | Gym RM30.00 | Food RM0.40", chips.join(" | "));
-  const lines = () => page.evaluate(() => window.Chart.getChart("trendChart")?.data.datasets.map((d) => `${d.label} ${d.data.join()}`).join(" | "));
-  check("their lines", (await lines()) === "Travel 0,0,0,0,80,0 | Gym 0,0,0,0,30,0 | Food 0,0,0,0,0.1,0.3", await lines());
-  await page.click('.trend-chip:has-text("Travel")'); await settle(page, 100);
-  check("a tap hides one", (await lines()) === "Gym 0,0,0,0,30,0 | Food 0,0,0,0,0.1,0.3", await lines());
-  for (const chip of ["Gym", "Food"]) { await page.click(`.trend-chip:has-text("${chip}")`); await settle(page, 60); }
-  check("none left", (await text(page, "#trendChartMessage")) === "Select at least one category to see its trend.");
-});
-
-app("charts follow the theme, also when it is switched", { theme: "dark", seed: [RM, cat("c1", "Food"), tx("c1", 20, "2026-10-01")] }, async (page, check) => {
-  await view(page, "dashboard"); await page.waitForFunction(() => window.Chart?.getChart?.("cashflowChart"));
-  const colours = () => page.evaluate(() => {
-    const { x } = window.Chart.getChart("cashflowChart").options.scales, css = getComputedStyle(document.documentElement);
-    return x.ticks.color === css.getPropertyValue("--muted").trim() && x.grid.color === css.getPropertyValue("--border").trim() ? x.ticks.color : "";
-  });
-  const dark = await colours();
-  await page.click("#themeToggleBtn"); await settle(page, 150);
-  const light = await colours();
-  check("dark, then light", dark && light && dark !== light, `${dark} ${light}`);
+  await view(page, "budget"); await settle(page, 100);
+  check("to the cent", /RM2800\.60/.test(await text(page, "#budgetSummary")) && !/income/.test(await text(page, "#budgetSummary")), await text(page, "#budgetSummary"));
 });
 
 // ── Monthly report ──────────────────────────────────────────────────────────
