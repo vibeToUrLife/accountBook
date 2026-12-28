@@ -989,6 +989,13 @@ app("a quick double tap does what one tap does, whatever is under the finger by 
   check("so does its ×, however quick", !(await open()));
   await page.mouse.click(x, y); await page.keyboard.press("Escape"); await page.mouse.click(x, y); await page.waitForTimeout(100);
   check("closed with Escape: the tap after it is meant", await open());
+  await page.keyboard.press("Escape"); await page.waitForTimeout(450);
+  // Going through the months while the offer to undo runs out.
+  await openRecord(page, "t9"); await page.click("#editTxDeleteBtn"); await page.waitForTimeout(450); await page.click("#confirmYesBtn"); await page.waitForTimeout(100);
+  await view(page, "stats"); await page.waitForTimeout(450);
+  check("Undo is there", await page.isVisible("#undoToast"));
+  await page.click("#statsPrev"); await page.evaluate(() => { document.getElementById("undoToast").hidden = true; }); await page.click("#statsPrev"); await page.waitForTimeout(100);
+  check("both taps count", (await page.inputValue("#statsMonth")) === "2026-08", await page.inputValue("#statsMonth"));
 });
 
 app("nor does its second tap reach what the first one has moved under the finger", {
@@ -1022,4 +1029,41 @@ app("nor does its second tap reach what the first one has moved under the finger
   check("and isn't cancelled too", (await of("s1")).status === "cancelled" && (await of("s0")).status === "active");
   await page.click(button("s0", "cancel-sub")); await page.waitForTimeout(100);
   check("a tap that is meant does it", (await of("s0")).status === "cancelled");
+});
+
+app("a tap isn't lost because something arrives while the finger is down", {
+  seed: [RM, cat("c1", "Food", { budget: 100, budgetPeriod: "month" }), ...["2026-10-29", "2026-10-30"].map((day, i) => tx(`t${i}`, "c1", i + 1, "expense", day, { note: `n${i}` })), [`${U}debts/d1`, { person: "Ali", direction: "i_owe", amount: 5, dueDate: "", note: "", dateISO: "2026-10-01", createdAt: ts("2026-10-01T03:00:00Z") }]],
+}, async (page, check) => {
+  let news = 0;
+  /** The finger goes down on `selector`, another device adds a record and a debt, and the finger comes up. */
+  const press = async (selector, hold = 60) => {
+    await page.locator(selector).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const { x, y, width, height } = await page.locator(selector).boundingBox();
+    await page.mouse.move(x + width / 2, y + height / 2); await page.mouse.down();
+    news += 1;
+    await otherDevice(page, `transactions/new${news}`, tx("", "c1", 10, "expense", "2026-10-31", { note: `new ${news}` })[1]);
+    await otherDevice(page, `debts/new${news}`, { person: `Siti ${news}`, direction: "i_owe", amount: 7, dueDate: "", note: "", dateISO: "2026-10-01", createdAt: ts("2026-10-01T03:00:00Z") });
+    await page.waitForTimeout(hold); await page.mouse.up(); await page.waitForTimeout(300);
+  };
+  await page.waitForFunction(() => document.documentElement.classList.contains("splash-gone"));
+  await view(page, "budget"); await press(".budget-row");
+  check("a budget opens", await shown(page, "#budgetRecordsModal") && /13\.00/.test(await page.textContent("#budgetRecordsSummary")), await page.textContent("#budgetRecordsSummary"));
+  await page.keyboard.press("Escape");
+  await view(page, "records"); await press('.rec[data-id="t1"]:visible');
+  check("a record opens", await shown(page, "#editTxModal") && (await page.inputValue("#editTxNote")) === "n1");
+  await page.keyboard.press("Escape");
+  await view(page, "dashboard"); await press('#dashRecentTx .rec[data-id="t0"]');
+  check("on the Dashboard, too", await shown(page, "#editTxModal") && (await page.inputValue("#editTxNote")) === "n0");
+  await page.keyboard.press("Escape");
+  await view(page, "debts"); await press('[data-action="settle-debt"][data-id="d1"]');
+  check("a debt is settled", (await stored(page, "debts")).d1.status === "settled");
+  await view(page, "records");
+  check("what arrived is there", (await page.locator("#recordList .rec", { hasText: "new " }).count()) === news);
+  // A finger that stays there is no tap.
+  const { x, y, width, height } = await page.locator("#recordList .rec").first().boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2); await page.mouse.down();
+  await otherDevice(page, "transactions/late", tx("", "c1", 3, "expense", "2026-10-31", { note: "late" })[1]);
+  await page.waitForTimeout(1300);
+  check("a finger that stays keeps nothing waiting for long", (await page.textContent("#recordList")).includes("late"));
+  await page.mouse.up();
 });
