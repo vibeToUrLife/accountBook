@@ -41,7 +41,7 @@ const rows = (page, group) => page.$$eval(`[data-group=${group}] .import-row`, (
 ].filter(Boolean).join(" ")));
 const row = (page, name, nth = 0) => page.locator(".import-row", { hasText: name }).nth(nth);
 const give = (page, name, category, nth) => row(page, name, nth).locator("select").selectOption({ label: category });
-const add = async (page) => { await page.click("#importAddBtn"); await settle(page, 200); };
+const add = async (page) => { await page.click("#importAddBtn"); await settle(page, 450); }; // long enough for a tap at the same place not to count as a double tap
 const saved = async (page) => Object.values(await docs(page, U + "transactions/")).filter((d) => d.bankKey)
   .sort((a, b) => (a.dateISO + a.note < b.dateISO + b.note ? -1 : 1)).map((d) => `${d.dateISO} ${d.type === "expense" ? "-" : "+"}${d.amount} ${d.categoryName} ${d.note}`);
 const isOpen = (page) => page.isVisible("#importModal");
