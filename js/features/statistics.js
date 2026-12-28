@@ -135,12 +135,19 @@ export function createStatistics(ctx, { recordRow, showRecords }) {
     return `<span class="${cls}">${pct > 0 ? "↑" : pct < 0 ? "↓" : "→"} ${Math.abs(pct)}%</span>`;
   }
 
+  /** The numbers beside `id` have one size, in which the longest fits on a line (styles.css, .stat-row). */
+  function fitRow(id) {
+    const row = byId(id).closest(".stat-row");
+    row.style.setProperty("--chars", Math.max(...[...row.querySelectorAll("b")].map((b) => b.textContent.length)));
+  }
+
   function renderTotals(unit, period, sums, before) {
     const { expense, revenue, net } = sums;
     byId("totalExpense").textContent = money(expense);
     byId("totalRevenue").textContent = money(revenue);
     byId("netTotal").textContent = money(net);
     byId("netTotal").className = `stat-value${net < 0 ? " val-negative" : ""}`;
+    fitRow("netTotal");
     byId("expenseTrend").innerHTML = change(expense, before.expense);
     byId("revenueTrend").innerHTML = change(revenue, before.revenue, { upIsGood: true });
     byId("statsCompared").hidden = !before.expense && !before.revenue;
@@ -162,6 +169,7 @@ export function createStatistics(ctx, { recordRow, showRecords }) {
     byId("dailyAvgExpense").textContent = money(soFar / dateFromISO(today).getDate());
     byId("projectedExpense").textContent = `~${money(forecastSpending(ctx.transactions, today))}`;
     byId("daysLeft").textContent = daysLeft === 1 ? t("1 day") : t("{n} days", { n: daysLeft });
+    fitRow("daysLeft");
   }
 
   function renderPeriods(unit, chosen) {

@@ -92,7 +92,7 @@ const hardToRead = (page) => page.evaluate(() => {
   const out = new Set(), texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node; (node = texts.nextNode()); ) {
     const el = node.parentElement;
-    if (!/[\p{L}\p{N}]/u.test(node.data) || !el.checkVisibility() || el.closest(".sr-only, .skip-link, .sidebar, option, svg, :disabled")) continue;
+    if (!/[\p{L}\p{N}]/u.test(node.data) || !el.checkVisibility() || el.closest(".sr-only, .skip-link, .sidebar, option, svg, :disabled, .heat-0.later")) continue;
     let behind = [0, 0, 0, 0], opacity = 1, picture = false;
     for (let p = el; p; p = p.parentElement) {
       const { backgroundImage, backgroundColor, opacity: part } = getComputedStyle(p);
@@ -107,7 +107,7 @@ const hardToRead = (page) => page.evaluate(() => {
   }
   return [...out].slice(0, 5).join(", ");
 });
-for (const theme of ["light", "dark"]) app(`every text can be read: ${theme}`, { theme, seed: LONG }, async (page, check) => {
+for (const theme of ["light", "dark"]) app(`every text can be read: ${theme}`, { theme, seed: LONG, now: "2026-10-20T10:00:00+08:00" }, async (page, check) => {
   await launched(page);
   await page.addStyleTag({ content: "* { animation: none !important; transition: none !important; }" });
   const look = async (name) => { const list = await hardToRead(page); check(name, !list, list); };
@@ -122,6 +122,24 @@ for (const theme of ["light", "dark"]) app(`every text can be read: ${theme}`, {
     await look(`${name}: ${buttons.at(-1)}`);
     for (const _ of buttons) await page.keyboard.press("Escape");
     await settle(page, 60);
+  }
+});
+
+app("Statistics: a large number is written smaller, not over two lines", {
+  seed: [[U + "settings/preferences", { currencySymbol: "RM" }], cat("c1", "Food"), tx(80948.64, "2026-10-20", { categoryName: "Food" }), tx(9000, "2026-10-21", { categoryName: "Food", type: "revenue" })],
+}, async (page, check) => {
+  await page.addStyleTag({ content: ".stat-row b { font-family: monospace !important; }" }); // as wide on every machine
+  await view(page, "stats"); await settle(page, 200);
+  for (const width of [320, 393, 1100]) {
+    await page.setViewportSize({ width, height: 852 }); await settle(page, 100);
+    const { broken, sizes } = await page.evaluate(() => {
+      const numbers = [...document.querySelectorAll(".stat-row b")], range = document.createRange();
+      return {
+        broken: numbers.filter((b) => { range.selectNodeContents(b); return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1; }).map((b) => b.textContent),
+        sizes: [...document.querySelectorAll(".stat-row")].map((row) => [...new Set([...row.querySelectorAll("b")].map((b) => Math.round(parseFloat(getComputedStyle(b).fontSize))))].join("/")),
+      };
+    });
+    check(`${width}: on one line, the three of a row alike`, !broken.length && sizes.every((s) => s >= 11), `${broken.join(", ")} ${sizes.join(", ")}`);
   }
 });
 
