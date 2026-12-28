@@ -135,6 +135,8 @@ export function parseBackup(raw, { today, newId }) {
   const record = (r, data) => ({ id: idOf(r.id), data, createdAt: timestamp(r.createdAt) });
   // From before there were wallets: nothing about them is said.
   const inWallet = (r) => (r.walletId == null ? {} : { walletId: walletRef(r.walletId) });
+  // Which row of a bank's statement it was: keysOf() in js/statement-records.js.
+  const fromBank = (r) => (typeof r.bankKey === "string" && /^[a-z0-9]{1,13}$/.test(r.bankKey) ? { bankKey: r.bankKey } : {});
 
   const wallets = [];
   for (const w of list(raw.wallets)) {
@@ -163,6 +165,7 @@ export function parseBackup(raw, { today, newId }) {
       amount,
       note: text(x.note, 500),
       dateISO: isoDate(x.dateISO) || today,
+      ...fromBank(x),
     }));
   }
 
@@ -196,6 +199,7 @@ export function parseBackup(raw, { today, newId }) {
       tags: tags(t.tags),
       dateISO: isoDate(t.dateISO) || today,
       ...inWallet(t),
+      ...fromBank(t),
     });
     if (ID_RE.test(t.recurringRuleId ?? "")) rec.data.recurringRuleId = t.recurringRuleId;
     transactions.push(rec);

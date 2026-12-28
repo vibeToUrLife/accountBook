@@ -195,7 +195,9 @@ export function onSnapshot(target, ...callbacks) {
 const setOp = (r, data, opts = {}) => {
   const v = norm(data);
   const onTop = opts.merge || opts.mergeFields;
-  return () => { store.set(r.path, merged(onTop ? store.get(r.path) || {} : {}, v, !!opts.merge)); window.__writes.push(["set", r.path]); };
+  const op = () => { store.set(r.path, merged(onTop ? store.get(r.path) || {} : {}, v, !!opts.merge)); window.__writes.push(["set", r.path]); };
+  op.isNew = v.createdAt === ST && !/^(sub|rec)_/.test(r.id);
+  return op;
 };
 const deleteOp = (r) => () => { store.delete(r.path); window.__writes.push(["delete", r.path]); };
 // Changes fields of a document that exists; "a.b" names a field inside a map.
@@ -216,9 +218,11 @@ const updateOp = (r, data) => {
   return op;
 };
 // All or nothing: a missing document refuses the whole write, and offline that is only
-// found out once back online.
+// found out once back online. So does a batch with more than 20 new items: isSentAgain() in
+// firestore.rules looks up each of them, and the server allows no more lookups than that.
 function commit(ops) {
   if (window.__STOPPED) throw new Error("FIRESTORE (10.14.1) INTERNAL ASSERTION FAILED: Unexpected state");
+  if (ops.filter((op) => op.isNew).length > 20) return Promise.reject(failure("permission-denied"));
   const missing = ops.find((op) => op.needs && !store.has(op.needs));
   if (missing) return window.__OFFLINE ? new Promise(() => {}) : Promise.reject(failure("not-found", `No document to update: ${missing.needs}`));
   if (!window.__OFFLINE && window.__REFUSE) return settle();
