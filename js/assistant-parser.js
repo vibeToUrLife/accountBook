@@ -183,6 +183,7 @@ export function findDates(s, today, { past = false } = {}) {
       if (/^\d/.test(m[0]) && /[\d.,/-]/.test(before)) continue;
       if (/^[a-z]/.test(m[0]) && /[a-z]/.test(before)) continue;
       if (/[a-z]$/.test(m[0]) && /^[a-z]/.test(rest)) continue; // TGI Fridays
+      if (m[0][0] === "前" && /[目以之提]/.test(before)) continue; // 目前晚餐
       use(m, rest);
     }
   };
@@ -216,7 +217,7 @@ export function findDates(s, today, { past = false } = {}) {
   // 5 March, 5th of March 2026, March 5
   const addWithYear = (m, month, day) => {
     const year = m[3] && isYear(m[3], m.index + m[0].length - 4) ? m[3] : null;
-    add(year || !m[3] ? m : { 0: m[0].replace(/,?\s\d{4}$/, ""), index: m.index }, dated(year, month, day), { unsure: !year });
+    add(year || !m[3] ? m : { 0: m[0].replace(/,?\s\d{4}$/, ""), index: m.index }, dated(year, month, day), { unsure: !year && !/(?:^|[^a-z])on (?:the )?$/.test(s.slice(0, m.index)) });
   };
   each(new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?\\s?(?:of )?(${MONTH_NAME})(?:,?\\s(\\d{4}))?`, "g"), (m) => {
     if (possible(Number(m[1]), 1) && !isPriced(m.index)) addWithYear(m, monthOfName(m[2]), Number(m[1]));
@@ -257,7 +258,7 @@ export function findDates(s, today, { past = false } = {}) {
   const monday = dateObjToISO(startOfWeek(dateFromISO(today)));
   const lastBefore = (weekday, iso) => plusDays(monday, plusDays(monday, weekday) < iso ? weekday : weekday - 7);
   each(/(上上|上|这|本|下)?个?(?:周|星期|礼拜)([一二三四五六日天])/g, (m, rest) => {
-    if (/^[福次个杯回趟顿起]/.test(rest)) return; // 周六福, 每周一次
+    if (/^[福次个杯回趟顿起]/.test(rest) || (m[1] && m[2] === "一" && rest[0] === "共")) return; // 周六福, 每周一次, 上个星期一共
     const weekday = m[2] === "天" ? 6 : "一二三四五六日".indexOf(m[2]);
     const weeks = { 上上: -2, 上: -1, 这: 0, 本: 0, 下: 1 }[m[1]];
     if (m[1] && !(m[1] === "下" && s[m.index - 1] === "一")) add(m, plusDays(monday, weekday + 7 * weeks)); // but 记一下周三
@@ -933,11 +934,13 @@ function someDaysOfMonth(s, today) {
   for (const [re, read] of DAYS_OF_MONTH) {
     const m = re.exec(s);
     if (!m) continue;
+    if (/[\d./-]$/.test(s.slice(0, m.index))) continue; // 2026-10-05
     const [year, month, ...days] = read(m);
-    const first = isoDate(year || today.slice(0, 4), month, 1);
-    const since = !year && first > today ? monthFrom(first, -12) : first; // still to come: last year's
-    const [from, to] = days.map((day) => since.slice(0, 8) + day.padStart(2, "0"));
+    const inYear = (y) => days.map((day) => isoDate(y, month, Number(day)));
+    let [from, to] = inYear(year || today.slice(0, 4));
+    if (!year && from > today) [from, to] = inYear(today.slice(0, 4) - 1); // still to come: last year's
     if (!isRealDate(from) || !isRealDate(to)) return { bad: span(m) };
+    if (from > to) [from, to] = [to, from];
     return { unit: "range", from, to, at: [span(m)] };
   }
   return null;
@@ -947,6 +950,7 @@ function someDaysOfMonth(s, today) {
 function fromOneToAnother(s, today) {
   for (const m of s.matchAll(/\s*(?:(到|至|[-–~]|(?:to|until|till)(?![a-z]))|和|跟|与|及|[&,、+]|and(?![a-z]))\s*/g)) {
     const [left, next] = [s.slice(0, m.index), m.index + m[0].length];
+    if (m[0] === "-" && /20\d\d-\d\d?$/.test(left)) continue; // 2026-10-05
     const years = [/(?:^|\D)(20\d\d)\s?年?$/.exec(left), /^()(20\d\d)\s?年?(?![\d月./-])/.exec(s.slice(next))]; // 2024到2025
     const [a, b] = years.every(Boolean)
       ? [yearOf(years[0][1], [{ start: years[0].index + years[0][0].indexOf("20"), end: m.index }]), yearOf(years[1][2], [{ start: next, end: next + years[1][0].length }])]
@@ -965,7 +969,10 @@ function fromOneToAnother(s, today) {
       if (plusDays(to, 1) !== b.from && plusDays(a.to, 1) !== b.from && plusDays(b.to, 1) !== a.from) return { unknown: s.slice(at.start, at.end) };
       [from, to] = [a.from, b.from].sort()[0] === a.from ? [a.from, b.to] : [b.from, a.to];
     } else if (from > to) {
-      [from, to] = b.loose ? [from, today] : [b.from, a.to]; // 周一到周五, asked on a Wednesday
+      const later = isoDate(Number(to.slice(0, 4)) + 1, Number(to.slice(5, 7)), Number(to.slice(8)));
+      if (b.loose && from <= today) to = today; // 周一到周五, asked on a Wednesday
+      else if (b.unit === "day" && to.slice(0, 4) < from.slice(0, 4) && isRealDate(later) && later > from) to = later; // 10月25日到11月5日, on the 28th
+      else [from, to] = [b.from, a.to];
     }
     return { unit: "range", from, to, at: [at] };
   }
@@ -978,7 +985,7 @@ function upToNow(s, today) {
   if (!period.at?.length) return period;
   const [start, end] = [period.at[0].start, period.at.at(-1).end];
   const before = /(?:(since|从|自从?)|(before))\s*$/.exec(s.slice(0, start));
-  const after = /^\s*(?:((?:到|至)?(?:现在|目前|如今|今为止|今)|以来|开始|起|(?:until|till|up to|to)\s(?:now|date)(?![a-z]))|(以前|之前))/.exec(s.slice(end));
+  const after = /^\s*(?:((?:到|至)?(?:现在|目前|如今|今)(?:为止)?|以来|开始|起|(?:until|till|up to|to)\s(?:now|date)(?![a-z]))|(以前|之前))/.exec(s.slice(end));
   if (!before && !after) return period;
   const at = { start: before ? before.index : start, end: end + (after?.[0].length ?? 0) };
   if (before?.[2] || after?.[2]) return { unknown: s.slice(at.start, at.end).trim() }; // 8月之前
@@ -1006,6 +1013,7 @@ function onePeriod(s, today) {
   // The last 7 days, 最近三个月, the past week
   const since = (length, at) => ({ unit: "range", from: plusDays(dayBefore(today, length), 1), to: today, at });
   m = LATELY.exec(s) || /past ()(week|month|year)(?![a-z])/.exec(s);
+  if (m && m[1] && !spanOf(m).n) return { unknown: m[0] }; // the last 0 days
   if (m) return since(m[1] ? spanOf(m) : { n: 1, unit: m[2] }, [span(m)]);
   m = NO_SUCH_PERIOD.exec(s);
   if (m) return { unknown: m[0] };
@@ -1064,9 +1072,9 @@ function onePeriod(s, today) {
 
 const INCOME_ASKED = /收入|赚|进账|入账|(?:^|[^a-z])(?:income(?! tax)|earn(?:ed|ings)?|revenue|make(?![ -]?up)|made|(?:get|got|been|was i) paid)(?![a-z])/;
 const SPENDING_ASKED = /花|支出|开销|开支|消费|(?:^|[^a-z])(?:spen[dt]|spending|expenses?)(?![a-z])/;
-const FILLER_BEFORE = /^(?:[和跟与及从自]|之间|早上|上午|中午|下午|晚上|我们?|在|到底|究竟|请问|帮我|告诉我|看看|看一下|查询|查一下|查查|查|一共|总共|花了|花费|花在|用在|用了|买了?|吃了?|喝了?|的)/;
-const FILLER_AFTER = /(?:早上|上午|中午|下午|晚上|多少钱?|几多钱?|几(?:块钱?|钱|元)|花了|花费了?|花掉了?|花|用了|用掉了?|用|支出|开销|开支|消费|收入|赚了?|总共|一共|合计|总|共|了|的|上面?|钱|吗|呢|啊|呀|吧|过|都|是|有|也|和|跟|与|及|到底|究竟|什么|还?剩下?|余额|结余|从|我们?)$/;
-const FILLER = new Set("what what's whats which how how's much many did do does have has had i i've i'm we we've my our me the a an is was are were been be to of on in at for from by with and so far until now total sum summary report altogether all money cash rm ringgit between left remaining spend spent spending expense expenses cost costs pay paid pays get got buy bought use used earn earned make made income revenue tell show give check see please can could may you this that it balance eat ate during month months year time times".split(" "));
+const FILLER_BEFORE = /^(?:[和跟与及从自]|你好|之间|早上|上午|中午|下午|晚上|我们?|在|花(?=[多几])|多少钱?|几多钱?|到底|究竟|请问|想(?:知道|问|看)|帮我|告诉我|看看|看一下|查询|查一下|查查|查|一共|总共|花了|花费|花在|用在|用了|买了?|吃了?|喝了?|的)/;
+const FILLER_AFTER = /(?:早上|上午|中午|下午|晚上|多少钱?|几多钱?|几(?:块钱?|钱|元)|花了|花费了?|花掉了?|花|用了|用掉了?|用|支出|开销|开支|消费|收入|赚了?|总共|一共|合计|总计|总|共|了|的|在|上面?|钱|吗|呢|啊|呀|吧|过|都|是|有|也|和|跟|与|及|到底|究竟|什么|还?剩下?|余额|结余|从|我们?)$/;
+const FILLER = new Set("hi hey hello ok okay what what's whats which how how's much many did do does have has had i i've i'm we we've my our me the a an is was are were been be to of on in at for from by with and so far until now total sum summary report altogether all money cash rm ringgit between left remaining spend spent spending expense expenses cost costs pay paid pays get got buy bought use used earn earned make made income revenue tell show give check see please can could may you this that it balance eat ate during month months year time times".split(" "));
 
 /** `s` with the words that every question has blanked out: what is left is what it is about. */
 function withoutFiller(s) {
@@ -1095,12 +1103,19 @@ function readQuestion(text, s, { today, categories, transactions, wallets, named
   const owed = !asked.length && !income && asksWhatIsOwed(rest);
   if (owed) return { kind: "owed", ...owed, who: asTyped(text, withoutFiller(withoutOwed(rest))) };
   if (wallets.length && !income) {
-    const nothingElse = !at.length && !withoutFiller(rest.replace(/(^|[^a-z])(?:owed?|now|wallets?)(?![a-z])|钱包|里面?|还/g, "$1 ")).trim();
+    const nothingElse = !at.length && !withoutFiller(rest.replace(/(^|[^a-z])(?:owed?|(?:right )?now|currently|wallets?)(?![a-z])|钱包|里面?|还|现在|目前|手[上头]/g, "$1 ")).trim();
     if (asksWhatIsLeft(without(s, asked), { named: asked.length > 0, nothingElse })) return { kind: "balance", walletIds };
   }
   const moved = wallets.length > 0 && !income && askedMoves(s, { named: asked, rest: withoutFiller(without(s, [...at, ...asked])), wallets });
   if (moved) return { kind: "moved", period, from: moved.from?.map((w) => w.id), to: moved.to?.map((w) => w.id) };
   return aboutRecords(text, { rest, subject, categories, transactions }, { kind: "question", period, income, about: null, ...(walletIds.length && { walletIds }) });
+}
+
+/** "total from 1 to 4 may", "expenses in 2027-11": whether the only numbers are those of the time asked about. */
+function asksAboutDays(text, s, context) {
+  if (!MAY_ASK.test(s)) return false;
+  const { at } = findPeriod(s, context.today);
+  return Boolean(at?.length) && /\d\D+\d/.test(s.slice(at[0].start, at.at(-1).end)) && readRecords(text, without(s, at), context).why === "amount";
 }
 
 /** What is left of `words` with the rest blanked out, the way it was typed in `text`. */
@@ -1201,7 +1216,7 @@ function read(said, { today, categories = [], transactions = [], wallets = [], l
   const s = normalize(text);
   const own = asSearched(wallets, (name) => normalize(name).trim());
   const context = { today, categories, transactions, lastCategoryId, wallets: own, named: walletsIn(withoutPaidIn(s), own) };
-  if (ASKS.test(s)) return readQuestion(text, s, context);
+  if (ASKS.test(s) || asksAboutDays(text, s, context)) return readQuestion(text, s, context);
   const found = readRecords(text, s, context);
   if (found.why !== "amount") return found;
   const period = findPeriod(s, today);

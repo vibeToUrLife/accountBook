@@ -408,6 +408,8 @@ test("dates: relative, with the day first, and in words", () => {
     "on october 2 1006 rent": ["2026-10-02"],
     "rent oct 5 2025.50": ["2026-10-05"],
     "insurance rm8 oct 5": ["2026-10-05"],
+    "10月5号花了七十二块买洗衣粉": ["2026-10-05"],
+    "5/10付了九十块保费": ["2026-10-05"],
     "insurance 9540rm 5 oct": ["2026-10-05"],
     "insurance 9540rm 3 days ago": ["2026-10-28"],
     "rent 5 oct 2025 800": ["2025-10-05"],
@@ -551,6 +553,17 @@ test("questions: the time they are about", () => {
     "how much last march": ["2026-03-01", "2026-03-31"],
     "how much last oct": ["2025-10-01", "2025-10-31"],
     "这个月还剩多少钱": MONTH,
+    "上个星期一共花了多少钱": ["2026-10-19", "2026-10-25"], // 一共, not 星期一
+    "本周一共花了多少": ["2026-10-26", "2026-11-01"],
+    "周一共花了多少": ["2026-10-26", "2026-10-26"],
+    "这个月目前晚上花了多少": ["2026-10-01", "2026-10-31"], // not 前晚
+    "hello, 你好 how much this week": ["2026-10-26", "2026-11-01"],
+    // Without "how much", if the only numbers are those of the time
+    "total spending on feb 2": ["2026-02-02", "2026-02-02"],
+    "my expenses from 12 to 15 may": ["2026-05-12", "2026-05-15"],
+    "total income from may 12 to 15": ["2026-05-12", "2026-05-15", "income"],
+    "my expenses in 2025-11": ["2025-11-01", "2025-11-30"],
+    "2026-10-05 may total": ["2026-10-05", "2026-10-05"], // no span of days in there
   }, asks());
   each({ "12月花了多少": ["2026-12-01", "2026-12-31"], "1月花了多少": ["2027-01-01", "2027-01-31"] }, asks({ today: "2027-01-02" }));
   assert.deepEqual(parse("这个季度花了多少"), { kind: "unclear", why: "period", text: "季度" });
@@ -580,7 +593,16 @@ test("questions: from one time to another, and up to now", () => {
     "how much since 5 oct": ["2026-10-05", "2026-10-31"],
     "从1号到今天花了多少": ["2026-10-01", "2026-10-31"],
     "how much between august and october": ["2026-08-01", "2026-10-31"],
+    "今年到目前为止花了多少": ["2026-01-01", "2026-10-31"],
   }, asks());
+  // Days still to come are last year's; a span that has begun ends after it began.
+  each({
+    "4月19号到22号花了多少": ["2025-04-19", "2025-04-22"],
+    "how much from apr 19 to 22": ["2025-04-19", "2025-04-22"],
+    "4月12号至4月19号花了多少": ["2026-04-12", "2026-04-19"],
+    "3月25日到4月20日花了多少": ["2026-03-25", "2026-04-20"],
+    "12月25日到1月5日花了多少": ["2025-12-25", "2026-01-05"],
+  }, asks({ today: "2026-04-16" }));
   // On a Wednesday, Friday is still to come.
   assert.deepEqual(asks({ today: "2026-10-28" })("周一到周五花了多少"), ["2026-10-26", "2026-10-28"]);
   for (const message of ["how much in q3", "6月和8月花了多少", "8月之前花了多少", "how much before august", "最近几天花了多少", "last few days total"]) {
@@ -598,6 +620,9 @@ test("questions: what they are about", () => {
     "how much did I spend on Lego last month": ["2026-09-01", "2026-09-30", "Lego"],
     "这个月上海小笼包花了多少钱": [...OCTOBER, "上海小笼包"],
     "这个月买乐高花了多少": [...OCTOBER, "乐高"],
+    "这个月花了多少钱在乐高": [...OCTOBER, "乐高"],
+    "我想知道乐高在这个月花了多少": [...OCTOBER, "乐高"],
+    "这个月乐高总计": [...OCTOBER, "乐高"],
     "交通花了多少": [...OCTOBER, "(交通)"],
     "how much rent this month": [...OCTOBER, "(房租)"],
     "how much on food": [...OCTOBER, "(餐饮)"],
