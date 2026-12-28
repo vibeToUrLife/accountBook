@@ -975,3 +975,36 @@ app("a quick double tap does what one tap does, whatever is under the finger by 
   await page.mouse.click(x, y); await page.keyboard.press("Escape"); await page.mouse.click(x, y); await page.waitForTimeout(100);
   check("closed with Escape: the tap after it is meant", await open());
 });
+
+app("nor does its second tap reach what the first one has moved under the finger", {
+  seed: [RM, cat("c1", "Food"), ...["2026-10-28", "2026-10-29", "2026-10-30"].map((nextRenewal, i) => [`${U}subscriptions/s${i}`, { name: `S${i}`, categoryId: "c1", categoryName: "Food", amount: 10 + i, cycle: "month", nextRenewal, renewalDay: 28 + i, status: "active", createdAt: ts(`2026-09-0${i + 1}T00:00:00Z`) }])],
+}, async (page, check) => {
+  /** A tap on `first`, and another one at once on the same spot, where `then` is by now. */
+  const twice = async (first, then) => {
+    await page.locator(first).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const { x, y, width, height } = await page.locator(first).boundingBox(), at = [x + width / 2, y + height / 2];
+    await page.mouse.click(...at);
+    // Where the list is by then depends on the height of everything above it: let it be just there.
+    const hit = await page.evaluate(([then, x, y]) => {
+      const box = document.querySelector(then).getBoundingClientRect(), page = document.querySelector("main");
+      page.style.position = "relative"; page.style.left = `${x - box.x - box.width / 2}px`; page.style.top = `${y - box.y - box.height / 2}px`;
+      return Boolean(document.elementFromPoint(x, y)?.closest(then));
+    }, [then, ...at]);
+    await page.mouse.click(...at);
+    await page.evaluate(() => { document.querySelector("main").removeAttribute("style"); });
+    await page.waitForTimeout(500);
+    return hit;
+  };
+  const of = async (id) => (await stored(page, "subscriptions"))[id];
+  const button = (id, action) => `[data-action="${action}"][data-id="${id}"]`;
+  await addForm(page, "subscriptions");
+  await page.fill("#subName", "New"); await page.fill("#subAmount", "5"); await page.fill("#subRenewal", "2026-11-20");
+  check("saving a new one: the other is under the finger", await twice("#subSubmitBtn", button("s1", "cancel-sub")));
+  check("and stays as it is", (await of("s1")).status === "active" && (await count(page, "subscriptions")) === 4);
+  await page.click(button("s2", "cancel-sub")); await page.waitForTimeout(450);
+  check("Undo is offered already", await page.isVisible("#undoToast"));
+  check("cancelling one: the next moves up", await twice(button("s1", "cancel-sub"), button("s0", "cancel-sub")));
+  check("and isn't cancelled too", (await of("s1")).status === "cancelled" && (await of("s0")).status === "active");
+  await page.click(button("s0", "cancel-sub")); await page.waitForTimeout(100);
+  check("a tap that is meant does it", (await of("s0")).status === "cancelled");
+});
