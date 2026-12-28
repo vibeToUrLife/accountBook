@@ -2,7 +2,7 @@
 // ("这个月加油花了多少"), in Chinese, English and a mix of both. No DOM and no Firebase, and
 // the caller says what day it is, so all of it is unit tested (tests/assistant.test.mjs).
 import { addDays, dateFromISO, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=13";
-import { HAN, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=2";
+import { HAN, categoryAbout, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=3";
 import { asksWhatIsLeft, isAboutWallet, movedBetween, paidWith, walletsIn } from "./assistant-wallets.js?v=1";
 
 const MAX_AMOUNT = 999_999_999.99; // what an amount field takes
@@ -517,18 +517,6 @@ function typeOf(s) {
 }
 
 // ── Category ────────────────────────────────────────────────────────────────
-
-/** The category for what `words` are about: for the word that says most, else the next that says as much. */
-function categoryAbout(words, categories) {
-  const level = Math.max(0, ...words.map((w) => w.level));
-  for (let left = words.filter((w) => w.level === level); left.length;) {
-    const main = mainWord(left);
-    const category = categoryOfGroup(categories, main.group);
-    if (category) return category;
-    left = left.filter((w) => w !== main);
-  }
-  return null;
-}
 
 /**
  * The category for a record: { id, guessed }. In this order: one named in the message, the
