@@ -1,6 +1,7 @@
 // Shared helpers for the spec files: a static file server for the repository,
-// and a phone-sized Chromium page with Firebase swapped for the in-memory
-// stand-in in ./stubs (seeded per test).
+// and a phone-sized page with Firebase swapped for the in-memory stand-in in
+// ./stubs (seeded per test). It opens in Chromium, or in what BROWSER names:
+// webkit is the iPhone's engine.
 import { test, before, after } from "node:test";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
@@ -8,7 +9,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import * as playwright from "playwright";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const STUBS = fileURLToPath(new URL("./stubs/", import.meta.url));
@@ -81,7 +82,7 @@ export async function openApp(browser, base, {
         body: readFileSync(path.join(STUBS, path.basename(url.pathname)), "utf8"),
       });
     }
-    if (url.hostname === "127.0.0.1") return route.continue();
+    if (url.hostname === "127.0.0.1" || url.protocol === "blob:") return route.continue(); // WebKit asks for those, too
     return route.abort(); // fonts and CDNs: tests run without the network
   });
   // Extra [pattern, handler] routes, which take precedence over the one above.
@@ -89,6 +90,9 @@ export async function openApp(browser, base, {
   await ctx.addInitScript(({ seed, stale, lang, theme, local, keep }) => {
     window.__SEED = seed;
     window.__KEEP = keep;
+    // As in Chromium here, and in the iPhone's home-screen app: messages could be allowed, but aren't.
+    window.Notification ??= class { static permission = "denied"; static async requestPermission() { return "denied"; } };
+    window.PushManager ??= class {};
     if (stale) window.__STALE = stale;
     try {
       localStorage.setItem("accountBook.lang", lang);
@@ -189,7 +193,7 @@ export function appTests() {
   let browser, server, base;
   before(async () => {
     ({ server, base } = await startServer());
-    browser = await chromium.launch();
+    browser = await launch();
   });
   after(async () => {
     await browser?.close();
@@ -210,4 +214,4 @@ export function appTests() {
   return Object.assign(app, { open });
 }
 
-export { chromium };
+export const launch = () => playwright[process.env.BROWSER || "chromium"].launch();

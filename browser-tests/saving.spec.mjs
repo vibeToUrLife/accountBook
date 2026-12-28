@@ -769,6 +769,29 @@ app("Add Record: 'similar record' and the suggested category are about what is i
   check("a template brings its own note", (await page.inputValue("#txNote")) === "dinner" && !(await suggested()), await suggested());
 });
 
+app("Enter in the note saves the record, also in Safari, which keeps that key for its list of earlier notes", { seed: [RM, cat("c1", "Food")] }, async (page, check) => {
+  const records = async () => Object.values(await docs(page, U + "transactions/")).map((r) => r.note).join();
+  const fill = async (note) => { await page.fill("#txAmount", "5.00"); await page.fill("#txNote", note); };
+  // What Safari sends: the key goes down and up, without a keypress and without sending the form.
+  const enter = async (more = {}, picked = "") => {
+    await page.evaluate(([more, picked]) => {
+      const key = (type) => txNote.dispatchEvent(new KeyboardEvent(type, { key: "Enter", bubbles: true, cancelable: true, ...more }));
+      key("keydown");
+      if (picked) txNote.value = picked;
+      key("keyup");
+    }, [more, picked]);
+    await settle(page, 60);
+  };
+  await fill("one"); await enter();
+  check("saved as the key is let go", (await records()) === "one" && (await page.inputValue("#txNote")) === "", await records());
+  await fill("two"); await page.press("#txNote", "Enter"); await settle(page, 60);
+  check("any other browser: once", (await records()) === "one,two", await records());
+  await fill("nas"); await enter({}, "nasi lemak");
+  check("a note picked from the list isn't the record yet", (await records()) === "one,two" && (await page.inputValue("#txNote")) === "nasi lemak", await records());
+  await enter({ isComposing: true });
+  check("nor is a word picked on a Chinese keyboard", (await records()) === "one,two", await records());
+});
+
 app("records of one day: the last added first, also those added offline; a leftover without a time isn't one", {
   seed: [RM, cat("c1", "Food"),
     tx("b", "c1", 1, "expense", "2026-10-31", { note: "first", createdAt: ts("2026-10-31T00:10:00Z") }),
@@ -788,7 +811,11 @@ app("records of one day: the last added first, also those added offline; a lefto
   check("once back online", (await notes()) === "fifth,fourth,third,second,first,no time", await notes());
 });
 
-app("the device's storage failed: no dead buttons, the app says so and offers to reload", { lang: "zh", seed: [RM, cat("c1", "Food"), tx("t1", "c1", 12, "expense", "2026-10-30")] }, async (page, check, opened) => {
+app("the device's storage failed: no dead buttons, the app says so and offers to reload", {
+  lang: "zh", seed: [RM, cat("c1", "Food"), tx("t1", "c1", 12, "expense", "2026-10-30")],
+  // As in Safari, which keeps what is thrown in a file from another site (Firebase's) from the page.
+  init: `addEventListener("error", (e) => { if (e.error) { e.stopImmediatePropagation(); dispatchEvent(new ErrorEvent("error", { message: "Script error." })); } });`,
+}, async (page, check, opened) => {
   const prompt = async () => ((await page.isVisible("#confirmToast")) ? page.textContent("#confirmText") : "");
   const record = async () => { await page.fill("#txAmount", "3.50"); await page.fill("#txNote", "nasi"); await page.press("#txNote", "Enter"); await settle(page); };
   await record();
@@ -810,4 +837,44 @@ app("the device's storage failed: no dead buttons, the app says so and offers to
   check("one write that failed", /^这台设备的存储出了问题/.test(await prompt()) && !(await shown(page, "#appError")), await prompt());
   await Promise.all([page.waitForEvent("load"), page.click("#confirmYesBtn")]);
   opened.errors.length = 0; // Firebase's own, thrown on purpose
+});
+
+app("a quick double tap does what one tap does, whatever is under the finger by then", {
+  seed: [RM, cat("c1", "Food"), ...Array.from({ length: 30 }, (_, i) => tx(`t${i}`, "c1", i + 1, "expense", "2026-10-30", { note: `n${i}` }))],
+}, async (page, check) => {
+  /** Two taps on the same spot, `pause` ms apart; then what they brought about has settled. */
+  const twice = async (selector, pause = 60) => {
+    await page.locator(selector).evaluate((el) => el.scrollIntoView({ block: "center" })); // not under the bar at the bottom
+    const { x, y, width, height } = await page.locator(selector).boundingBox();
+    for (const wait of [pause, 500]) { await page.mouse.click(x + width / 2, y + height / 2); await page.waitForTimeout(wait); }
+  };
+  const open = () => shown(page, "#editTxModal");
+  await view(page, "records");
+  await openRecord(page, "t0"); await page.click("#closeEditModal"); await page.waitForTimeout(500); // the launch screen is gone by now
+  await twice('.rec[data-id="t20"]:visible');
+  check("on a record: its window opens and stays", await open() && (await page.inputValue("#editTxNote")) === "n20");
+  await twice("#editTxDeleteBtn");
+  check("on Delete: the question stays", await page.isVisible("#confirmToast"));
+  await twice("#confirmYesBtn");
+  check("on Yes: one record is gone, and Undo is still offered", (await count(page, "transactions")) === 29 && await page.isVisible("#undoToast"));
+  await twice('.rec[data-id="t10"]:visible');
+  await page.fill("#editTxNote", "changed");
+  await twice("#editTxSaveBtn");
+  check("on Save: the window closes", !(await open()) && (await stored(page, "transactions")).t10.note === "changed");
+  await openRecord(page, "t10");
+  // The window's × is over the list: move the list, so that a record is right behind it.
+  const box = await page.locator("#closeEditModal").boundingBox(), [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.evaluate((y) => { const row = document.querySelector('#recordList .rec[data-id="t5"]').getBoundingClientRect(); document.scrollingElement.scrollTop += row.top + row.height / 2 - y; }, y);
+  for (const wait of [60, 500]) { await page.mouse.click(x, y); await page.waitForTimeout(wait); }
+  check("on ×: the window closes, and the record behind it stays where it is", !(await open()));
+  // Taps that are meant: later, or somewhere else.
+  await page.mouse.click(x, y); await page.waitForTimeout(450);
+  check("later on, a tap there opens that record", await open());
+  await page.click("#closeEditModal"); await page.waitForTimeout(450);
+  await page.locator('.rec[data-id="t7"]:visible').evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.locator('.rec[data-id="t7"]:visible').click(); await page.waitForTimeout(450);
+  await page.mouse.click(5, 5); await page.waitForTimeout(100);
+  check("beside the window closes it", !(await open()));
+  await page.locator('.rec[data-id="t7"]:visible').click(); await page.locator("#closeEditModal").click(); await page.waitForTimeout(100);
+  check("so does its ×, however quick", !(await open()));
 });

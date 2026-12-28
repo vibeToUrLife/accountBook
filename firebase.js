@@ -327,19 +327,35 @@ export function userCollections(uid) {
   };
 }
 
+let tellError = () => {};
+/**
+ * `tell` hears of every error that a call to the database throws, instead of returning a
+ * promise that fails. Safari's own "error" event doesn't say what it was: Firebase's files
+ * come from another site.
+ */
+export const onDatabaseError = (tell) => { tellError = tell; };
+const telling = (call) => (...args) => {
+  try {
+    return call(...args);
+  } catch (e) {
+    tellError(e);
+    throw e;
+  }
+};
+
 export function firestoreApi() {
   return {
     collection,
     doc,
-    deleteDoc,
-    setDoc,
-    updateDoc,
-    getDoc,
-    getDocs,
-    getDocFromCache,
-    getDocFromServer,
-    getDocsFromCache,
-    onSnapshot,
+    deleteDoc: telling(deleteDoc),
+    setDoc: telling(setDoc),
+    updateDoc: telling(updateDoc),
+    getDoc: telling(getDoc),
+    getDocs: telling(getDocs),
+    getDocFromCache: telling(getDocFromCache),
+    getDocFromServer: telling(getDocFromServer),
+    getDocsFromCache: telling(getDocsFromCache),
+    onSnapshot: telling(onSnapshot),
     snapshotEqual,
     orderBy,
     query,
@@ -352,7 +368,11 @@ export function firestoreApi() {
     increment,
     deleteField,
     // Bound to the app's database when called (firestoreApi() runs before initFirebase).
-    batch: () => writeBatch(db),
+    batch() {
+      const writes = writeBatch(db);
+      writes.commit = telling(writes.commit.bind(writes));
+      return writes;
+    },
     runTransaction: (fn) => runTransaction(db, fn),
     /** How many documents the server has in a list, and what a field of theirs adds up to. */
     countAndSum: async (list, field) => (await getAggregateFromServer(list, { count: count(), sum: sum(field) })).data(),

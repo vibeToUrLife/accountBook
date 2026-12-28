@@ -9,6 +9,7 @@ import {
   signInWithGoogle,
   userCollections,
   firestoreApi,
+  onDatabaseError,
 } from "./firebase.js?v=12";
 
 import {
@@ -592,8 +593,13 @@ function saveFailed(err) {
 const hasStopped = (err) => String(err?.message).includes("INTERNAL ASSERTION FAILED");
 const storageFailed = () => t("This device's storage failed, so the last change may not be saved. Reload the app, then check.");
 
+let asking = false; // one failure can be heard of twice
+
 async function offerReload() {
+  if (asking) return;
+  asking = true;
   if (await showConfirmToast(storageFailed(), { confirmLabel: t("Reload"), danger: false })) location.reload();
+  asking = false;
 }
 
 // Without this, a tap on Record or Delete would then do nothing at all.
@@ -1982,6 +1988,16 @@ function wireEvents() {
     showFormError();
     addTransaction();
   });
+  // Safari keeps the Enter in a field with suggestions for its list of them, shown or not:
+  // no keypress follows, and the form isn't sent. If nothing was picked from the list
+  // either, the record is saved as the key is let go.
+  let entered = null; // the note at the time Enter was pressed
+  els.txNote.addEventListener("keydown", (e) => { entered = e.key === "Enter" && !isComposingKey(e) ? els.txNote.value : null; });
+  els.txNote.addEventListener("keypress", () => { entered = null; });
+  els.txNote.addEventListener("keyup", (e) => {
+    if (e.key === "Enter" && entered === els.txNote.value) els.txSubmitBtn.click();
+    entered = null;
+  });
 
   // A record in any list: tapping it opens it, over the window the list may be in.
   document.addEventListener("click", (e) => {
@@ -2368,6 +2384,27 @@ function wireEvents() {
   const formDialogs = new MutationObserver(syncUndoToast);
   for (const id of FORM_DIALOGS) formDialogs.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
 
+  // The first tap of a quick double tap can open or close a window, or lead to another page.
+  // The second one isn't meant for what is under the finger then: the next record in the
+  // list behind the window, or "Undo" right after "Delete".
+  let tap = { at: -Infinity, x: 0, y: 0 };
+  let changed = false; // since that tap
+  const surroundings = new MutationObserver(() => { changed = true; });
+  for (const id of [...DIALOGS.map(([id]) => id), "assistantPanel", "undoToast"]) surroundings.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
+  surroundings.observe(document.getElementById("sidebar"), { attributes: true, attributeFilter: ["class"] });
+  surroundings.observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
+  document.addEventListener("click", (e) => {
+    if (!e.isTrusted) return; // the app's own
+    const again = changed && performance.now() - tap.at < 400 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 20;
+    tap = { at: performance.now(), x: e.clientX, y: e.clientY };
+    if (again) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    } else {
+      changed = false;
+    }
+  }, true);
+
   els.confirmYesBtn.addEventListener("click", () => closeConfirm(true));
   els.confirmNoBtn.addEventListener("click", clearConfirmToast);
   els.confirmBackdrop.addEventListener("click", clearConfirmToast);
@@ -2534,6 +2571,7 @@ async function main() {
   });
   everyMinute();
   window.addEventListener("online", () => recurring.autoRun({ force: true }));
+  onDatabaseError((error) => onUncaught({ error }));
   window.addEventListener("error", onUncaught);
   window.addEventListener("unhandledrejection", onUncaught);
 
