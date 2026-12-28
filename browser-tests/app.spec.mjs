@@ -384,10 +384,12 @@ test("resumed after midnight: the default date moves to the new day", async () =
     await resume(page); await settle(page, 200);
     const afterResume = await page.inputValue("#txDate");
     check("Oct 31 → Nov 1 when the app comes back", before === "2026-10-31" && afterResume === "2026-11-01", `${before} → ${afterResume}`);
-    await page.fill("#txDate", "2026-10-20");
+    await page.fill("#txDate", "2026-10-20"); await page.fill("#txNote", "half typed");
     await ctx.clock.setFixedTime(new Date("2026-11-02T08:00:00+08:00"));
     await resume(page); await settle(page, 200);
-    check("a date the user picked is left alone", (await page.inputValue("#txDate")) === "2026-10-20");
+    check("a date picked for what is typed is left alone", (await page.inputValue("#txDate")) === "2026-10-20");
+    await page.fill("#txNote", ""); await resume(page); await settle(page, 200);
+    check("without anything typed, yesterday's choice is forgotten", (await page.inputValue("#txDate")) === "2026-11-02", await page.inputValue("#txDate"));
   } finally {
     await ctx.close();
   }
@@ -552,6 +554,8 @@ test("add record: last category remembered, one-tap templates", async () => {
     await page.click('.template-chip[data-id="tp2"]'); await settle(page);
     check("a template without an amount fills the form",
       Object.keys(await docs(page, U + "transactions/")).length === 1 && (await page.inputValue("#txNote")) === "petrol" && (await picked(page, "#txCategory")) === "c2");
+    await page.fill("#txAmount", "50.00"); await page.click('.template-chip[data-id="tp2"]'); await settle(page);
+    check("and leaves the amount that is typed already", (await page.inputValue("#txAmount")) === "50.00", await page.inputValue("#txAmount"));
     check("no page errors", errors.length === 0, errors.join(" | "));
   } finally {
     await ctx.close();

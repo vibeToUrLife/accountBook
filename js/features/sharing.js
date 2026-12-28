@@ -343,8 +343,7 @@ export function createSharing(ctx) {
   const submit = () => run(STEPS[step.kind].submit);
 
   function readName() {
-    const name = normalizeText(form.elements.name.value.replace(/\s+/g, " ")).slice(0, 40);
-    if (!name) throw problem(() => t("Type your name."));
+    const name = normalizeText(form.elements.name.value.replace(/\s+/g, " ")).slice(0, 40); // never empty: it's required
     keep({ name });
     return name;
   }

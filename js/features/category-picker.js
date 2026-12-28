@@ -29,11 +29,12 @@ export function createCategoryPicker(ctx, box, { onNew } = {}) {
   const fold = () => box.classList.remove("all");
 
   /**
-   * Draws the buttons. What is picked stays, or else it is the first of `preferred` that is
-   * there, or the only category there is. `gone`: a category that was deleted but that the record is still in, as an option.
-   * Returns whether something was picked by this.
+   * Draws the buttons. What is picked stays. With `preferred`, the first of those ids that is
+   * there is picked if nothing is, or the only category there is. `gone`: a category that was
+   * deleted but that the record is still in, as an option. Returns whether something was
+   * picked by this.
    */
-  function fill({ preferred = [], gone } = {}) {
+  function fill({ preferred, gone } = {}) {
     const { categories } = ctx;
     const many = categories.length > SHOWN + 1;
     const since = dateObjToISO(addDays(dateFromISO(todayISO()), -DAYS));
@@ -49,7 +50,7 @@ export function createCategoryPicker(ctx, box, { onNew } = {}) {
 
     const before = box.value;
     if (wanted) pick(wanted);
-    else if (!before) box.value = preferred.find((id) => categories.some((c) => c.id === id)) ?? (categories.length === 1 ? categories[0].id : "");
+    else if (!before && preferred) box.value = preferred.find((id) => categories.some((c) => c.id === id)) ?? (categories.length === 1 ? categories[0].id : "");
     return box.value !== before;
   }
 

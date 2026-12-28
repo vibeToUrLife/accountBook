@@ -172,6 +172,7 @@ export function createSubscriptions(ctx) {
     const saved = { amount: money(sub.amount || 0), category: sub.name || "?", date: renewal };
     showUndoToast({
       message: renewal === today ? t("Saved {amount} · {category}", saved) : t("Saved {amount} · {category} · {date}", saved),
+      adds: [payment],
       onUndo: () => {
         const undo = deletion(payment);
         undo.update(subRef(subId), before);

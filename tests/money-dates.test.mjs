@@ -106,11 +106,19 @@ test("amount fields: pasted amounts mean what they say", () => {
   assert.equal(pasted("1.234.567,89"), "1234567.89");
   assert.equal(pasted(".50"), "0.50");
   assert.equal(pasted("total: 8.80."), "8.80");
+  assert.equal(pasted("1 234.50"), "1234.50", "a space between the thousands");
+  assert.equal(pasted("12\u00a0345\u202f678,90"), "12345678.90", "one that doesn't break");
+  assert.equal(pasted("5 12"), "5.00", "two numbers");
+  assert.equal(pasted("1 2345"), "1.00");
   for (const nothing of ["", "abc", "0.00", "99999999999999"]) assert.equal(pasted(nothing), null, nothing);
 });
 
 test("tags: Chinese commas separate them too", () => {
   assert.deepEqual(parseTags("工作，紧急、出差;Trip , trip"), ["工作", "紧急", "出差", "trip"]);
+});
+
+test("tags: typed with a # they are the same", () => {
+  assert.deepEqual(parseTags("#Work, ＃出差, # home, work, ##, #1"), ["work", "出差", "home", "1"]);
 });
 
 test("csvCell: quotes are doubled, and text that looks like a formula stays text", () => {

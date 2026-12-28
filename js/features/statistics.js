@@ -54,19 +54,17 @@ export function createStatistics(ctx, { recordRow, showRecords }) {
     return range.value === "month" ? `${monthIn(fields.month)}-01` : `${fields.year.value}-01-01`;
   }
 
-  /** The years there are records of, and this one. */
-  function fillYears() {
-    const thisYear = String(new Date().getFullYear());
-    const found = new Set([thisYear]);
+  /** The years there are records of, this one and the one chosen: `chosen`, or as it is. */
+  function fillYears(chosen = fields.year.value) {
+    const found = new Set([String(new Date().getFullYear())]);
+    if (/^(19|20)\d\d$/.test(chosen)) found.add(chosen);
     for (const tx of ctx.transactions) {
       const [, year] = /^((?:19|20)\d\d)-/.exec(tx.dateISO) || [];
       if (year) found.add(year);
     }
     const years = [...found].sort().reverse();
-    if (years.join() === [...fields.year.options].map((o) => o.value).join()) return;
-    const chosen = found.has(fields.year.value) ? fields.year.value : thisYear;
-    fields.year.replaceChildren(...years.map((y) => new Option(y, y)));
-    fields.year.value = chosen;
+    if (years.join() !== [...fields.year.options].map((o) => o.value).join()) fields.year.replaceChildren(...years.map((y) => new Option(y, y)));
+    if (found.has(chosen)) fields.year.value = chosen;
   }
 
   function showFields() {
@@ -77,7 +75,7 @@ export function createStatistics(ctx, { recordRow, showRecords }) {
   function goTo(day) {
     if (range.value === "week") fields.week.value = day;
     else if (range.value === "month") fields.month.value = day.slice(0, 7);
-    else if ([...fields.year.options].some((o) => o.value === day.slice(0, 4))) fields.year.value = day.slice(0, 4);
+    else fillYears(day.slice(0, 4));
     render();
   }
 
@@ -219,7 +217,13 @@ export function createStatistics(ctx, { recordRow, showRecords }) {
     for (const tx of records) if (tx.type === "expense") byDay.set(tx.dateISO, (byDay.get(tx.dateISO) || 0) + tx.amount);
     const level = heatLevels(byDay.values());
     const today = todayISO();
-    const short = (amount) => (amount >= 9999.5 ? `${Math.round(amount / 1000)}k` : amount > 0 ? String(Math.max(1, Math.round(amount))) : "");
+    // Up to four characters: "12", "9999", "15k", "1.2M", "340M"
+    const short = (amount) => {
+      if (amount < 9999.5) return amount > 0 ? String(Math.max(1, Math.round(amount))) : "";
+      if (amount < 999500) return `${Math.round(amount / 1e3)}k`;
+      const [n, unit] = amount < 999.5e6 ? [amount / 1e6, "M"] : [amount / 1e9, "B"];
+      return `${n < 9.95 ? n.toFixed(1) : Math.round(n)}${unit}`;
+    };
 
     const cells = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<span class="heat-weekday">${t(d)}</span>`);
     for (let i = (dateFromISO(month.from).getDay() + 6) % 7; i > 0; i--) cells.push("<span></span>");
@@ -306,9 +310,8 @@ export function createStatistics(ctx, { recordRow, showRecords }) {
       if (name === undefined) return;
       if (column) return goTo(column.dataset.from);
       if (e.target.closest("[data-action='show-category']")) {
-        const category = ctx.categories.find((c) => c.name === name);
         const { from, to } = periodOf(range.value, dateFromISO(chosenDay()));
-        return showRecords({ from, to, type: "expense", category: category?.id, term: category ? "" : name });
+        return showRecords({ from, to, type: "expense", category: name });
       }
       openCategory = openCategory === name ? null : name;
       render();

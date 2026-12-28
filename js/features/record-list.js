@@ -21,6 +21,22 @@ export function amountMatches(amount, term, symbol = "") {
   return Number(amount).toFixed(2).startsWith(digits.includes(".") ? digits : `${digits}.`);
 }
 
+const plainTag = (tag) => searchable(tag).replace(/^#\s*/, "");
+
+/** Whether one of a record's tags has what was typed in it, with or without a #. */
+export const isTagged = (tx, typed) => [tx.tags ?? []].flat().some((tag) => plainTag(tag).includes(plainTag(typed)));
+
+/**
+ * What finds records by what was typed into a search box: a function for a record and whatever
+ * text goes with it. Looks at the note, that text, the tags and the amount; "#work" only at tags.
+ */
+export function searcher(typed, symbol) {
+  const term = searchable(typed);
+  if (!term) return () => true;
+  if (/^#./.test(term)) return (tx) => isTagged(tx, term);
+  return (tx, ...more) => [tx.note, ...more].some((text) => searchable(text).includes(term)) || isTagged(tx, term) || amountMatches(tx.amount, term, symbol);
+}
+
 /** The records of a day together: [{ dateISO, records, expense, revenue }], in the order given. */
 export function groupByDay(records) {
   const days = new Map();
@@ -35,17 +51,18 @@ export function groupByDay(records) {
 export function createRecordList(ctx) {
   const { money, icon, escapeHtml, todayISO, categoryLabel, categoryColor } = ctx;
 
-  /** "Today · Sat, Oct 31", and with the year for a day of another one. */
-  function dayName(dateISO) {
+  /** "Today · Sat, Oct 31", and with the year for a day of another one. `short`: "Today", "Oct 28". */
+  function dayName(dateISO, { short = false } = {}) {
     if (!dateISO) return t("No date");
     const today = todayISO();
+    const near = dateISO === today ? t("Today") : dateISO === dateObjToISO(addDays(dateFromISO(today), -1)) ? t("Yesterday") : "";
+    if (short && near) return near;
     const date = dateFromISO(dateISO).toLocaleDateString(locale(), {
-      month: "short", day: "numeric", weekday: "short",
-      ...(dateISO.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
+      month: "short", day: "numeric",
+      ...(!short && { weekday: "short" }),
+      ...(dateISO.slice(0, 4) !== today.slice(0, 4) && { year: "numeric" }),
     });
-    if (dateISO === today) return `${t("Today")} · ${date}`;
-    if (dateISO === dateObjToISO(addDays(dateFromISO(today), -1))) return `${t("Yesterday")} · ${date}`;
-    return date;
+    return near ? `${near} · ${date}` : date;
   }
 
   const signed = (tx) => `<span class="rec-amount${tx.type === "expense" ? "" : " val-positive"}">${tx.type === "expense" ? "-" : "+"}${money(tx.amount)}</span>`;

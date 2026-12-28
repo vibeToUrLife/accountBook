@@ -1,9 +1,9 @@
 // Categories and their budgets: the Budget page (what is left to spend, of all budgets and of
 // each), the window with a budget's records, and the one to add or change a category.
 import { t, locale, setText, monthName } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { currentMonthValue, dateFromISO, daysBetween, debounce, monthlyBudgetFor, perDay, percentOf, roundMoney, searchable, todayISO } from "../../utils.js?v=14";
+import { currentMonthValue, dateFromISO, daysBetween, debounce, monthlyBudgetFor, perDay, percentOf, roundMoney, todayISO } from "../../utils.js?v=14";
 import { periodOf, recordsIn, sumUp } from "../totals.js?v=5";
-import { amountMatches } from "./record-list.js?v=1";
+import { searcher } from "./record-list.js?v=1";
 
 const UNITS = ["month", "year", "lifetime"];
 
@@ -76,7 +76,8 @@ export function createBudgets(ctx, { recordList }) {
 
   /**
    * Where a category's budget stands in the period that `date` is in: that month, that year
-   * or all time (no `period`). Income in the category (a refund) gives back what was spent.
+   * or all time (no `period`). Income in the category (a refund, or money for it) adds to what
+   * is left, so `used` can be below zero.
    */
   function budgetStatus(category, date) {
     const unit = category.budgetPeriod || "month";
@@ -84,9 +85,10 @@ export function createBudgets(ctx, { recordList }) {
     const records = recordsIn(period, ctx.transactions.filter((tx) => tx.categoryId === category.id));
     const { expense: spent, revenue: income, net } = sumUp(records);
     const budget = amountFor(category, date);
-    const used = Math.max(0, roundMoney(spent - income));
-    return { category, unit, period, records, spent, income, net, budget, used, pct: percentOf(used, budget), left: roundMoney(budget + net) };
+    return { category, unit, period, records, spent, income, ...howMuch(budget, 0 - net) };
   }
+
+  const howMuch = (budget, used) => ({ budget, used, pct: percentOf(Math.max(0, used), budget), left: roundMoney(budget - used) });
 
   /** Every budget, as it stands now: this month's, this year's, or the lifetime one. */
   const currentBudgets = () => ctx.categories.map((c) => budgetStatus(c, new Date())).filter((b) => b.budget > 0);
@@ -96,9 +98,7 @@ export function createBudgets(ctx, { recordList }) {
     const monthly = budgets.filter((b) => b.unit === "month" && b.budget > 0);
     if (!monthly.length) return null;
     const add = (key) => roundMoney(monthly.reduce((sum, b) => sum + b[key], 0));
-    const budget = add("budget");
-    const used = add("used");
-    return { budget, used, pct: percentOf(used, budget), left: roundMoney(budget - used) };
+    return howMuch(add("budget"), add("used"));
   }
 
   const periodName = (unit) => (unit === "month" ? t("Monthly") : unit === "year" ? t("Yearly") : t("Lifetime"));
@@ -119,14 +119,15 @@ export function createBudgets(ctx, { recordList }) {
   // Rounded away from 100: "100%" means exactly used up.
   const percentText = (pct) => `${pct < 100 ? Math.floor(pct) : Math.ceil(pct)}%`;
   const bar = (pct, level) => `<span class="budget-bar ${level}"><i style="width:${Math.min(100, pct)}%"></i></span>`;
+  const usedText = ({ budget, used }) => `${used < 0 ? `+${money(-used)}` : money(used)} / ${money(budget)}`; // with a plus: more came in than was spent
   const line = (left, right, cls = "") => `<span class="budget-line ${cls}"><span>${left}</span><span>${right}</span></span>`;
 
   /** What is left of a budget, and how much of it is used. */
   function standing(status) {
-    const { budget, used, pct } = status;
+    const { pct } = status;
     const { level, text } = budgetLevel(status);
-    const left = pct >= 100 ? text : t("{amount} left", { amount: money(budget - used) });
-    return { level, left, bar: bar(pct, level), used: `${money(used)} / ${money(budget)}`, percent: percentText(pct) };
+    const left = pct >= 100 ? text : t("{amount} left", { amount: money(status.left) });
+    return { level, left, bar: bar(pct, level), used: usedText(status), percent: percentText(pct) };
   }
 
   function rowHtml(status) {
@@ -148,33 +149,33 @@ export function createBudgets(ctx, { recordList }) {
   function totalHtml(total, date) {
     const month = periodOf("month", date);
     const today = todayISO();
-    const running = today >= month.from && today <= month.to;
-    const name = monthName(date);
     const over = total.left < 0;
+    const isPast = today > month.to;
+    const name = monthName(date);
     const notes = [];
-    if (running && total.left > 0) {
+    if (today >= month.from && !isPast && total.left > 0) {
       const days = daysBetween(today, month.to) + 1;
       notes.push(days === 1 ? t("It's the last day of the month.") : t("That is {amount} a day for the {n} days left.", { amount: money(perDay(total.left, days)), n: days }));
     }
     const { revenue } = sumUp(recordsIn(month, ctx.transactions));
     const free = roundMoney(revenue - total.budget);
     if (revenue > 0 && free) {
-      notes.push(free < 0 ? t("Your monthly budgets are {amount} more than this month's income.", { amount: money(-free) })
+      notes.push(free < 0 ? t("Your monthly budgets are {amount} more than the month's income.", { amount: money(-free) })
         : t("{amount} of the month's income isn't in any budget.", { amount: money(free) }));
     }
     const { level } = budgetLevel(total);
     return `<div class="budget-total">
-      <span class="muted small">${over ? t("Over budget in {month}", { month: name }) : running ? t("Left to spend in {month}", { month: name }) : t("Left over in {month}", { month: name })}</span>
+      <span class="muted small">${over ? t("Over budget in {month}", { month: name }) : isPast ? t("Left over in {month}", { month: name }) : t("Left to spend in {month}", { month: name })}</span>
       <strong class="hero-amount${over ? " val-negative" : ""}">${money(Math.abs(total.left))}</strong>
       ${bar(total.pct, level)}
-      ${line(`${money(total.used)} / ${money(total.budget)}`, percentText(total.pct), "muted small")}
+      ${line(usedText(total), percentText(total.pct), "muted small")}
       ${notes.map((note) => `<span class="small budget-note">${note}</span>`).join("")}
     </div>`;
   }
 
   function render() {
     const date = chosenDate();
-    const budgets = ctx.categories.filter((c) => isActive(c, date)).map((c) => budgetStatus(c, date));
+    const budgets = ctx.categories.map((c) => budgetStatus(c, date)).filter((b) => isActive(b.category, date) || b.records.length);
     const total = monthTotal(budgets);
     byId("budgetSummary").innerHTML = total ? totalHtml(total, date) : "";
 
@@ -212,12 +213,12 @@ export function createBudgets(ctx, { recordList }) {
       ? `<div class="budget-row budget-${at.level}">${line(`<b class="budget-left">${at.left}</b>`, at.percent)}${at.bar}${line(at.used, income ? sums : "", "muted small")}</div>`
       : `<div class="muted small">${sums}</div>`;
 
-    const term = searchable(open.search.value);
+    const term = open.search.value.trim();
+    const isFound = searcher(term, ctx.currencySymbol);
     const day = open.date.value;
     byId("budgetRecordsClearDate").hidden = !day;
     byId("budgetRecordsDay").textContent = day ? dateFromISO(day).toLocaleDateString(locale(), { month: "short", day: "numeric" }) : "";
-    const found = records.filter((tx) => (!day || tx.dateISO === day) &&
-      (!term || [tx.note, tx.dateISO, tx.tags].flat().some((text) => searchable(text).includes(term)) || amountMatches(tx.amount, term, ctx.currencySymbol)));
+    const found = records.filter((tx) => (!day || tx.dateISO === day) && isFound(tx, tx.dateISO));
     found.sort((a, b) => (a.dateISO < b.dateISO ? 1 : a.dateISO > b.dateISO ? -1 : 0));
     open.list.show(found, { anew, none: term || day ? t("No matching records.") : t("No records in this budget range yet.") });
   }

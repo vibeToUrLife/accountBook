@@ -251,6 +251,7 @@ export function createRecurring(ctx) {
         message: background
           ? t("Auto-added {n} recurring transaction(s).", { n: created.length })
           : t("Added {n} recurring transaction(s).", { n: created.length }),
+        adds: created,
         onUndo: () => saveInBackground(deletion(...created).commit()),
       });
     }

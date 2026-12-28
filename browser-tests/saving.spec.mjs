@@ -158,6 +158,80 @@ app("Undo stays usable after an Undo that is still waiting for the server", { se
   check("a record restored before it was synced still gets its time", createdAt?.seconds > 0, JSON.stringify(createdAt));
 });
 
+app("something just added and then changed: no Undo that would delete it", { seed: [RM, cat("c1", "Food"), tx("t1", "c1", 12, "expense", "2026-10-30")] }, async (page, check) => {
+  const add = async (amount) => { await view(page, "record"); await page.fill("#txAmount", amount); await page.click("#txSubmitBtn"); await settle(page, 150); };
+  const edit = async (id, note) => { await view(page, "records"); await settle(page, 100); await openRecord(page, id); await page.fill("#editTxNote", note); await page.click("#editTxSaveBtn"); await settle(page, 150); };
+  await add("5.00");
+  const [id] = Object.entries(await stored(page, "transactions")).find(([, d]) => d.amount === 5);
+  await edit("t1", "another one");
+  check("another record changed: it is still offered", await shown(page, "#undoToast") && /Saved RM5\.00/.test(await page.textContent("#undoText")));
+  await edit(id, "tea");
+  check("the same one: not any more", !(await shown(page, "#undoToast")) && (await stored(page, "transactions"))[id].note === "tea");
+  await add("6.00");
+  const [other] = Object.entries(await stored(page, "transactions")).find(([, d]) => d.amount === 6);
+  await view(page, "records"); await openRecord(page, other); await page.click("#editTxSaveBtn"); await settle(page, 150);
+  check("opened and saved as it was: nothing changed", await shown(page, "#undoToast"));
+  await undo(page);
+  check("so it can still be undone", !(other in await stored(page, "transactions")));
+});
+
+app("the day picked stays for the next record, not for the next day's; the next one is spending again", { seed: [RM, cat("c1", "Food"), cat("c2", "Salary")] }, async (page, check, { ctx }) => {
+  const add = async (amount) => {
+    await page.fill("#txAmount", amount); await page.click("#txSubmitBtn"); await settle(page, 150);
+    const saved = Object.values(await stored(page, "transactions")).find((d) => d.amount === Number(amount));
+    return `${saved?.type} ${saved?.dateISO}`;
+  };
+  const wait = async (iso) => { await ctx.clock.setFixedTime(new Date(iso)); await resume(page); await settle(page, 200); };
+  await pick(page, "#txCategory", "c1"); await page.click("#yesterdayBtn"); await pick(page, "#txType", "revenue");
+  check("yesterday's income", (await add("40.00")) === "revenue 2026-10-30");
+  check("the toast says the day", /Saved RM40\.00 · Food · Yesterday/.test(await page.textContent("#undoText")), await page.textContent("#undoText"));
+  check("in a row: the same day, but spending", (await add("41.00")) === "expense 2026-10-30");
+  await wait("2026-10-31T10:05:00+08:00");
+  check("back from another app", (await add("42.00")) === "expense 2026-10-30");
+  await page.fill("#txNote", "half typed");
+  await wait("2026-10-31T11:00:00+08:00");
+  check("what is typed keeps its day", (await add("43.00")) === "expense 2026-10-30");
+  await wait("2026-10-31T11:11:00+08:00");
+  check("later: today", (await page.inputValue("#txDate")) === "2026-10-31" && (await add("44.00")) === "expense 2026-10-31");
+  check("which the toast doesn't mention", /Saved RM44\.00 · Food$/.test(await page.textContent("#undoText")), await page.textContent("#undoText"));
+  await page.fill("#txDate", "2026-10-12"); await page.dispatchEvent("#txDate", "change");
+  await add("45.00");
+  check("another day", /· Oct 12$/.test(await page.textContent("#undoText")), await page.textContent("#undoText"));
+  await wait("2026-11-03T09:00:00+08:00");
+  check("days later", (await add("46.00")) === "expense 2026-11-03");
+});
+
+app("a name of nothing but spaces, an amount beyond what the app can handle: every form says so", { seed: [RM, cat("c1", "Food")] }, async (page, check) => {
+  for (const [name, kind, form, field, amount, rest] of [
+    ["budget", "categories", "#categoryForm", "#categoryName", "#categoryBudget", {}],
+    ["goals", "savingsGoals", "#goalForm", "#goalName", "#goalTarget", {}],
+    ["targets", "targets", "#targetForm", "#targetText", "", { "#targetAge": "40" }],
+    ["debts", "debts", "#debtForm", "#debtPerson", "#debtAmount", {}],
+    ["subscriptions", "subscriptions", "#subForm", "#subName", "#subAmount", { "#subRenewal": "2026-11-05" }],
+    ["recurring", "recurring", "#recurringForm", "", "#recurringAmount", { "#recurringDay": "1" }],
+  ]) {
+    const before = await count(page, kind);
+    const save = async () => { await page.click(`${form} [type="submit"]`); await settle(page, 100); };
+    /** What the browser says to the user is about this field. */
+    const about = (f) => page.evaluate((f) => { const el = document.querySelector(f); return document.activeElement === el && !el.validity.valid && el.validationMessage; }, f);
+    await addForm(page, name);
+    for (const [id, value] of Object.entries({ ...rest, ...(amount && { [amount]: "50" }) })) await page.fill(id, value);
+    if (field) {
+      await page.fill(field, "   "); await save();
+      check(`${name}: the name`, await about(field) && (await page.inputValue(field)) === "", await about(field));
+      await page.fill(field, "Fine");
+    }
+    if (amount) {
+      await page.fill(amount, "1000000000"); await save();
+      check(`${name}: the amount`, await about(amount), await about(amount));
+      await page.fill(amount, "999999999.99");
+    }
+    check(`${name}: not saved like that`, (await count(page, kind)) === before);
+    await save();
+    check(`${name}: saved once it is right`, (await count(page, kind)) === before + 1);
+  }
+});
+
 app("the 'Are you sure?' prompt: nothing behind it can be tapped, and it never answers for something else", {
   seed: [RM, cat("c1", "Food"), tx("t1", "c1", 12, "expense", "2026-10-30"), tx("t2", "c1", 30, "expense", "2026-10-02")],
 }, async (page, check) => {
@@ -267,6 +341,27 @@ app("editing a record saves what was changed and nothing else", {
   check("saving a record deleted on another device doesn't bring it back", !(await stored(page, "transactions")).t3);
   await edit("t1"); await otherDevice(page, "transactions/t1", null); await settle(page, 200);
   check("a record deleted while its form is open closes the form and says why", !(await shown(page, "#editTxModal")) && /deleted on another device/.test(await page.textContent("#appError")));
+});
+
+app("the edit form follows the categories: one added or deleted on another device meanwhile", {
+  seed: [RM, cat("c1", "Food"), cat("c2", "Car"), cat("c3", "Pets"), tx("t1", "c1", 12, "expense", "2026-10-30", { categoryName: "Food" })],
+}, async (page, check) => {
+  const chips = () => page.$$eval("#editTxCategory label", (all) => all.map((l) => l.innerText.trim() + (l.querySelector("input").checked ? "*" : "")).join());
+  const save = async () => { await page.click("#editTxSaveBtn"); await settle(page, 150); };
+  await view(page, "records"); await openRecord(page, "t1"); await pick(page, "#editTxCategory", "c2");
+  await otherDevice(page, "categories/c2", null); await settle(page, 200);
+  check("the one picked is gone", (await chips()) === "Food,Pets", await chips());
+  await save();
+  check("another one is asked for", (await page.textContent("#editTxError")) === "Pick a category." && (await stored(page, "transactions")).t1.categoryId === "c1");
+  await otherDevice(page, "categories/c4", { name: "Fun", budget: 0, budgetPeriod: "month", createdAt: ts("2026-10-31T01:00:00Z") }); await settle(page, 200);
+  check("a new one can be picked", (await chips()) === "Food,Pets,Fun", await chips());
+  await pick(page, "#editTxCategory", "c3"); await save();
+  const { t1 } = await stored(page, "transactions");
+  check("saved under the right name", t1.categoryId === "c3" && t1.categoryName === "Pets", `${t1.categoryId} ${t1.categoryName}`);
+  await openRecord(page, "t1"); await otherDevice(page, "categories/c3", null); await settle(page, 200);
+  check("the one it is in stays, also when it is deleted", (await chips()) === "Pets (deleted)*,Food,Fun", await chips());
+  await page.fill("#editTxNote", "cat food"); await save();
+  check("so the rest can be changed", (await stored(page, "transactions")).t1.note === "cat food" && (await stored(page, "transactions")).t1.categoryId === "c3");
 });
 
 app("dates: only days the app can handle", { width: 1280, seed: [RM, cat("c1", "Food")] }, async (page, check) => {
@@ -877,4 +972,6 @@ app("a quick double tap does what one tap does, whatever is under the finger by 
   check("beside the window closes it", !(await open()));
   await page.locator('.rec[data-id="t7"]:visible').click(); await page.locator("#closeEditModal").click(); await page.waitForTimeout(100);
   check("so does its ×, however quick", !(await open()));
+  await page.mouse.click(x, y); await page.keyboard.press("Escape"); await page.mouse.click(x, y); await page.waitForTimeout(100);
+  check("closed with Escape: the tap after it is meant", await open());
 });
