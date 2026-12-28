@@ -1,7 +1,7 @@
 // The Dashboard: this month in one card, then what needs attention, what falls due soon and
 // the latest records. Looking back is what the Statistics page is for.
 import { t, monthName } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { dateObjToISO, daysBetween } from "../../utils.js?v=14";
+import { dateObjToISO, daysBetween, perDay } from "../../utils.js?v=14";
 import { forecastMonth, periodOf, recordsIn, sumUp } from "../totals.js?v=5";
 
 const LEVEL_ICONS = { warn: "zap", full: "check", over: "warn" };
@@ -21,7 +21,7 @@ export function createOverview(ctx, { budgets, wallets, recordRow, renderUpcomin
       const days = daysBetween(dateObjToISO(now), month.to) + 1;
       const { level, bar } = budgets.standing(total);
       const text = total.left < 0 ? t("Over budget by {amount}", { amount: money(-total.left) }) : t("{amount} left in your budgets", { amount: money(total.left) });
-      const daily = total.left > 0 && days > 1 ? t("{amount} a day", { amount: money(Math.floor((total.left / days) * 100) / 100) }) : "";
+      const daily = total.left > 0 && days > 1 ? t("{amount} a day", { amount: money(perDay(total.left, days)) }) : "";
       left = `<button type="button" class="budget-row budget-${level}" data-open-view="budget">
         <span class="budget-line"><span class="budget-left">${text}</span><span class="muted small">${daily}</span></span>${bar}
       </button>`;

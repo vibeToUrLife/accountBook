@@ -1,7 +1,7 @@
 // Categories and their budgets: the Budget page (what is left to spend, of all budgets and of
 // each), the window with a budget's records, and the one to add or change a category.
 import { t, locale, setText, monthName } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { currentMonthValue, dateFromISO, daysBetween, debounce, monthlyBudgetFor, percentOf, roundMoney, searchable, todayISO } from "../../utils.js?v=14";
+import { currentMonthValue, dateFromISO, daysBetween, debounce, monthlyBudgetFor, perDay, percentOf, roundMoney, searchable, todayISO } from "../../utils.js?v=14";
 import { periodOf, recordsIn, sumUp } from "../totals.js?v=5";
 import { amountMatches } from "./record-list.js?v=1";
 
@@ -154,7 +154,7 @@ export function createBudgets(ctx, { recordList }) {
     const notes = [];
     if (running && total.left > 0) {
       const days = daysBetween(today, month.to) + 1;
-      notes.push(days === 1 ? t("It's the last day of the month.") : t("That is {amount} a day for the {n} days left.", { amount: money(Math.floor((total.left / days) * 100) / 100), n: days }));
+      notes.push(days === 1 ? t("It's the last day of the month.") : t("That is {amount} a day for the {n} days left.", { amount: money(perDay(total.left, days)), n: days }));
     }
     const { revenue } = sumUp(recordsIn(month, ctx.transactions));
     const free = roundMoney(revenue - total.budget);

@@ -114,7 +114,7 @@ app("signing out offline asks first: what isn't sent yet would wait for this acc
 
 app("signing out: a photo just picked still gets to its record, a record that isn't finished is dropped", {
   seed: [RM, cat("c1", "Food")],
-  init: `${SLOW_PHOTOS}; addEventListener("pagehide", () => sessionStorage.setItem("writes", JSON.stringify(window.__writes)));`,
+  init: `${SLOW_PHOTOS}; addEventListener("pagehide", () => { if (location.href !== "about:blank") sessionStorage.setItem("writes", JSON.stringify(window.__writes)); });`,
 }, async (page, check) => {
   const form = () => page.evaluate(() => txAmount.value + txNote.value + document.querySelectorAll("#txReceiptPreview .receipt-thumb").length);
   const leave = async () => { const loaded = page.waitForEvent("load", { timeout: 5000 }); await signOut(page); await loaded; await settle(page, 300); };

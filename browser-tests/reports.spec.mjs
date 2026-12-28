@@ -77,9 +77,9 @@ app("a budget opens with a tap, also when the finger moves a little", { seed: [R
   // What a phone sends for a tap that wobbles by 2 px. (Playwright's own tap never moves.)
   const tap = (selector) => page.evaluate((s) => {
     const target = document.querySelector(s), { left, top } = target.getBoundingClientRect();
-    const touch = (dx) => [new Touch({ identifier: 1, target, clientX: left + 5 + dx, clientY: top + 5 })];
-    for (const [type, dx] of [["touchstart", 0], ["touchmove", 2], ["touchend", 2]]) {
-      target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, changedTouches: touch(dx), touches: type === "touchend" ? [] : touch(dx) }));
+    const touch = (dx) => [{ identifier: 1, target, clientX: left + 5 + dx, clientY: top + 5 }];
+    for (const [type, dx] of [["touchstart", 0], ["touchmove", 2], ["touchend", 2]]) { // (WebKit makes no TouchEvent for a page)
+      target.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { changedTouches: touch(dx), touches: type === "touchend" ? [] : touch(dx) }));
     }
     target.click();
   }, selector);

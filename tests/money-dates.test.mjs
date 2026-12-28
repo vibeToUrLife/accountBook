@@ -5,7 +5,7 @@ process.env.TZ = "Asia/Kuala_Lumpur";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  roundMoney, percentOf, monthlyBudgetFor, parsePositiveAmount, isRealDate, parseTags, csvCell, doubleTapGuard,
+  roundMoney, percentOf, perDay, monthlyBudgetFor, parsePositiveAmount, isRealDate, parseTags, csvCell, doubleTapGuard,
   searchable, addAmountKey, amountKeysToCents, centsText, pastedAmountCents, readSetting, saveSetting,
 } from "../utils.js";
 import { nextRenewalDate, subscriptionPaymentId } from "../js/features/subscriptions.js";
@@ -22,6 +22,16 @@ test("roundMoney never returns -0 (no \"-0.00\" on screen)", () => {
   assert.ok(Object.is(roundMoney(-0.001), 0));
   assert.ok(Object.is(roundMoney(0.1 + 0.2 - 0.3), 0));
   assert.equal(roundMoney(-0.001).toFixed(2), "0.00");
+});
+
+test("perDay: rounded down to the cent, and exact where it comes out even", () => {
+  assert.equal(perDay(531.65, 31), 17.15); // 17.15 * 100 is 1714.9999999999998
+  assert.equal(perDay(2260.2, 2), 1130.1);
+  assert.equal(perDay(100, 3), 33.33);
+  assert.equal(perDay(0.3, 31), 0);
+  for (let cents = 1; cents < 200000; cents += 7) {
+    for (const days of [1, 2, 7, 30, 31]) assert.equal(Math.round(perDay((cents * days) / 100, days) * 100), cents);
+  }
 });
 
 test("percentOf: whole percents come out whole, for every amount", () => {

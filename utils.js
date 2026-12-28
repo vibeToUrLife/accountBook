@@ -94,6 +94,11 @@ export function percentOf(amount, whole) {
   return cents(whole) ? (cents(amount) * 100) / cents(whole) : 0;
 }
 
+/** What an amount is a day over so many days, rounded down. In cents, too: 531.65 over 31 days is 17.15. */
+export function perDay(amount, days) {
+  return Math.floor(Math.round(amount * 100) / days) / 100;
+}
+
 /**
  * Budget for `monthKey` ("YYYY-MM") from a category's per-month budgets: that
  * month's own entry, otherwise the latest earlier month's (a change carries

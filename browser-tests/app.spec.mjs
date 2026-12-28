@@ -1,17 +1,17 @@
-// Checks the real app in Chromium (iPhone-sized, UTC+8, fixed clock), with
+// Checks the real app in a browser (iPhone-sized, UTC+8, fixed clock), with
 // Firebase replaced by the in-memory stand-in in ./stubs.
 // Run:  cd browser-tests && npm ci && npm test
 // Named *.spec.mjs so the app's own `node --test` (repo root) doesn't pick it up.
 import { test, before, after } from "node:test";
 import {
-  chromium, startServer, openApp, signedIn, docs, storeKeys, view, settle, resume, checks,
+  launch, startServer, openApp, signedIn, docs, storeKeys, view, settle, resume, checks,
   pick, picked, openRecord, deleteRecord, editCategory, U, ts, cat, PNG,
 } from "./lib.mjs";
 
 let browser, server, base;
 before(async () => {
   ({ server, base } = await startServer());
-  browser = await chromium.launch();
+  browser = await launch();
 });
 after(async () => {
   await browser?.close();
@@ -803,7 +803,7 @@ test("Google sign-in in the iPhone home-screen app: off to Google, back with a t
     asked.push(url);
     const q = url.searchParams;
     const back = `${q.get("redirect_uri")}#id_token=${idToken({ nonce: q.get("nonce"), email: "me@example.com" })}&state=${q.get("state")}&authuser=0`;
-    route.fulfill({ status: 302, headers: { location: back } });
+    route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(back)})</script>` });
   }];
   const { ctx, page, errors } = await openApp(browser, base, {
     seed: formSeed, init: "window.__SIGNED_OUT = true;" + IOS_APP, routes: [...directGoogleHere(base), google], waitSignedIn: false,
