@@ -2,10 +2,11 @@ rules_version = '2';
 
 // Firestore security rules for Account Book.
 //
-// All data lives under users/{uid}/... and only that signed-in user can read
-// or write it. Records are also checked for the shape the app writes, so a
-// bug can't store, say, an amount that is text. Anything not listed here is
-// denied.
+// A book, with everything in it, lives under users/{uid}/... of the account it
+// belongs to. Only that account can read or write it, and those it let in with an
+// invitation: see members/ and invites/. Records are also checked for the shape the
+// app writes, so a bug can't store, say, an amount that is text. Anything not listed
+// here is denied.
 //
 // Deployed by .github/workflows/firestore-rules.yml when this file changes on
 // master, after the tests in firestore-tests/ pass.
@@ -15,6 +16,16 @@ service cloud.firestore {
 
     function isOwner(userId) {
       return request.auth != null && request.auth.uid == userId;
+    }
+
+    // The owner of a book, or somebody who was let in.
+    function canUse(userId) {
+      return isOwner(userId)
+        || (request.auth != null && exists(/databases/$(database)/documents/users/$(userId)/members/$(request.auth.uid)));
+    }
+
+    function isName(name) {
+      return name is string && name.size() > 0 && name.size() <= 40;
     }
 
     // A record (expense or income) as the app writes it. For updates this is
@@ -48,17 +59,17 @@ service cloud.firestore {
     // Nothing is stored in users/{userId} itself, only below it.
     match /users/{userId} {
       match /transactions/{txId} {
-        allow read, delete: if isOwner(userId);
-        allow create: if isOwner(userId) && isValidTransaction(request.resource.data) && !isSentAgain(userId, txId);
+        allow read, delete: if canUse(userId);
+        allow create: if canUse(userId) && isValidTransaction(request.resource.data) && !isSentAgain(userId, txId);
         // No `resource`: deleted on another device meanwhile. Such an update never creates
         // it again; let through, it fails as "not found", which the app can explain.
-        allow update: if isOwner(userId)
+        allow update: if canUse(userId)
           && (resource == null || (isValidTransaction(request.resource.data) && !isSentAgain(userId, txId)));
 
         // Receipt photos: one per document, as the JPEG the app makes of it.
         match /receipts/{receiptId} {
-          allow read, delete: if isOwner(userId);
-          allow create, update: if isOwner(userId) && !isSentAgain(userId, receiptId)
+          allow read, delete: if canUse(userId);
+          allow create, update: if canUse(userId) && !isSentAgain(userId, receiptId)
             && request.resource.data.dataUrl is string
             && request.resource.data.dataUrl[0:23] == 'data:image/jpeg;base64,';
         }
@@ -66,28 +77,90 @@ service cloud.firestore {
 
       // What was deleted and when, by the id it had: see isSentAgain().
       match /deleted/{id} {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId)
+        allow read, delete: if canUse(userId);
+        allow create, update: if canUse(userId)
           && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
       }
 
       match /settings/preferences {
-        allow read, delete: if isOwner(userId);
-        allow create, update: if isOwner(userId) && isValidSettings(request.resource.data);
+        allow read, delete: if canUse(userId);
+        allow create, update: if canUse(userId) && isValidSettings(request.resource.data);
+      }
+
+      // Who else uses this book, by the id of their account. Nobody is put here by the
+      // owner: they come in themselves, with an invitation that is used up by it.
+      match /members/{memberId} {
+        function invitation() {
+          return /databases/$(database)/documents/invites/$(request.resource.data.code);
+        }
+        allow read: if canUse(userId);
+        allow create: if request.auth != null && request.auth.uid == memberId && memberId != userId
+          && request.resource.data.keys().hasOnly(['name', 'code', 'joinedAt'])
+          && isName(request.resource.data.name) && request.resource.data.joinedAt == request.time
+          && isOpen(get(invitation()).data) && get(invitation()).data.book == userId
+          && !existsAfter(invitation());
+        allow update: if request.auth != null && (isOwner(userId) || request.auth.uid == memberId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+          && isName(request.resource.data.name);
+        allow delete: if request.auth != null && (isOwner(userId) || request.auth.uid == memberId);
+      }
+
+      // The books of others that this account uses. For nobody else to see.
+      match /books/{bookId} {
+        allow read, write: if isOwner(userId);
       }
 
       // The other collections the app uses. Named explicitly: this match also
-      // covers transactions/, settings/ and deleted/, which must only get the
-      // checked rules above.
+      // covers transactions/, settings/, deleted/, members/ and books/, which must
+      // only get the checked rules above.
       match /{collection}/{docId} {
         function isListed() {
-          return isOwner(userId)
+          return canUse(userId)
             && collection in ['categories', 'savingsGoals', 'targets', 'recurring', 'templates', 'debts', 'subscriptions',
               'wallets', 'transfers'];
         }
         allow read, delete: if isListed();
         allow create, update: if isListed() && !isSentAgain(userId, docId);
       }
+    }
+
+    // Invitations to a book, by their code. Whoever has the code can look it up and use
+    // it, once and for three days; nobody can list those of others.
+    function isOpen(invite) {
+      return request.time < invite.createdAt + duration.value(3, 'd');
+    }
+    match /invites/{code} {
+      allow get: if request.auth != null;
+      allow list: if request.auth != null && resource.data.book == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.book == request.auth.uid
+        && code.matches('^[A-Z0-9]{10}$')
+        && request.resource.data.keys().hasOnly(['book', 'from', 'createdAt'])
+        && isName(request.resource.data.from) && request.resource.data.createdAt == request.time;
+      allow delete: if request.auth != null && (resource == null || resource.data.book == request.auth.uid
+        || existsAfter(/databases/$(database)/documents/users/$(resource.data.book)/members/$(request.auth.uid)));
+    }
+
+    // The phones and browsers that want a reminder of what is due in a book: where to send
+    // it, and how. api/remind.mjs reads them, with an account of its own.
+    match /devices/{id} {
+      function isMine(device) {
+        return request.auth != null && device.uid == request.auth.uid;
+      }
+      function isValidDevice(device) {
+        return device.keys().hasOnly(['uid', 'book', 'endpoint', 'p256dh', 'auth', 'lang', 'zone', 'days', 'updatedAt', 'told'])
+          && device.book is string && canUse(device.book)
+          && device.endpoint is string && device.endpoint.matches('^https://[^ ]+$') && device.endpoint.size() <= 1000
+          && device.p256dh is string && device.p256dh.size() <= 100
+          && device.auth is string && device.auth.size() <= 40
+          && device.lang in ['zh', 'en']
+          && device.zone is string && device.zone.size() <= 60
+          && device.days in [0, 1, 3]
+          && device.updatedAt == request.time;
+      }
+      allow get, delete: if request.auth != null && (resource == null || isMine(resource.data));
+      allow create: if isMine(request.resource.data) && isValidDevice(request.resource.data);
+      allow update: if request.auth != null && (resource == null
+        || (isMine(resource.data) && isMine(request.resource.data) && isValidDevice(request.resource.data)));
     }
   }
 }
