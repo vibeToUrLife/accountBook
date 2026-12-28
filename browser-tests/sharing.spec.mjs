@@ -315,6 +315,16 @@ app("removed: its member list says so before anything else does", { seed: [...mi
   check("one's own book", (await title(page)) === "Account Book" && /no longer in the book of Mei/.test(await appError(page)), `${await title(page)} ${await appError(page)}`);
 });
 
+app("removed, and somebody else signs in next: only who was removed is told", { seed: [...mine, ...hers, ...inHers], local: known("mei"), keep: true, init: `if (sessionStorage.getItem("removed")) window.__SIGNED_OUT = true;` }, async (page, check) => {
+  const loaded = page.waitForEvent("load");
+  await page.evaluate(() => { sessionStorage.setItem("removed", "1"); window.__otherDevice("users/mei/members/u1", null); });
+  await loaded; await page.waitForFunction(() => !document.getElementById("authCard").hidden);
+  await signInAs(page, { uid: "bob", email: "bob@example.com" }); await settle(page, 200);
+  check("somebody else", (await appError(page)) === "", await appError(page));
+  await signInAs(page, { uid: "u1", email: "me@example.com" }); await settle(page, 200);
+  check("who was removed", /no longer in the book of Mei/.test(await appError(page)), await appError(page));
+});
+
 app("removed while the app was closed", { seed: [...mine, ...hers, ...inHers.slice(1)], local: known("mei"), keep: true, init: `window.__DENIED = ["users/mei"];`, waitSignedIn: false }, async (page, check) => {
   await page.waitForFunction(() => !document.getElementById("appError").hidden, null, { timeout: 8000 }); await settle(page, 400);
   check("one's own book, and why", /no longer in the book of/.test(await appError(page)) && (await title(page)) === "Account Book", `${await appError(page)} ${await title(page)}`);
