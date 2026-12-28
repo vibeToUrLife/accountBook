@@ -1,10 +1,10 @@
 {
   "name": "accountbook-firestore-rules-tests",
   "private": true,
-  "description": "Tests for ../firestore.rules, run against the Firestore emulator",
+  "description": "Tests for ../firestore.rules and for ../server, run against the Firestore emulator",
   "type": "module",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project demo-accountbook --config ../firebase.json \"node --test rules.spec.mjs\""
+    "test": "firebase emulators:exec --only firestore --project demo-accountbook --config ../firebase.json \"node --test rules.spec.mjs remind.spec.mjs\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "5.0.2",

@@ -36,6 +36,7 @@ A personal finance tracker built with plain **HTML/CSS/JavaScript** and **Fireba
 - **Receipt photos** — attach photos to a record (a JPEG of at most 1000 px each) and open them from the records list
 - **Smart assistant** — add records by voice or text in English, Chinese or a mix ("昨天午餐12块5，grab 8"), several in one message, and ask about them ("how much on petrol last month"). It knows your wallets: "kopi 3.50 TNG", "reload tng 50 from maybank", "TNG 还剩多少". The words are read on the device (`js/assistant-parser.js`, `js/assistant-words.js`, `js/assistant-wallets.js`); only speech goes to the browser's own recognition service
 - **Budget alerts** — a notification when a monthly, yearly or lifetime budget reaches 80%, and another when it is over
+- **Due reminders** — a notification in the morning about the subscriptions and debts that are due: one or three days before, and again on the day. The server sends them, so the app needn't be open. On an iPhone they need the app on the home screen and iOS 16.4 or newer. The app only offers them once the server is set up: see [Reminders](#reminders)
 - **Help & Guide** view explaining every feature in plain words, a "?" beside the title of each screen that opens its part of it, and a first-run tip for new users
 - **English / 简体中文** interface: switch with the EN / 中文 button in the header; the choice is remembered, and a Chinese browser gets Chinese by default
 - Light / **dark mode**
@@ -86,6 +87,24 @@ Note: Firebase Web config values (like `apiKey`, `authDomain`, etc.) are not sec
 
 If you want extra protection against quota abuse, you can restrict the API key to your site domain in Google Cloud Console (APIs & Services → Credentials → API key restrictions), and/or enable Firebase App Check.
 
+## Reminders
+Vercel calls `api/remind.mjs` once a day (`crons` in `vercel.json`: some time between 01:00 and 02:00 UTC, which is 9 to 10 in the morning in Malaysia). It looks up in Firestore which phones want reminders and what is due in their books, and sends each phone one message, through the push service of its browser's maker (Apple, Google, Mozilla or Microsoft) and encrypted so that only the phone can read it. The code for this is in `server/` and needs no packages.
+
+- A phone hears of everything twice: as early as was picked in the app's settings, and on the day. What fell due on a day the job didn't run is made up for the next time.
+- `api/push.mjs` tells the app the key by which phones know this server, and sends the message that shows up when reminders are switched on.
+- A phone that can't be reached any more is deleted from the list. If only its address has changed, the app registers it again at its next launch. Signing out gives the address up.
+
+One-time setup:
+1. Google Cloud console → IAM & Admin → Service Accounts → **Create service account**, e.g. `reminders`. Check that the project picker shows the ID `accountbook-6e296`. Give it one role: **Cloud Datastore User** (to read and write the database).
+2. Open the service account → **Keys** → Add key → Create new key → **JSON** (a file downloads).
+3. Vercel → the project → Settings → **Environment Variables**: name `FIREBASE_SERVICE_ACCOUNT`, value = the whole content of that JSON file, for Production. Then delete the downloaded file.
+4. Vercel → Deployments → the latest one → **Redeploy**: a variable only counts for deployments made after it.
+5. In the app: Settings → Due Reminders → **Turn on reminders**. A first message arrives within seconds.
+
+The GitHub secret for deploying the rules has the same name, but belongs to another service account, so that each can only do what it is for. The key that phones know the server by is made from this one: there is nothing else to set, and if the service account gets a new key, the phones follow at their next launch. Optional: with a variable `CRON_SECRET` (any long random text) only Vercel can start the daily run. Without it anybody could, but only at the hour it is planned for, and only the first call does anything.
+
+What it did is in Vercel → the project → Logs, one line a day: `Reminders {"phones":2,"sent":1,"gone":0,"failed":0}`.
+
 ## Run locally
 Because this uses ES modules, you should run with a local server (not double-click the HTML file).
 
@@ -99,11 +118,11 @@ From this folder run:
 Then open: http://localhost:5500
 
 ## Tests
-Pure logic (what is in each wallet, upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, totals per period and the month-end forecast, searching for an amount, savings-goal progress, backup parsing, what the assistant makes of a message, with wallets in it too, the total on a receipt, the transactions in a bank statement and which of them are recorded already, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
+Pure logic (what is in each wallet, upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, totals per period and the month-end forecast, searching for an amount, savings-goal progress, backup parsing, what the assistant makes of a message, with wallets in it too, the total on a receipt, whom to remind of what and when, the encryption of push messages, the transactions in a bank statement and which of them are recorded already, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
 
 - `node --test`
 
-Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, have no copy of the data yet, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, the launch screen and launch (`app.spec.mjs`), wallets and transfers (`wallets.spec.mjs`), importing a bank statement (`import.spec.mjs`, with files made by `files.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), what is worked out from the records: budgets and their alerts, statistics, the Dashboard and the monthly report (`reports.spec.mjs`), and how it looks and reads: nothing wider than a phone, every button within reach, both languages (`layout.spec.mjs`), scanning a receipt (`scan.spec.mjs`, with a stand-in for Tesseract.js and a fake camera), and files from and into the app: the JSON backup, restoring it, the CSV export (`backup.spec.mjs`):
+Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, have no copy of the data yet, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, the launch screen and launch (`app.spec.mjs`), wallets and transfers (`wallets.spec.mjs`), importing a bank statement (`import.spec.mjs`, with files made by `files.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), what is worked out from the records: budgets and their alerts, statistics, the Dashboard and the monthly report (`reports.spec.mjs`), and how it looks and reads: nothing wider than a phone, every button within reach, both languages (`layout.spec.mjs`), scanning a receipt (`scan.spec.mjs`, with a stand-in for Tesseract.js and a fake camera), the switch for reminders (`reminders.spec.mjs`), and files from and into the app: the JSON backup, restoring it, the CSV export (`backup.spec.mjs`):
 
 - `cd browser-tests && npm ci && npx playwright install chromium && npm test`
 
@@ -136,16 +155,18 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - `js/wallets.js` — what is in each wallet, the wallet a new record most likely goes to, and what moved through one
 - `js/statement.js` / `js/statement-file.js` / `js/statement-records.js` — bank statements: the transactions in the rows of a table or on the pages of a PDF, whatever the bank's layout; opening the file (PDF, CSV, `.xlsx`, or a web page named `.xls`); which of the transactions are recorded already, and the category or the other wallet of the rest
 - `js/choice.js` — radio buttons drawn as buttons to pick from, which the rest of the app uses like a `<select>`
-- `js/features/` — feature modules: the pages made of the records (`records-page.js`, `budgets.js`, `statistics.js`, `overview.js` for the Dashboard) and the list of records they share (`record-list.js`), the categories to tap (`category-picker.js`), wallets and transfers, importing a bank statement, goals, upcoming, recurring, debts, subscriptions, templates, receipts, the unfinished record, the assistant, the monthly report
+- `js/features/` — feature modules: the pages made of the records (`records-page.js`, `budgets.js`, `statistics.js`, `overview.js` for the Dashboard) and the list of records they share (`record-list.js`), the categories to tap (`category-picker.js`), wallets and transfers, importing a bank statement, goals, upcoming, recurring, debts, subscriptions, templates, receipts, the unfinished record, the assistant, the monthly report, the switch for reminders
 - `vendor/` — [pdf.js](https://github.com/mozilla/pdf.js) 5.4.624 (`pdfjs-dist`, legacy build, unchanged, Apache License 2.0). Not in `PRECACHE`: it is larger than the whole app, and is only fetched when a PDF is opened
+- `api/` — the server's functions, run by Vercel: `remind.mjs`, once a day, and `push.mjs`, which the app asks when reminders are switched on
+- `server/` — what they are made of: `reminders.mjs` (whom to tell what), `webpush.mjs` (encrypting a message and handing it to a push service), `firestore.mjs` (reading and writing the database)
 - `tests/` — unit tests for the pure feature logic
 - `styles.css` — styling (light/dark theme)
 - `manifest.json` / `sw.js` — PWA manifest and service worker
-- `vercel.json` — Vercel SPA fallback and cache headers
+- `vercel.json` — Vercel SPA fallback, cache headers and the daily run of the reminders
 - `firestore.rules`, `firebase.json`, `.firebaserc` — Firestore security rules and the Firebase CLI config used to deploy them
 - `browser-tests/` — browser checks of the app (Playwright; own `package.json`); `npm run splash` there writes the iPhone launch images in `icons/splash/` (plain white, one per screen size in its list)
 - `.github/workflows/ci.yml` — runs the unit tests and browser checks
-- `firestore-tests/` — emulator tests for the rules (own `package.json`, kept out of the repository root so Vercel keeps serving the site as plain files)
+- `firestore-tests/` — emulator tests for the rules and for the server's part of the reminders (own `package.json`, kept out of the repository root so Vercel keeps serving the site as plain files)
 - `.github/workflows/firestore-rules.yml` — tests and deploys the rules
 
 ## Firestore data layout
@@ -156,6 +177,8 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - A record or a transfer that came from a bank statement has a `bankKey`, a code made of the row it was, so that the same row isn't added again
 - (plus collections for goals, recurring rules, debts, subscriptions and templates under `users/{uid}`)
 - `users/{uid}/deleted/{id}`: a note, with the time, for each item that was deleted (see the rules below)
+- `devices/{id}`: a phone that wants reminders: whose it is (`uid`), of which `book`, its address and keys for push messages, language, time zone, how many `days` early, and the day it was last `told` something (written by the server)
+- `server/reminders`: when they last went out. Only the server can read or write it
 
 Whatever writes a record sets its `createdAt` (new) or `updatedAt` (changed, its number of photos too) to the server's time, and whatever deletes one leaves the note. Keep it that way: with 1,000 records or more, a phone doesn't read them all each time it is opened (Firebase counts every one of them, and the free plan has 50,000 reads a day), but asks only for what happened since the last time, by these times (`js/follow-records.js`). It then compares the number of records and their sum with the server's and, if they differ, reads all of them again; once a week it does so anyway.
 
@@ -164,7 +187,7 @@ The rules are in `firestore.rules`. Each signed-in user can read and write only 
 
 A book can be shared. Its owner writes `invites/{code}` (ten letters and digits, good for three days); whoever is told the code comes in with one batch that adds `users/{owner}/members/{own uid}` and deletes the invitation, so that a code works once. From then on the rules treat the member like the owner in everything the book holds. The owner can take a member out, a member can leave, and neither can put somebody else in. `users/{uid}/books`, the books of others somebody uses, stays private, and so does `devices/{id}`, where to send a phone its reminders.
 
-- **Tests:** `cd firestore-tests && npm ci && npm test` runs `rules.spec.mjs` against the Firestore emulator (needs Java 11+). It covers the app's own write patterns and checks that other users and signed-out visitors get nothing.
+- **Tests:** `cd firestore-tests && npm ci && npm test` runs `rules.spec.mjs` against the Firestore emulator (needs Java 11+). It covers the app's own write patterns and checks that other users and signed-out visitors get nothing. `remind.spec.mjs` runs the server's part of the [reminders](#reminders) there, up to the message that a phone would decrypt.
 - **Deploy:** `.github/workflows/firestore-rules.yml` runs those tests on every change to the rules and, on `master`, deploys the rules to Firebase once the tests pass.
 
 One-time setup for the automatic deploy:
