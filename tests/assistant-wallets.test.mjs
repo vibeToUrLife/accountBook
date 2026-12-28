@@ -130,6 +130,42 @@ test("the number in a wallet's name is no amount", () => {
   assert.deepEqual(items("petrol visa 1234 50", cards), ["50 petrol a"]);
 });
 
+test("a wallet's name doesn't say whether money came in: lunch from the salary account is spending", () => {
+  const own = [wallet("cash", "现金", "cash"), wallet("salary", "工资卡", "bank"), wallet("pay", "Big Pay", "card")];
+  each({
+    "午餐12 工资卡": "12 午餐 salary",
+    "午餐12用工资卡": "12 午餐 salary",
+    "工资卡 午餐12": "12 工资卡 午餐 salary",
+    "工资3000 工资卡": "+3000 工资 salary",
+    "转50去工资卡": "50 cash > salary",
+    "salary 3000 big pay": "+3000 salary pay",
+    "lunch 12 big pay": "12 lunch pay",
+    "dividend 50 to big pay": "+50 dividend pay",
+  }, (m) => read(m, own));
+  each({
+    "cash back 5": "+5 cash back -",
+    "cash back 5 tng": "+5 cash back tng",
+    "got paid 500 to maybank": "+500 got paid bank",
+    "angpao 50 to tng": "+50 angpao tng",
+    "red packet 50 to tng": "+50 red packet tng",
+    "red packet for nephew 20 tng": "20 red packet for nephew tng",
+  }, (m) => read(m));
+});
+
+test("a deposit that is paid is spending, one that goes into the bank is not", () => {
+  each({
+    "deposit 500 maybank": "500 cash > bank",
+    "deposit 500 to maybank": "500 cash > bank",
+    "rental deposit 500 maybank": "500 rental deposit bank",
+    "venue deposit 500 maybank": "500 venue deposit bank",
+    "pay deposit 500 maybank": "500 deposit bank",
+    "fixed deposit 5000 maybank": "5000 fixed deposit bank",
+    "refund deposit 500 maybank": "+500 refund deposit bank",
+    "mum deposit 500 maybank": "+500 mum deposit bank",
+    "ali deposit 500 to maybank": "+500 ali deposit bank",
+  }, (m) => read(m));
+});
+
 test("money moved between two wallets is a transfer, not spending", () => {
   each({
     "transfer 50 from maybank to tng": "50 bank > tng",
@@ -199,6 +235,21 @@ test("a transfer stays one with a few more words, and keeps what it was for as i
     "转50到tng 停车用": "50 bank > tng (停车)",
     "交信用卡账单500": "500 bank > visa",
     "从maybank拿200现金": "200 bank > cash",
+  }, (m) => read(m));
+});
+
+test("cash from a machine, and other ways to say that money was moved", () => {
+  each({
+    "按钱200": "200 bank > cash",
+    "按了200现金": "200 bank > cash",
+    "从maybank按200": "200 bank > cash",
+    "去提款机拿200": "200 bank > cash",
+    "在atm提款200": "200 bank > cash",
+    "按摩 100": "100 按摩 -",
+    "按揭 1500 maybank": "1500 按揭 bank",
+    "转50过tng": "50 bank > tng",
+    "转50去tng那边": "50 bank > tng",
+    "通过tng付停车50": "50 停车 tng",
   }, (m) => read(m));
 });
 

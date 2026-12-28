@@ -93,7 +93,7 @@ export function walletsIn(s, wallets) {
 
 // ── What it was paid with ───────────────────────────────────────────────────
 
-const PAID_BY = /(?:(^|[^a-z])(?:(?:all|both|paid|pay)\s+)*(?:by|with|via|using|used?|from|thru|through|on|in|into|to|all|both|it's)(?:\s+(?:my|the))?|(?:都是?|全部?)?(?:用了?|刷了?|从|以|拿|到|进|入|存)|都是?|全部?)\s*$/;
+const PAID_BY = /(?:(^|[^a-z])(?:(?:all|both|paid|pay)\s+)*(?:by|with|via|using|used?|from|thru|through|on|in|into|to|all|both|it's)(?:\s+(?:my|the))?|(?:都是?|全部?)?(?:用了?|刷了?|从|以|拿|到|进|入|存|[通透经]过)|都是?|全部?)\s*$/;
 const PAID = /^\s*(?:付[款了]?|支付|刷[的了]?|扣[款掉的]?|出钱|里面?)/;
 
 /** The range of a wallet's name with the words that say it was paid with; null without any. */
@@ -115,7 +115,7 @@ export const isAboutWallet = (s, { end }) =>
 
 const word = (words) => `(?:^|[^a-z])(?:${words})(?![a-z])`;
 const PAID_IN = `${word("bank(?:ed|ing)?[\\s-]?in")}`; // how Malaysians say it, and no name of a bank
-const TAKEN_OUT = /withdr[ae]w|(?:^|[^a-z])dr[ae]wn?(?![a-z])|提[款现]|取[款现钱]|领钱/;
+const TAKEN_OUT = /withdr[ae]w|(?:^|[^a-z])dr[ae]wn?(?![a-z])|提[款现]|取[款现钱]|领钱|按了?钱|按了?(?=\s?\d)/; // 按钱: from a machine
 
 // What is done with the money: the kind of wallet that `gets` it, and the kinds it comes `from`,
 // the likeliest first.
@@ -127,26 +127,29 @@ const MOVE = { is: new RegExp(`transfer|${word("tr?f|tfr|mov(?:ed?|ing)|shift(?:
 const NOTHING = { is: /^/, from: MOVE.from }; // "50 to tng", "放50进tng"
 const VERBS = [TOP_UP, DEPOSIT, WITHDRAW, PAY, MOVE, NOTHING];
 
+const A_DEPOSIT = new RegExp(word("deposits?"));
+const FIXED_DEPOSIT = new RegExp(`${word("fixed deposits?")}|定期|定存`); // no wallet here
+const PAYS = new RegExp(word("pa(?:y|id|ying)"));
 const REPAY = new RegExp(`${word("repay(?:ment|ing)?|repaid|settled?|clear(?:ed)?|pa(?:y|id) (?:back|off)")}|[还清]`); // a card's bill, whatever the order
 const CARD_BILL = /^\s*(?:(?:bill|statement|payment|repayment|balance)(?![a-z])|账单|帐单|还款|欠款)/;
 const FEE = new RegExp(`${word("fees?|charges?|tax|[sg]st|commission|interest")}|手续费|服务费|年费|利息|税`);
 
 const MY = "(?:\\s*(?:my|the|own|我的?|自己的?)(?![a-z]))*\\s*$";
-const INTO = new RegExp(`(?:(?:^|[^a-z])(?:on|in)?to|->|→|[到去进入至给往])${MY}`);
+const INTO = new RegExp(`(?:(?:^|[^a-z])(?:on|in)?to|->|→|[到去进入至给往过])${MY}`);
 const IN = new RegExp(`(?:^|[^a-z])in${MY}`); // "put 50 in tng", but "deposit 50 in cash"
-const OUT_OF = new RegExp(`(?:(?:^|[^a-z])(?:from|frm|out of|with|by|via|using|used?|thru|through|on)|[从由自用刷拿以])${MY}`);
+const OUT_OF = new RegExp(`(?:(?:^|[^a-z])(?:from|frm|out of|with|by|via|using|used?|thru|through|on)|[从由自用刷拿以]|[通透经]过)${MY}`);
 
 // What such a message may say besides. Any other word is a note ("transfer 50 to tng for
 // parking"), or it is about something else: "transfer 50 to Ali", "lunch 50 paid credit card".
 const BESIDES = /(^|[^a-z])(?:transfer(?:red|ring|s)?|tr?f|tfr|mov(?:ed?|ing)|shift(?:ed)?|sen[dt]|put|add(?:ed)?|load(?:ed)?|top(?:ped|ping)?[\s-]?up|refill(?:ed)?|reload(?:ed|ing)?|(?:with)?dr(?:awal|awn?|ew)|cash(?:ed|ing)?|bank(?:ed|ing)?|took|taken?|pull(?:ed)?|got|get|go(?:ing)?|went|chang(?:ed?|ing)|exchanged?|convert(?:ed)?|sav(?:ed?|ings?)|funds?|budget|atm|machine|deposit(?:ed)?|(?:re)?pay(?:ment|ing)?|(?:re)?paid|settled?|clear(?:ed)?|bill|statement|balance|off|out|of|back|up|from|frm|(?:on|in)?to|in|on|at|with|by|via|using|used?|thru|through|for|and|my|own|the|an?|some|this|it|money|duit|wang|amount|rm|ringgit|myr|i(?:'ve|'m)?|me|we|just|now|already|again|also|then|another|extra|more|please|pls|plz|kindly|help|can|you|want|need|okay|ok|thank(?:s| you)?|tq|thx|auto|online|instant|monthly|weekly|daily|duitnow|giro|ibg|fpx|account|acct?|e[\s-]?wallet|wallet|card|debit|credit|app|morning|afternoon|evening|night|noon)(?![a-z])/g;
-const BESIDES_HAN = /转账|转帐|充值|[加增储]值|提款|提现|取[款现钱]|领钱|存[款钱]|还[款钱]|汇款|账单|帐单|欠款|余额|里[面头]?|出来|进去|一下|帮我|麻烦你?|请|[谢多]谢|刚[刚才]?|现在|已经|早上|今早|上午|中午|下午|傍晚|晚上|今晚|自动|每[月周天]|[网线]上|自己|银行|户口|[账帐]户|电子钱包|钱包|[我的了又再先来要想把将从由自用以到去至往进入给帮出过转充换提取领拿存放加汇拨打还缴付交清笔钱块元卡]/g;
+const BESIDES_HAN = /转账|转帐|充值|[加增储]值|[提取]款机|提款|提现|取[款现钱]|领钱|按了?(?=钱|\s|$)|存[款钱]|还[款钱]|汇款|账单|帐单|欠款|余额|里[面头]?|出来|进去|[那这][边里]|一下|帮我|麻烦你?|请|[谢多]谢|刚[刚才]?|现在|已经|早上|今早|上午|中午|下午|傍晚|晚上|今晚|自动|每[月周天]|[网线]上|自己|银行|户口|[账帐]户|电子钱包|钱包|[我的了又再先来要想把将从由自用以到去至往进入给帮在出过转充换提取领拿存放加汇拨打还缴付交清笔钱块元卡]/g;
 const besides = (text) => text.replace(BESIDES_HAN, blank).replace(BESIDES, (all, lead) => lead + blank(all.slice(lead.length)));
 
 /** Whether words say that money was moved: "withdraw", 充值. */
 export const isMoving = (s) => [TOP_UP, DEPOSIT, WITHDRAW, MOVE].some((verb) => verb.is.test(s));
 
-/** `s` without "bank in", which names no bank. */
-export const withoutPaidIn = (s) => s.replace(new RegExp(PAID_IN, "g"), blank);
+/** `s` without "bank in" and "cash back", which name no wallet. */
+export const withoutPaidIn = (s) => s.replace(new RegExp(`${PAID_IN}|${word("cash back")}`, "g"), blank);
 
 /**
  * Between which wallets money was moved, if that is what one `record` of a message is about:
@@ -165,9 +168,13 @@ export function movedBetween(s, record, { named, rest, wallets, isIncome }) {
 
   const verb = VERBS.find(({ is }) => is.test(said));
   const verbAt = said.search(verb.is);
+  const isKnown = (fits) => knownWords(other.slice(0, Math.max(0, verbAt))).some(fits);
+  // "rental deposit 500 maybank" and "pay deposit 500" are what was paid, "deposit 500 to maybank" and "mum deposit 500" are not.
+  const isPaid = A_DEPOSIT.test(said) && (PAYS.test(said) || (note && at < verbAt && !isKnown((w) => w.group === "family")));
+  if (FIXED_DEPOSIT.test(said) || (isPaid && !named.some((n) => INTO.test(s.slice(record.start, n.start))))) return null;
   // "ali transfer 50", "mum bank in 200", "transfer 50 from ali", but not "lunch money transfer 50"
   const bySomebody = note && (verb === MOVE || verb === DEPOSIT) && (at < verbAt
-    ? !knownWords(other.slice(0, verbAt)).some((w) => w.level > 1 && w.group !== "family")
+    ? !isKnown((w) => w.level > 1 && w.group !== "family")
     : /(?:^|[^a-z])from\s+$|[从由]\s*$/.test(s.slice(record.start, note.start)));
 
   const has = (n, kind) => n.wallets.some((w) => w.kind === kind);
@@ -225,6 +232,7 @@ export function movedBetween(s, record, { named, rest, wallets, isIncome }) {
       : (verb === MOVE && roleOf(to) === "to") || (verb === DEPOSIT && (roleOf(to) === "to" || !between));
     if (!isSure || (isIncome && ends.length < 2)) return null;
   }
+  if (isIncome && ends.length < 2 && !HAN.test(said)) return null; // "got paid 500 to maybank", but 给我转50到tng asks for it
 
   const others = (n) => wallets.filter((w) => !n || n.wallets.length > 1 || n.wallets[0] !== w);
   const prefer = (list) => (verb.gets && list.some((w) => w.kind === verb.gets) ? ofKinds([verb.gets], list) : list);

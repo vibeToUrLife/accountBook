@@ -29,6 +29,18 @@ function withoutListNumbers(text) {
     (Number(number) === next ? (next++, `${before};${" ".repeat(number.length)}`) : all));
 }
 
+// "帮我记一下午餐12", "can you add lunch 12?": what the assistant is for anyway, so it says nothing
+// about the money. But "add maths", "log cake" and 记录本 are things.
+const ASKED_TO = [
+  /^(?:请|麻烦你?|你?可以|能不能)?\s*(?:(?:帮我|帮忙|替我|给我)\s*记(?:录|[账帐])?|记(?:录(?![本仪片员])|[账帐](?![本软a])|(?=一?[下笔]))|添加|新增|加(?=一?笔))(?:一?[下笔]|一?[个条](?=支出|开销|开支|记录))?(?:支出|开销|开支|记录)?\s*[:：,，]?\s*/,
+  /^(?:(?:please|pls|plz|kindly|ok(?:ay)?|can you|could you|help(?: me)?(?: to)?|i (?:want|need) to)[\s,]+)*(?:add(?![\s-]?(?:on|up|maths?|mathematics)(?![a-z]))|record(?!\s(?:player|store|shop|label|deck|book)s?(?![a-z]))|log(?!\s(?:cake|book)s?(?![a-z]))|key in|(?:note|jot) down)\s+(?:(?:an?|the|this|new|another|my)\s+)*(?:(?:expenses?|spending|record|entry|transaction)(?![a-z])\s*(?:of|for|[:,-])?\s*)?/i,
+];
+/** What a message asks to be recorded, or null if it doesn't begin like that. */
+function toldTo(text) {
+  const length = Math.max(...ASKED_TO.map((re) => re.exec(text)?.[0].length ?? 0));
+  return length ? text.slice(length).replace(/\s*(?:(?:可以|好)?吗)?\s*[?？]*$/, "") : null;
+}
+
 const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 const within = (a, b) => a.start >= b.start && a.end <= b.end;
 const span = (m) => ({ start: m.index, end: m.index + m[0].length });
@@ -504,8 +516,8 @@ const SOMEBODY = "\\s?(?:的\\s?)?(?:[妈爸爹娘哥姐弟妹嫂婆爷叔姨舅
 const RECEIVED = new RegExp("(?:^|[^a-z])(?:refund(?:ed)?(?! to)|rebate|cash\\s?back|reimburse\\w*|received?(?!.{0,20}(?:bill|invoice|saman|summons))|(?:got|get|was|been) paid|(?:paid|g[ai]ve[sn]?|sen[dt]s?|transfer(?:red|s)?|returned|lent) me|got (?:rm ?)?\\d[\\d.,]* (?:ringgit )?from|(?:take[- ]home|overtime|ot|monthly) pay)(?![a-z])"
   + "|退(?:款(?!给)|税|钱|回|还|了|货|押金|票)|返现|报销|收到(?!.{0,8}(?:账单|罚单|saman|bill))|收了|收回|入账|到账|进账|[跟向问](?!我\\s?借).{1,6}借"
   + `|给了?我(?!${SOMEBODY}|\\s?买(?!菜?.{0,2}钱))|还了?钱?给?我(?!${SOMEBODY}|\\s?(?:的\\s?)?(?:欠|信用|[卡房贷债]))|借了?我(?!${SOMEBODY})|朋友还[了钱]`);
-const PAYING = /(?:^|[^a-z])(?:tax(?:es)?|cukai|paid|pay|paying|gave|give|hire[ds]?|hiring|loan|mortgage|repay|bought|buy|spent|spend|donat\w*|overdue|(?:maid|helper|cleaner|nanny|babysitter|staff|worker|employee)s?(?:'s?)? (?:salary|salaries|wages?|bonus|allowance)|(?:salary|salaries|wages?|bonus|allowance)s? (?:for|to)|(?:credit card|cc|late|overdue).{0,12} interest|interest (?:charge[sd]?|on credit|on card))(?![a-z])|ang\s?(?:pao|pau|pow)s?(?![a-z]).* (?:for|to) (?!me(?![a-z]))|税|付(?!宝)|给|请|还(?!有|是|剩|没|要|可|不|好)|贷|买|花[了费掉]|用了|捐|借给|借出|[跟向问]我\s?借|信用卡.{0,4}利息|卡债|(?:女佣|佣人|保姆|员工|工人|钟点工|帮佣)的?(?:工资|薪|奖金|花红)|交(?=了|[租费税保学])|缴|[发包送]了?个?.{0,3}红包|发(?!了?(?:工资|薪)).{1,3}(?:工资|薪)|(?:wedding|婚礼|结婚|喜酒).*(?:ang\s?p|红包)/;
-const EARNED = /(?:^|[^a-z])(?:salar(?:y|ies)|gaji|wages?|paycheck|bonus(?:es)?|dividends?|commission|income|revenue|earn(?:ed|s|ings)?|pension|allowance|ang\s?(?:pao|pau|pow)s?|sold|won(?![- ]?ton)|freelance|part[- ]?time|side (?:job|income|hustle)|interest|profit)(?![a-z])|^\W*(?:(?:rm\s?)?[\d.,]+\s*)?pay\s?day(?!\s*[a-z]{3})|工资|薪水|薪资|薪金|月薪|出粮|发薪|奖金|花红|股息|分红|佣金|收入|收益|赚|赢|红包|利息|兼职|副业|退休金|养老金|津贴|中了?(?:奖|大奖|彩|马票|万字|4d|toto)|(?:^|[^外烧小专大热特甩义售贩叫买])卖(?![场单部店家点相机])/;
+const PAYING = /(?:^|[^a-z])(?:tax(?:es)?|cukai|paid|pay|paying|gave|give|hire[ds]?|hiring|loan|mortgage|repay|bought|buy|spent|spend|donat\w*|overdue|(?:maid|helper|cleaner|nanny|babysitter|staff|worker|employee)s?(?:'s?)? (?:salary|salaries|wages?|bonus|allowance)|(?:salary|salaries|wages?|bonus|allowance)s? (?:for|to)|(?:credit card|cc|late|overdue).{0,12} interest|interest (?:charge[sd]?|on credit|on card))(?![a-z])|(?:ang\s?(?:pao|pau|pow)|red packet)s?(?![a-z]).* (?:for|to) (?!\s|$|me(?![a-z]))|税|付(?!宝)|给|请|还(?!有|是|剩|没|要|可|不|好)|贷|买|花[了费掉]|用了|捐|借给|借出|[跟向问]我\s?借|信用卡.{0,4}利息|卡债|(?:女佣|佣人|保姆|员工|工人|钟点工|帮佣)的?(?:工资|薪|奖金|花红)|交(?=了|[租费税保学])|缴|[发包送]了?个?.{0,3}红包|发(?!了?(?:工资|薪)).{1,3}(?:工资|薪)|(?:wedding|婚礼|结婚|喜酒).*(?:ang\s?p|red packet|红包)/;
+const EARNED = /(?:^|[^a-z])(?:salar(?:y|ies)|gaji|wages?|paycheck|bonus(?:es)?|dividends?|commission|income|revenue|earn(?:ed|s|ings)?|pension|allowance|(?:ang\s?(?:pao|pau|pow)|red packet)s?|sold|won(?![- ]?ton)|freelance|part[- ]?time|side (?:job|income|hustle)|interest|profit)(?![a-z])|^\W*(?:(?:rm\s?)?[\d.,]+\s*)?pay\s?day(?!\s*[a-z]{3})|工资|薪水|薪资|薪金|月薪|出粮|发薪|奖金|花红|股息|分红|佣金|收入|收益|赚|赢|红包|利息|兼职|副业|退休金|养老金|津贴|中了?(?:奖|大奖|彩|马票|万字|4d|toto)|(?:^|[^外烧小专大热特甩义售贩叫买])卖(?![场单部店家点相机])/;
 
 const CAME_BACK = /(?:^|[^a-z])(?:refund|rebate|cash\s?back|reimburse)|退|返现|报销/;
 
@@ -718,12 +730,13 @@ function splitAmounts(s, part, dates, words, isAbout) {
  * anywhere. Before or after everything else it counts for every record that names none.
  * `paid`: a list for each, mostly of one ("lunch 12 maybank" may be one of two).
  * `said`: what stands for it in the message and so doesn't belong in a note. (A name alone
- * does if there is nothing else: "grab 15".)
+ * does if there is nothing else: "grab 15".) `used`: the names that count.
  */
 function walletsOf(s, records, named, words) {
   const paid = records.map(() => undefined);
   const sure = records.map(() => false);
   const said = [];
+  const used = [];
   let all;
   for (const name of named) {
     const record = records.find((r) => within(name, r));
@@ -737,12 +750,29 @@ function walletsOf(s, records, named, words) {
     const i = records.indexOf(record);
     if (!by && sure[i]) continue; // "transfer 50 from maybank to ali tng"
     [paid[i], sure[i]] = [name.wallets, !!by];
+    used.push(name);
     const { start, end } = by ?? name;
     if (by || last || /^\s*:/.test(s.slice(end))) said.push({ start, end, by: !!by });
     if (!s.slice(end).replace(EDGES, "")) all = name.wallets;
     else if (!s.slice(0, start).replace(EDGES, "")) all ??= name.wallets;
   }
-  return { paid: paid.map((list) => list ?? all), said };
+  return { paid: paid.map((list) => list ?? all), said, used };
+}
+
+/** Where a category with a number in its name stands ("Form 4", "Trip 2027"). */
+function numbersInNames(s, categories) {
+  const found = [];
+  for (const { name } of categories) {
+    const word = normalize(String(name || "")).trim();
+    if (!/\d/.test(word) || !/[^\d\s.,]/.test(word)) continue; // "50" could be a price
+    let from = 0;
+    for (let hit; (hit = findWord(s.slice(from), word));) {
+      const [start, end] = [from + hit.at, from + hit.at + hit.length];
+      if (!/[\d.]$/.test(s.slice(0, start)) && !/^\.?\d/.test(s.slice(end))) found.push({ start, end }); // not in "Form 40"
+      from = end;
+    }
+  }
+  return found;
 }
 
 function readRecords(text, s, { today, categories, transactions, lastCategoryId, wallets, named }) {
@@ -756,8 +786,14 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId,
   const ago = year && Number(today.slice(0, 4)) - year.year;
   if (year && (Math.abs(ago) <= 1 || (year.report && ago > 0 && ago < 15))) others.push(year);
   let dates = findDates(s, today);
-  const unnamed = without(s, named); // the number in "Visa 1234" is no amount
-  const amountsBeside = () => findAmounts(unnamed, { taken: [...dates, ...others], today, isKnown: isAbout });
+  // The number in the name of a wallet or a category is no amount, unless it's the only one: "rent 500" for "Rent 500".
+  const unnamed = without(s, named);
+  const numbers = numbersInNames(unnamed, categories);
+  const amountsIn = (said) => findAmounts(said, { taken: [...dates, ...others], today, isKnown: isAbout });
+  const amountsBeside = () => {
+    const besideNames = numbers.length ? amountsIn(without(unnamed, numbers)) : [];
+    return besideNames.length ? besideNames : amountsIn(unnamed);
+  };
   let amounts = amountsBeside();
   if (!amounts.length && dates.some((d) => d.unsure)) { // "电费 10月 12"
     dates = dates.filter((d) => !d.unsure);
@@ -781,11 +817,11 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId,
   const rest = without(s, [...dates, ...amounts, ...named]);
   const moves = records.map((r) => {
     const only = amounts.filter((a) => within(a, r)).length === 1;
-    return wallets.length > 0 && only ? movedBetween(s, r, { named: named.filter((n) => within(n, r)), rest, wallets, isIncome: typeOf(s.slice(r.start, r.end)) === "revenue" }) : null;
+    return wallets.length > 0 && only ? movedBetween(s, r, { named: named.filter((n) => within(n, r)), rest, wallets, isIncome: typeOf(unnamed.slice(r.start, r.end)) === "revenue" }) : null;
   });
   if (moves.some((move) => move?.missing)) return { kind: "unclear", why: "wallet" };
   const moving = named.filter((n) => records.some((r, i) => moves[i] && within(n, r)));
-  const { paid, said } = walletsOf(s, records, named.filter((n) => !moving.includes(n)), words);
+  const { paid, said, used } = walletsOf(s, records, named.filter((n) => !moving.includes(n)), words);
   const names = [...said, ...moving.map((n) => paidWith(s, n) ?? n)];
   const ids = (list) => list.map((w) => w.id);
   const lastUsed = (list) => (list.length > 1 && transactions.find((tx) => ids(list).includes(tx.walletId))?.walletId) || list[0].id;
@@ -806,16 +842,16 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId,
     let note = noteWithout(names) || noteWithout(names.filter((r) => r.by));
     if (i > 0 && note[0] === "加" && !isAbout(note.slice(0, 2)) && isAbout(note.slice(1))) note = note.slice(1); // 加油50加停车3
 
-    const said = s.slice(record.start, record.end);
+    const said = without(s, used).slice(record.start, record.end); // "lunch 12 salary account" isn't earned
     let type = typeOf(said);
     if (type) listed = /收到|收入[:：]|received/.test(said) ? type : null;
     if (move) type = move.from ? "expense" : "revenue"; // taken out, or somebody paid it in
     type ??= (!isAbout(note) && listed) || "expense";
     const category = categoryFor(note, type, { categories, transactions, lastCategoryId });
-    const used = move ? move.from ?? move.to : paid[i];
+    const own = move ? move.from ?? move.to : paid[i];
     return {
       type, amount: record.amount.value, dateISO: date, note: note.slice(0, 80).trim(), categoryId: category.id, guessed: category.guessed,
-      ...(used && { walletId: lastUsed(used) }),
+      ...(own && { walletId: lastUsed(own) }),
     };
   });
   return { kind: "records", items };
@@ -1108,16 +1144,23 @@ export function answerQuestion({ period, income, about, walletIds }, { transacti
  * - { kind: "unclear", why: "amount" | "date" | "period" | "wallet", text }: nothing to do.
  *   "wallet": money was moved, but there is none it could come from
  */
-export function parseMessage(message, { today, categories = [], transactions = [], wallets = [], lastCategoryId = null }) {
-  const text = withoutListNumbers(String(message ?? "").trim().slice(0, 1000));
+export function parseMessage(message, about) {
+  const said = String(message ?? "").trim().slice(0, 1000);
+  const told = toldTo(said);
+  const done = told && read(told, about);
+  return done && done.why !== "amount" ? done : read(said, about);
+}
+
+function read(said, { today, categories = [], transactions = [], wallets = [], lastCategoryId = null }) {
+  const text = withoutListNumbers(said);
   const s = normalize(text);
   const own = asSearched(wallets, (name) => normalize(name).trim());
   const context = { today, categories, transactions, lastCategoryId, wallets: own, named: walletsIn(withoutPaidIn(s), own) };
   if (ASKS.test(s)) return readQuestion(text, s, context);
-  const read = readRecords(text, s, context);
-  if (read.why !== "amount") return read;
+  const found = readRecords(text, s, context);
+  if (found.why !== "amount") return found;
   const period = findPeriod(s, today);
   const asks = MAY_ASK.test(s) || period.unknown || (period.at?.length && period.unit !== "day")
     || (own.length && (/余额|结余|剩|钱包|wallet/.test(s) || (context.named.length && !without(s, context.named).replace(EDGES, "")))); // "tng"
-  return asks ? readQuestion(text, s, context) : read;
+  return asks ? readQuestion(text, s, context) : found;
 }

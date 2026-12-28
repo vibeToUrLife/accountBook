@@ -56,6 +56,36 @@ test("what was spent is recorded, however it is said", () => {
   }, (message) => { const { amount, note } = only(message); return [amount, note]; });
 });
 
+test("asked to record something: that isn't part of it", () => {
+  each({
+    "帮我记一下午餐12": [-12, "午餐"],
+    "麻烦你帮我记录午餐12块": [-12, "午餐"],
+    "记一笔午餐12": [-12, "午餐"],
+    "记账 午餐12": [-12, "午餐"],
+    "新增支出 午餐12": [-12, "午餐"],
+    "可以帮我记午餐12吗？": [-12, "午餐"],
+    "记一笔收入 500": [500, "收入"],
+    "add lunch 12": [-12, "lunch"],
+    "Please record lunch 12": [-12, "lunch"],
+    "can you add lunch 12?": [-12, "lunch"],
+    "add an expense of 12 for lunch": [-12, "lunch"],
+    "record salary 3000": [3000, "salary"],
+    // These are things.
+    "add maths tuition 100": [-100, "add maths tuition"],
+    "add-on 5": [-5, "add-on"],
+    "log cake 80": [-80, "log cake"],
+    "record player 200": [-200, "record player"],
+    "记录本 10": [-10, "记录本"],
+    "记账本 10": [-10, "记账本"],
+    "记号笔 5": [-5, "记号笔"],
+    "加油50": [-50, "加油"],
+    "加蛋 1.5": [-1.5, "加蛋"],
+  }, (message) => { const item = only(message); return [signed(item), item.note]; });
+  assert.equal(parse("add lunch").why, "amount");
+  assert.equal(parse("can you add up what i spent on food in 2026?").kind, "question");
+  assert.deepEqual(parseMessage("帮我记一下转50去tng", { today: TODAY, wallets: [{ id: "bank", name: "Maybank", kind: "bank" }, { id: "tng", name: "TNG", kind: "ewallet" }] }).items.map((i) => i.type), ["transfer"]);
+});
+
 test("amounts in digits, in Chinese and in both", () => {
   each({
     "12块5": 12.5, "18块50": 18.5, "18块05": 18.05, "12块半": 12.5, "12块5毛": 12.5, "35块6": 35.6, "10块5": 10.5, "3块50": 3.5,
@@ -158,6 +188,20 @@ test("a number that counts, names or tells the time is not the amount", () => {
     "laptop for 2050": [2050, "laptop"],
     "rent 2026": [2026, "rent"],
   }, (message) => { const { amount, note } = only(message); return [amount, note]; });
+});
+
+test("a number in the name of a category is not the amount, unless it is the only one", () => {
+  const own = categories("Food", "Renamed 86", "Form 4", "Trip 2027", "Rent 500", "二胎 2");
+  each({
+    "spent 2342.99 on Renamed 86": [[2342.99, "Renamed 86", "Renamed 86"]],
+    "form 4 tuition 120": [[120, "Form 4", "form 4 tuition"]],
+    "form 4 50, form 4 20": [[50, "Form 4", "form 4"], [20, "Form 4", "form 4"]],
+    "trip 2027 deposit 300": [[300, "Trip 2027", "trip 2027 deposit"]],
+    "二胎 2 奶粉 88": [[88, "二胎 2", "二胎 2 奶粉"]],
+    "rent 500": [[500, "Rent 500", "rent"]],
+    "rent 500 450": [[450, "Rent 500", "rent 500"]],
+    "lunch 86, form 4 30": [[86, "Food", "lunch"], [30, "Form 4", "form 4"]],
+  }, (message) => records(message, { categories: own }).map(({ amount, categoryId, note }) => [amount, categoryId, note]));
 });
 
 test("how many of a dish is not its price", () => {
