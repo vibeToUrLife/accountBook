@@ -2451,21 +2451,28 @@ function wireEvents() {
     e.target.reportValidity();
   }, true);
 
-  // The first tap of a quick double tap can open or close a window, or lead to another page.
-  // The second one isn't meant for what is under the finger then: the next record in the
-  // list behind the window, or "Undo" right after "Delete".
-  let tap = { at: -Infinity, x: 0, y: 0 };
+  // The first tap of a quick double tap can open or close a window, lead to another page, or
+  // move what is below it. The second one isn't meant for what is under the finger then: the
+  // next record in the list behind the window, "Undo" right after "Delete", or "Cancel" of the
+  // subscription that moved up when the form for a new one was saved and closed.
+  let tap = { at: -Infinity, x: 0, y: 0, el: document.body };
   let changed = false; // since that tap
   const surroundings = new MutationObserver(() => { changed = true; });
   for (const id of [...DIALOGS.map(([id]) => id), "assistantPanel", "undoToast"]) surroundings.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
   surroundings.observe(document.getElementById("sidebar"), { attributes: true, attributeFilter: ["class"] });
   surroundings.observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
   const isMeant = () => { tap.at = -Infinity; }; // the next one, whoever types or presses Escape in between
+  const isStillThere = ({ el, x, y }) => {
+    const box = el.getBoundingClientRect(); // nothing but zeros when it is hidden or gone
+    return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+  };
   document.addEventListener("input", (e) => { if (e.isTrusted && e.inputType) isMeant(); }, true);
   document.addEventListener("click", (e) => {
     if (!e.isTrusted) return; // the app's own
-    const again = changed && performance.now() - tap.at < 400 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 20;
-    tap = { at: performance.now(), x: e.clientX, y: e.clientY };
+    if (e.target === tap.el.control) return; // what a tap on a label does to its field
+    const again = performance.now() - tap.at < 400 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 20
+      && (changed || (e.detail > 0 && !isStillThere(tap))); // a key's click has no place, and 0 here
+    tap = { at: performance.now(), x: e.clientX, y: e.clientY, el: e.target.closest("label, button, a, summary, input, select, textarea") ?? e.target };
     if (again) {
       e.preventDefault();
       e.stopImmediatePropagation();
