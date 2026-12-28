@@ -39,6 +39,8 @@ test("a wallet's name says what was used to pay, and stays out of the note", () 
     "kopi 3.50 TNG": ["3.5 kopi tng"],
     "kopi 3.50 tng": ["3.5 kopi tng"],
     "kopi tng 3.50": ["3.5 kopi tng"],
+    "用TNG帮我记午餐12": ["12 午餐 tng"],
+    "bought cat food for $39 cash on 5/10": ["39 bought cat food cash"],
     "lunch 12 with cash": ["12 lunch cash"],
     "lunch 12 paid by cash": ["12 lunch cash"],
     "petrol 50 on visa": ["50 petrol visa"],
