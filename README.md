@@ -7,9 +7,12 @@ A personal finance tracker built with plain **HTML/CSS/JavaScript** and **Fireba
 ## Features
 
 ### Money tracking
-- Add **expense** or **revenue** records (amount + note + date)
+- Add **expense** or **revenue** records: type the amount, tap a category, save. The form fits on a phone's screen without scrolling; tags and photos are folded away
+- The pages used most are in a **bar at the bottom** on phones, the others in the menu; on a computer the menu stays beside the page
+- **Records** are listed by day, one line each, with what each day came to. Tap one to change or delete it, or to see its photos. The search finds notes, categories, tags and amounts (`70.14`, `RM70.14` or `70`)
 - Categories with a budget per category, on a **Monthly**, **Yearly**, or **Lifetime** period
 - Category balance auto-updates within the budget period: `balance = budget + revenue - expense`
+- The Budget page starts with what is left of all monthly budgets together and how much that is a day, then what is left of each one
 - Tap a budget to see its records for the period (search, filter by date); tap a record to **edit** or **delete** it right there (delete asks first and offers Undo). The list and the budget's totals update straight away, and the list never scrolls sideways
 - Amounts are typed like in a bank app (`1550` is 15.50) or with a decimal point (`15.5` is 15.50); pasted amounts work too
 - Every save shows at once, also offline, and what you delete, pay or cancel can be undone for a few seconds
@@ -22,18 +25,16 @@ A personal finance tracker built with plain **HTML/CSS/JavaScript** and **Fireba
 - **Savings goals** with targets and deadlines; add deposits and withdrawals to each goal, see its history, and the amount needed per month to hit the deadline
 
 ### Insights & reporting
-- **Statistics** by weekly / monthly / yearly range, with category breakdown and charts
-- Spending **projections** (daily average, projected total, days left)
-- **Dashboard** — monthly overview, **upcoming** items for the next 14 days (subscription renewals, debt due dates, recurring bills and income, with overdue flags), salary allocation, month-over-month comparison, cashflow chart, spending heatmap, category trends (pick any of your own categories to plot), and budget alerts
-- Auto-generated **spending insights**
-- Search and **advanced filters** (date range, type, category, amount range, tag)
+- **Statistics** for any week, month or year: the totals beside the period before, the latest six periods side by side, and where the money went; tap a category to see it in the periods before and its records. For a month also a calendar of what each day cost (its shades are measured against a usual day, so the day the rent is paid doesn't make all others pale), and for the current one where it is heading (daily average, projected total, days left)
+- **Dashboard** — this month at a glance: spent, income and what is left of the budgets; the budgets that are nearly used up, over or heading there; **upcoming** items for the next 14 days (subscription renewals, debt due dates, recurring bills and income, with overdue flags); the latest records
+- Search and **filters** (date range, type, category, amount range, tag)
 
 ### Convenience
 - **Receipt scanning** — capture/upload a receipt and auto-extract the total and the shop's name (`js/receipt-text.js`). The text is read on the device by [Tesseract.js](https://github.com/naptha/tesseract.js), loaded from cdn.jsdelivr.net at the first scan, which therefore needs a connection
 - **Receipt photos** — attach photos to a record (a JPEG of at most 1000 px each) and open them from the records list
 - **Smart assistant** — add records by voice or text in English, Chinese or a mix ("昨天午餐12块5，grab 8"), several in one message, and ask about them ("how much on petrol last month"). The words are read on the device (`js/assistant-parser.js`, `js/assistant-words.js`); only speech goes to the browser's own recognition service
 - **Budget alerts** — a notification when a monthly, yearly or lifetime budget reaches 80%, and another when it is over
-- **Help & Guide** view explaining every feature in plain words, a "What's this?" link on each screen, and a first-run tip for new users
+- **Help & Guide** view explaining every feature in plain words, a "?" beside the title of each screen that opens its part of it, and a first-run tip for new users
 - **English / 简体中文** interface: switch with the EN / 中文 button in the header; the choice is remembered, and a Chinese browser gets Chinese by default
 - Light / **dark mode**
 - Custom currency symbol
@@ -96,11 +97,11 @@ From this folder run:
 Then open: http://localhost:5500
 
 ## Tests
-Pure logic (upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, totals per period and the month-end forecast, savings-goal progress, backup parsing, what the assistant makes of a message, the total on a receipt, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
+Pure logic (upcoming-items date math, recurring catch-up, subscription renewal dates, money rounding and per-month budgets, totals per period and the month-end forecast, searching for an amount, savings-goal progress, backup parsing, what the assistant makes of a message, the total on a receipt, the translation layer and its dictionary coverage, the service worker's offline copies) has unit tests that run on Node 22+ with no dependencies:
 
 - `node --test`
 
-Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, have no copy of the data yet, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, the launch screen and launch (`app.spec.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), what is worked out from the records: budget alerts, statistics, insights, the Dashboard and the monthly report (`reports.spec.mjs`), and how it looks and reads: nothing wider than a phone, every button within reach, both languages (`layout.spec.mjs`), scanning a receipt (`scan.spec.mjs`, with a stand-in for Tesseract.js and a fake camera), and files from and into the app: the JSON backup, restoring it, the CSV export (`backup.spec.mjs`):
+Browser checks drive the real app in Chromium on a phone-sized screen (UTC+8, fixed clock) with an in-memory stand-in for Firebase, which can also be offline, have no copy of the data yet, refuse a write or play a second device: adding, editing and deleting records (`saving.spec.mjs`), recurring catch-up, subscriptions, budgets, photos, backup import, the launch screen and launch (`app.spec.mjs`), the assistant's chat and voice input (`assistant.spec.mjs`), signing in and out (`accounts.spec.mjs`), what is worked out from the records: budgets and their alerts, statistics, the Dashboard and the monthly report (`reports.spec.mjs`), and how it looks and reads: nothing wider than a phone, every button within reach, both languages (`layout.spec.mjs`), scanning a receipt (`scan.spec.mjs`, with a stand-in for Tesseract.js and a fake camera), and files from and into the app: the JSON backup, restoring it, the CSV export (`backup.spec.mjs`):
 
 - `cd browser-tests && npm ci && npx playwright install chromium && npm test`
 
@@ -129,8 +130,9 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - `js/receipt-text.js` — finds the total and a note in the text read off a receipt
 - `js/boot.js` — applies the saved language before the rest of the app (and the Firebase SDK) has loaded
 - `js/google-signin.js` / `__/auth/handler.html` — Google sign-in for the iPhone home-screen app (goes to Google directly; the page Google sends the token back to)
-- `vendor/chart.umd.js` — Chart.js 4.4.1 (MIT, unmodified), served from the site and loaded when Statistics or Dashboard opens
-- `js/features/` — feature modules (goals, upcoming, recurring, debts, subscriptions, templates, receipts, the unfinished record)
+- `js/totals.js` — adding up records per period, and the month-end forecast
+- `js/choice.js` — radio buttons drawn as buttons to pick from, which the rest of the app uses like a `<select>`
+- `js/features/` — feature modules: the pages made of the records (`records-page.js`, `budgets.js`, `statistics.js`, `overview.js` for the Dashboard) and the list of records they share (`record-list.js`), the categories to tap (`category-picker.js`), goals, upcoming, recurring, debts, subscriptions, templates, receipts, the unfinished record, the assistant, the monthly report
 - `tests/` — unit tests for the pure feature logic
 - `styles.css` — styling (light/dark theme)
 - `manifest.json` / `sw.js` — PWA manifest and service worker

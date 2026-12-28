@@ -2,7 +2,10 @@
 // offline and with a second device too. Same setup as app.spec.mjs.
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { appTests, checks, docs, storeKeys, view, settle, resume, reopen, signedIn, SLOW_PHOTOS, U, ts, cat, PNG } from "./lib.mjs";
+import {
+  appTests, checks, docs, storeKeys, view, addForm, pick, picked, openRecord, deleteRecord, editCategory,
+  settle, resume, reopen, signedIn, SLOW_PHOTOS, U, ts, cat, PNG,
+} from "./lib.mjs";
 
 const app = appTests();
 
@@ -30,14 +33,14 @@ app("offline: every form saves at once and empties, so a second tap adds nothing
   ];
   for (const [name, kind, form, fields] of forms) {
     const before = await count(page, kind);
-    await view(page, name); await settle(page, 100);
+    await addForm(page, name);
     for (const [field, value] of Object.entries(fields)) await page.fill(field, value);
     const submit = () => page.evaluate((f) => document.querySelector(`${f} [type="submit"]`).click(), form);
     await submit(); await submit(); await settle(page, 150);
     const left = await page.evaluate((ids) => ids.map((id) => document.querySelector(id).value), Object.keys(fields));
     check(`${name}: saved once, the form is empty`, (await count(page, kind)) === before + 1 && left.every((v) => v === ""), `${await count(page, kind) - before} saved, form: ${left}`);
   }
-  await view(page, "debts"); await page.fill("#debtPerson", "Siti");
+  await addForm(page, "debts"); await page.fill("#debtPerson", "Siti");
   await goOnline(page); await settle(page, 200);
   check("back online: what is being typed stays", (await page.inputValue("#debtPerson")) === "Siti");
 });
@@ -87,25 +90,25 @@ app("goals: typing goes on while something else in the app changes", {
   check("a deposit that was withdrawn since stays, with the reason", (await stored(page, "savingsGoals")).g1.contributions.length === 2 && /already withdrawn/.test(await page.textContent("#goalsContainer")));
 });
 
-test("the Undo toast waits while a form is open: Save, Cancel, Delete and the date stay tappable", async () => {
+test("the Undo toast waits while a form is open: Save, Photos, Delete, × and the date stay tappable", async () => {
   const check = checks();
   await Promise.all([320, 375, 393, 402, 430].map(async (width) => {
     const { ctx, page, errors } = await app.open({ width, seed: [RM, cat("food", "Food", { budget: 600 }), tx("t1", "food", 12, "expense", "2026-10-30", { note: "lunch" }), tx("t2", "food", 30, "expense", "2026-10-02", { note: "dinner" })] });
     try {
       await view(page, "budget"); await settle(page, 200);
-      await page.click('tr[data-category-id="food"] td:first-child');
-      await page.click('#budgetRecordsTbody tr[data-id="t1"]'); await settle(page, 350);
+      await page.click('.budget-row[data-category-id="food"]');
+      await openRecord(page, "t1");
       check(`${width}px: no keyboard over the form's buttons (nothing focused after a tap)`, await page.evaluate(() => document.activeElement?.tagName !== "INPUT"));
       await page.click("#editTxDeleteBtn"); await yes(page); await settle(page, 300);
       check(`${width}px: Undo is offered over the budget's list`, await shown(page, "#undoToast"));
-      await page.click('#budgetRecordsTbody tr[data-id="t2"]'); await settle(page, 400);
-      const covered = await page.evaluate(() => ["editTxSaveBtn", "editTxCancelBtn", "editTxDeleteBtn", "editTxDate", "closeEditModal"].filter((id) => {
+      await openRecord(page, "t2");
+      const covered = await page.evaluate(() => ["editTxSaveBtn", "editTxPhotosBtn", "editTxDeleteBtn", "editTxDate", "closeEditModal"].filter((id) => {
         const el = document.getElementById(id), r = el.getBoundingClientRect();
         return !el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
       }));
       check(`${width}px: nothing covers the next record's form`, covered.length === 0, covered.join());
-      await page.click("#editTxCancelBtn"); await settle(page, 200);
-      check(`${width}px: Cancel only closes the form`, !(await shown(page, "#editTxModal")) && (await count(page, "transactions")) === 1);
+      await page.click("#closeEditModal"); await settle(page, 200);
+      check(`${width}px: × only closes the form`, !(await shown(page, "#editTxModal")) && (await count(page, "transactions")) === 1);
       check(`${width}px: the toast is back`, await shown(page, "#undoToast"));
       await undo(page);
       check(`${width}px: and still brings the record back`, (await count(page, "transactions")) === 2);
@@ -138,16 +141,18 @@ app("Undo undoes what the user just did, not what the app did by itself", {
 app("Undo stays usable after an Undo that is still waiting for the server", { seed: [RM, cat("c1", "Food"), cat("c2", "Shop"), tx("t1", "c1", 12, "expense", "2026-10-30")] }, async (page, check) => {
   await goOffline(page);
   await view(page, "budget"); await settle(page, 200);
-  await page.click('[data-action="delete-category"][data-id="c2"]'); await yes(page); await undo(page);
+  await editCategory(page, "c2"); await page.click("#deleteCategoryBtn"); await yes(page);
+  check("a deleted category closes its windows", !(await shown(page, "#categoryModal")) && !(await shown(page, "#budgetRecordsModal")));
+  await undo(page);
   check("the category is back", !!(await stored(page, "categories")).c2);
   await view(page, "records"); await settle(page, 200);
-  await page.click('[data-action="delete-tx"][data-id="t1"]'); await yes(page); await undo(page);
+  await deleteRecord(page, "t1"); await undo(page);
   check("and so is a record deleted after it", !!(await stored(page, "transactions")).t1);
   // A record added and deleted before the server ever saw it.
   await view(page, "record"); await page.fill("#txAmount", "500"); await page.click("#txSubmitBtn"); await settle(page, 200);
   const id = Object.keys(await stored(page, "transactions")).find((k) => k !== "t1");
   await view(page, "records"); await settle(page, 200);
-  await page.click(`[data-action="delete-tx"][data-id="${id}"]`); await yes(page); await undo(page);
+  await deleteRecord(page, id); await undo(page);
   await goOnline(page); await settle(page, 200);
   const createdAt = (await stored(page, "transactions"))[id]?.createdAt;
   check("a record restored before it was synced still gets its time", createdAt?.seconds > 0, JSON.stringify(createdAt));
@@ -156,17 +161,18 @@ app("Undo stays usable after an Undo that is still waiting for the server", { se
 app("the 'Are you sure?' prompt: nothing behind it can be tapped, and it never answers for something else", {
   seed: [RM, cat("c1", "Food"), tx("t1", "c1", 12, "expense", "2026-10-30"), tx("t2", "c1", 30, "expense", "2026-10-02")],
 }, async (page, check) => {
-  const del = (id) => page.evaluate((i) => document.querySelector(`[data-action="delete-tx"][data-id="${i}"]`).click(), id);
+  // Even if the taps came through to what is behind it.
+  const del = (id) => page.evaluate((i) => { document.querySelector(`#recordList .rec[data-id="${i}"]`).click(); document.getElementById("editTxDeleteBtn").click(); }, id);
   await view(page, "records"); await settle(page, 200);
   await del("t1"); await settle(page, 300);
   const box = await page.evaluate(() => { const r = document.getElementById("confirmToast").getBoundingClientRect(); return { middle: Math.round(r.top + r.height / 2), backdrop: document.elementFromPoint(20, 820).id }; });
   check("in the middle of the screen, over a backdrop", Math.abs(box.middle - 426) < 3 && box.backdrop === "confirmBackdrop", JSON.stringify(box));
   await page.mouse.click(20, 820); await settle(page, 100);
-  check("a tap outside is a no", !(await shown(page, "#confirmToast")) && (await count(page, "transactions")) === 2);
+  check("a tap outside is a no", !(await shown(page, "#confirmToast")) && (await shown(page, "#editTxModal")) && (await count(page, "transactions")) === 2);
   await del("t1"); await del("t2"); await settle(page, 100); await yes(page);
   check("asked twice, a yes deletes only the last one", Object.keys(await stored(page, "transactions")).join() === "t1");
   await del("t1"); await view(page, "dashboard"); await settle(page, 100);
-  check("leaving the page drops the question", !(await shown(page, "#confirmToast")) && (await count(page, "transactions")) === 1);
+  check("leaving the page drops the question", !(await shown(page, "#confirmToast")) && !(await shown(page, "#editTxModal")) && (await count(page, "transactions")) === 1);
 });
 
 app("Escape closes one thing at a time and never empties the form; N and / wait for dialogs to close", {
@@ -175,7 +181,7 @@ app("Escape closes one thing at a time and never empties the form; N and / wait 
   await page.click("#txAmount"); await page.keyboard.type("1250"); await page.fill("#txNote", "dinner"); await page.keyboard.press("Escape");
   check("Escape leaves the Add Record form alone", (await page.inputValue("#txAmount")) === "12.50" && (await page.inputValue("#txNote")) === "dinner");
   await view(page, "budget"); await settle(page, 200);
-  await page.click('tr[data-category-id="c1"] td:first-child'); await page.click('#budgetRecordsTbody tr[data-id="t1"]'); await settle(page, 200);
+  await page.click('.budget-row[data-category-id="c1"]'); await openRecord(page, "t1");
   await page.click("#editTxDeleteBtn"); await settle(page, 100);
   const open = async () => [await shown(page, "#confirmToast"), await shown(page, "#editTxModal"), await shown(page, "#budgetRecordsModal")].map(Number).join("");
   await page.keyboard.press("Escape"); check("Escape: first the question", (await open()) === "011", await open());
@@ -201,7 +207,7 @@ app("the Enter that picks a word on a Chinese keyboard sends and saves nothing",
   check("a target being edited stays open", (await page.inputValue("[data-edit-text]")) === "去日本" && (await stored(page, "targets")).g1.text === "See Japan");
   await page.press("[data-edit-text]", "Enter"); await settle(page, 200);
   check("a real Enter saves it", (await stored(page, "targets")).g1.text === "去日本");
-  await page.click("#assistantFab"); await page.fill("#assistantInput", "午饭 12");
+  await page.click("#assistantBtn"); await page.fill("#assistantInput", "午饭 12");
   for (const how of [{ isComposing: true }, { keyCode: 229 }]) await pick("#assistantInput", how);
   check("a message to the assistant isn't sent yet", (await page.inputValue("#assistantInput")) === "午饭 12" && (await count(page, "transactions")) === 0);
 });
@@ -225,7 +231,7 @@ app("amount fields: typed, corrected and pasted amounts", { width: 1280, seed: [
   check("and is saved so", Object.values(await stored(page, "transactions")).some((r) => r.amount === 1550.75));
   // Changing only the note of a large record must not touch its amount.
   await view(page, "records"); await settle(page, 200);
-  await page.click('[data-action="edit-tx"][data-id="big"]'); await page.fill("#editTxNote", "house deposit"); await page.click("#editTxSaveBtn"); await settle(page, 200);
+  await openRecord(page, "big"); await page.fill("#editTxNote", "house deposit"); await page.click("#editTxSaveBtn"); await settle(page, 200);
   const big = (await stored(page, "transactions")).big;
   check("RM250,000 stays RM250,000", big.amount === 250000 && big.note === "house deposit", JSON.stringify(big));
 });
@@ -236,7 +242,7 @@ app("editing a record saves what was changed and nothing else", {
     tx("t2", "gone", 15, "expense", "2026-10-29", { note: "car wash", categoryName: "Transport" }),
     tx("t3", "c1", 9, "expense", "2026-10-28", { note: "tea" })],
 }, async (page, check) => {
-  const edit = async (id) => { await page.click(`[data-action="edit-tx"][data-id="${id}"]`); await settle(page, 350); };
+  const edit = (id) => openRecord(page, id);
   await view(page, "records"); await settle(page, 200);
   await edit("t1");
   await page.fill("#editTxAmount", "0"); await page.click("#editTxSaveBtn"); await settle(page, 100);
@@ -248,11 +254,11 @@ app("editing a record saves what was changed and nothing else", {
   check("the note changed on another device meanwhile is kept", t1.amount === 15 && t1.note === "lunch with Ali" && t1.tags.join() === "work", JSON.stringify(t1));
 
   await edit("t2");
-  check("a record of a deleted category still shows it", /Transport \(deleted\)/.test(await page.evaluate(() => document.getElementById("editTxCategory").selectedOptions[0]?.textContent)));
+  check("a record of a deleted category still shows it", /Transport \(deleted\)/.test(await page.textContent("#editTxCategory .chip:has(:checked)")));
   await page.fill("#editTxNote", "car wash + wax"); await page.click("#editTxSaveBtn"); await settle(page, 200);
   let t2 = (await stored(page, "transactions")).t2;
   check("editing its note doesn't move it to another category", t2.categoryId === "gone" && t2.categoryName === "Transport" && t2.note === "car wash + wax", JSON.stringify(t2));
-  await edit("t2"); await page.selectOption("#editTxCategory", "c2"); await page.click("#editTxSaveBtn"); await settle(page, 200);
+  await edit("t2"); await pick(page, "#editTxCategory", "c2"); await page.click("#editTxSaveBtn"); await settle(page, 200);
   t2 = (await stored(page, "transactions")).t2;
   check("unless a new one is picked", t2.categoryId === "c2" && t2.categoryName === "Shop", JSON.stringify(t2));
 
@@ -282,14 +288,14 @@ app("templates: a double tap records once; a deleted category is asked for", {
   await page.click('.template-chip[data-id="tp1"]'); await settle(page, 200);
   check("a second coffee later is recorded", (await count(page, "transactions")) === 2);
   await page.click('.template-chip[data-id="tp2"]'); await settle(page, 200);
-  check("a template of a deleted category records nothing and asks for one", (await count(page, "transactions")) === 2 && (await page.inputValue("#txCategory")) === "" && /category was deleted/.test(await page.textContent("#txFormError")), await page.inputValue("#txCategory"));
+  check("a template of a deleted category records nothing and asks for one", (await count(page, "transactions")) === 2 && (await picked(page, "#txCategory")) === "" && /category was deleted/.test(await page.textContent("#txFormError")), await picked(page, "#txCategory"));
   await page.click("#txSubmitBtn"); await settle(page, 100);
   check("nor does Record, until one is picked", (await count(page, "transactions")) === 2);
-  await page.selectOption("#txCategory", "c1"); await page.click("#txSubmitBtn"); await settle(page, 200);
+  await pick(page, "#txCategory", "c1"); await page.click("#txSubmitBtn"); await settle(page, 200);
   check("then it is saved", Object.values(await stored(page, "transactions")).some((r) => r.note === "car wash" && r.amount === 15 && r.categoryId === "c1"));
 
   await goOffline(page);
-  await page.selectOption("#txCategory", "c2"); await page.fill("#txNote", "tea");
+  await pick(page, "#txCategory", "c2"); await page.fill("#txNote", "tea");
   await page.dblclick("#saveTemplateBtn"); await settle(page, 200);
   check("Save as Template: one template, with Undo", (await count(page, "templates")) === 3 && /Template saved/.test(await page.textContent("#undoText")) && !(await page.isDisabled("#saveTemplateBtn")));
   await undo(page);
@@ -307,7 +313,7 @@ app("recurring: the form's categories follow along; a twin rule records too; 'Ru
 }, async (page, check) => {
   await view(page, "recurring"); await settle(page, 300);
   check("line A is recorded", !!(await stored(page, "transactions"))["rec_a_2026-10"]);
-  await page.fill("#recurringAmount", "38"); await page.fill("#recurringDay", "15");
+  await addForm(page, "recurring"); await page.fill("#recurringAmount", "38"); await page.fill("#recurringDay", "15");
   await page.click("#recurringSubmitBtn"); await settle(page, 500);
   check("line B, the same amount on the same day, is recorded as well", (await count(page, "transactions")) === 2, JSON.stringify(Object.keys(await stored(page, "transactions"))));
 
@@ -380,23 +386,29 @@ app("categories: a form saved offline closes; one still in use says so when dele
   seed: [RM, cat("c1", "Bills", { budget: 100, monthlyBudgets: { "2026-08": 80, "2026-10": 100 } }), cat("c2", "Fun"), tx("t1", "c1", 5, "expense", "2026-10-05", { categoryName: "Bills" }),
     [U + "subscriptions/s1", { name: "Netflix", categoryId: "c1", categoryName: "Bills", amount: 55, cycle: "month", nextRenewal: "2026-11-20", status: "active", createdAt: ts("2026-01-01T00:00:00Z") }]],
 }, async (page, check) => {
-  const edit = (id) => page.click(`[data-action="edit-category"][data-id="${id}"]`);
+  const edit = (id) => editCategory(page, id);
   await goOffline(page); await view(page, "budget"); await settle(page, 200);
   await edit("c1"); await page.fill("#categoryName", "Monthly bills"); await page.fill("#categoryBudget", "120");
   await page.click("#categorySubmitBtn"); await settle(page, 200);
   const c1 = (await stored(page, "categories")).c1;
-  check("saved, and the form is ready for the next one", c1.name === "Monthly bills" && JSON.stringify(c1.monthlyBudgets) === '{"2026-08":80,"2026-10":120}' && (await page.inputValue("#categoryName")) === "" && await page.isHidden("#cancelCategoryEdit"), JSON.stringify(c1));
+  check("saved", c1.name === "Monthly bills" && JSON.stringify(c1.monthlyBudgets) === '{"2026-08":80,"2026-10":120}', JSON.stringify(c1));
+  check("the form is gone; the window below it has the new name and amount", !(await shown(page, "#categoryModal")) && (await page.textContent("#budgetRecordsTitle")) === "Monthly bills" && /RM120\.00/.test(await page.textContent("#budgetRecordsSummary")));
+  await page.click("#closeBudgetRecordsModal");
   await edit("c2");
   check("a category without a limit opens with 0, so it can be renamed", (await page.inputValue("#categoryBudget")) === "0");
   await page.fill("#categoryName", "Leisure"); await page.click("#categorySubmitBtn"); await settle(page, 200);
   check("and is renamed", (await stored(page, "categories")).c2.name === "Leisure");
+  await page.click("#closeBudgetRecordsModal");
   await goOnline(page); await settle(page, 200);
   await edit("c2"); await otherDevice(page, "categories/c2", null); await settle(page, 200);
-  check("deleted elsewhere while being edited: the form is a new category's again", await page.isHidden("#cancelCategoryEdit") && (await page.inputValue("#categoryName")) === "");
+  check("deleted elsewhere while being edited: the form closes, and the window below it", !(await shown(page, "#categoryModal")) && !(await shown(page, "#budgetRecordsModal")));
+  await addForm(page, "budget");
+  check("the next one is for a new category", (await page.textContent("#categoryModalTitle")) === "Add category" && (await page.inputValue("#categoryName")) === "" && !(await shown(page, "#deleteCategoryBtn")));
+  await page.click("#closeCategoryModal");
   await view(page, "records"); await settle(page, 200);
-  check("records show the category's new name", /Monthly bills/.test(await page.textContent("#txTbody")));
+  check("records show the category's new name", /Monthly bills/.test(await page.textContent("#recordList")));
   await view(page, "budget"); await settle(page, 200);
-  await page.click('[data-action="delete-category"][data-id="c1"]'); await settle(page, 100);
+  await edit("c1"); await page.click("#deleteCategoryBtn"); await settle(page, 100);
   check("the question names what still uses it", /Netflix still use it/.test(await page.textContent("#confirmText")), await page.textContent("#confirmText"));
 });
 
@@ -408,23 +420,25 @@ app("photos: each on its own record, counted right, offline too", {
 }, async (page, check) => {
   const photos = async (id) => (await storeKeys(page)).filter((k) => k.startsWith(`${U}transactions/${id}/receipts/`)).length;
   const counted = async (id) => (await stored(page, "transactions"))[id]?.receiptCount;
-  const open = async (id) => { await page.click(`[data-action="receipts-tx"][data-id="${id}"]`); await settle(page, 250); };
+  const open = async (id) => { await openRecord(page, id); await page.click("#editTxPhotosBtn"); await settle(page, 250); };
+  const close = async () => { await page.click("#closeReceiptViewer"); await page.click("#closeEditModal"); };
   const status = () => page.textContent("#receiptViewerStatus");
   const files = (n) => Array.from({ length: n }, (_, i) => ({ name: `r${i}.png`, mimeType: "image/png", buffer: PNG }));
 
   await view(page, "records"); await settle(page, 200);
   await open("y");
   check("a wrong count from an earlier version is put right", (await status()) === "1 photo" && (await counted("y")) === 1, `${await status()} ${await counted("y")}`);
-  await page.click("#closeReceiptViewer");
+  check("on the form's button too", (await page.textContent("#editTxPhotoCount")) === "1", await page.textContent("#editTxPhotoCount"));
+  await close();
 
   // Closed at once, then another record's photos opened: they still belong to the first.
   await open("x");
   await page.setInputFiles("#receiptViewerAddInput", files(2));
-  await page.evaluate(() => { document.getElementById("closeReceiptViewer").click(); document.querySelector('[data-action="receipts-tx"][data-id="y"]').click(); });
+  await page.evaluate(() => { for (const at of ["#closeReceiptViewer", "#closeEditModal", '#recordList .rec[data-id="y"]', "#editTxPhotosBtn"]) document.querySelector(at).click(); });
   await settle(page, 500);
   check("photos added to X stay with X", (await photos("x")) === 4 && (await photos("y")) === 1 && (await counted("x")) === 4 && (await counted("y")) === 1, `${await photos("x")} ${await photos("y")}`);
   check("and Y's dialog shows Y's photo", (await page.locator("#receiptViewerGrid img").count()) === 1);
-  await page.click("#closeReceiptViewer");
+  await close();
 
   await open("x");
   const del = page.locator('#receiptViewerGrid [data-action="delete-receipt"]').first();
@@ -441,7 +455,8 @@ app("photos: each on its own record, counted right, offline too", {
   await page.setInputFiles("#receiptViewerAddInput", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("no picture") }); await settle(page, 300);
   check("a file that isn't a photo: says so", /couldn't be read/.test(await status()), await status());
   await page.keyboard.press("Escape");
-  check("Escape closes the dialog", !(await shown(page, "#receiptViewerModal")));
+  check("Escape closes the dialog, back to the record", !(await shown(page, "#receiptViewerModal")) && await shown(page, "#editTxModal"));
+  await page.keyboard.press("Escape");
   await page.evaluate((p) => { Object.defineProperty(navigator, "onLine", { configurable: true, get: () => false }); window.__store.delete(p); }, U + "transactions/y/receipts/q1");
   await open("y");
   check("offline, photos that aren't on this device are not 'no photos yet'", /offline/.test(await status()) && !/No photos yet/.test(await page.textContent("#receiptViewerGrid")), await status());
@@ -455,6 +470,7 @@ app("photos picked for a new record are saved with it, even when Record is tappe
     const keys = await storeKeys(page), records = await stored(page, "transactions");
     return Object.entries(records).map(([id, r]) => `${r.note}:${keys.filter((k) => k.startsWith(`${U}transactions/${id}/receipts/`)).length}/${r.receiptCount}`).sort().join(" ");
   };
+  await page.click("#txMore > summary");
   await page.setInputFiles("#txReceiptInput", files(2));
   check("a place for each photo right away", (await page.locator("#txReceiptPreview .receipt-thumb").count()) === 2);
   await page.fill("#txAmount", "1250"); await page.fill("#txNote", "lunch"); await page.click("#txSubmitBtn"); await settle(page, 100);
@@ -463,6 +479,7 @@ app("photos picked for a new record are saved with it, even when Record is tappe
   await settle(page, 1400);
   check("the photos follow to the right record", (await photosOf()) === "lunch:2/2 parking:0/0", await photosOf());
 
+  await page.click("#txMore > summary");
   await page.setInputFiles("#txReceiptInput", files(1)); await settle(page, 700);
   const picker = page.waitForEvent("filechooser", { timeout: 700 }).then(() => true, () => false);
   await page.click("#txReceiptPreview img");
@@ -483,11 +500,12 @@ app("Add Record: what isn't recorded yet is still in the form when the phone clo
   // The categories can take a while, and the phone may close the app before they are here.
   init: () => { if (sessionStorage.getItem("slow")) window.__HELD = ["users/u1/categories"]; },
 }, async (page, check, { ctx }) => {
-  await page.selectOption("#txCategory", "c2"); await page.selectOption("#txType", "revenue");
-  await page.locator("#txAmount").pressSequentially("4250"); await page.fill("#txNote", "petrol 95"); await page.fill("#txTags", "work, car");
+  await pick(page, "#txCategory", "c2"); await pick(page, "#txType", "revenue");
+  await page.locator("#txAmount").pressSequentially("4250"); await page.fill("#txNote", "petrol 95");
+  await page.click("#txMore > summary"); await page.fill("#txTags", "work, car");
   await page.setInputFiles("#txReceiptInput", [photo, photo]); await settle(page, 300);
   await reopen(page);
-  check("everything is back, the photos too", (await inForm(page)) === "c2|revenue|42.50|petrol 95|work, car|2026-10-31|2", await inForm(page));
+  check("everything is back, the photos too, and in sight", (await inForm(page)) === "c2|revenue|42.50|petrol 95|work, car|2026-10-31|2" && await shown(page, "#txReceiptPreview img"), await inForm(page));
 
   await page.evaluate(() => sessionStorage.setItem("slow", "1"));
   await reopen(page); await reopen(page);
@@ -510,7 +528,7 @@ app("Add Record: what isn't recorded yet is still in the form when the phone clo
 
   await page.click('[data-action="apply-template"]'); await reopen(page);
   check("what a template filled in is kept, too", (await inForm(page)) === "c1|expense||noodles||2026-11-01|0", await inForm(page));
-  await page.fill("#txNote", ""); await page.selectOption("#txCategory", "c1"); await page.fill("#txDate", "2026-10-02"); await reopen(page);
+  await page.fill("#txNote", ""); await pick(page, "#txCategory", "c1"); await page.fill("#txDate", "2026-10-02"); await reopen(page);
   check("emptied by hand, it starts afresh", (await inForm(page)) === "c2|expense|||" + "|2026-11-01|0", await inForm(page));
 });
 
@@ -564,12 +582,12 @@ app("what is deleted leaves a note, so that a phone that sends it again doesn't 
 }, async (page, check) => {
   const notes = async () => Object.entries(await stored(page, "deleted")).map(([id, note]) => `${id}:${Object.keys(note)}`).join(" ");
   await view(page, "records"); await settle(page, 100);
-  await page.click('[data-action="delete-tx"][data-id="t1"]'); await yes(page);
+  await deleteRecord(page, "t1");
   check("a record: its id and when", (await count(page, "transactions")) === 0 && (await notes()) === "t1:at", await notes());
   await undo(page);
   check("Undo: the record, and no note", (await count(page, "transactions")) === 1 && (await notes()) === "", await notes());
 
-  await page.click('[data-action="receipts-tx"][data-id="t1"]'); await settle(page, 250);
+  await openRecord(page, "t1"); await page.click("#editTxPhotosBtn"); await settle(page, 250);
   await page.locator('#receiptViewerGrid [data-action="delete-receipt"]').click(); await yes(page);
   check("a photo", (await notes()) === "p1:at", await notes());
   await page.keyboard.press("Escape");
@@ -585,7 +603,7 @@ app("a new item that Firebase sent twice: the server refuses the second one, and
   await page.fill("#txAmount", "500"); await page.setInputFiles("#txReceiptInput", photo); await settle(page, 200);
   await page.click("#txSubmitBtn"); await settle(page, 300);
   check("a record with a photo", (await count(page, "transactions")) === 2 && (await said()) === "", await said());
-  await view(page, "targets"); await page.fill("#targetText", "See Japan"); await page.fill("#targetAge", "40"); await page.click('#targetForm [type="submit"]'); await settle(page, 200);
+  await addForm(page, "targets"); await page.fill("#targetText", "See Japan"); await page.fill("#targetAge", "40"); await page.click('#targetForm [type="submit"]'); await settle(page, 200);
   check("a target", (await count(page, "targets")) === 1 && (await said()) === "", await said());
 
   // Deleted on another device before the second one: only its note is left.
@@ -593,7 +611,7 @@ app("a new item that Firebase sent twice: the server refuses the second one, and
   await view(page, "record"); await page.fill("#txAmount", "700"); await page.click("#txSubmitBtn"); await settle(page, 300);
   check("one that was deleted elsewhere since", (await said()) === "", await said());
 
-  await view(page, "records"); await page.click('[data-action="edit-tx"][data-id="t1"]'); await page.fill("#editTxNote", "x"); await page.click("#editTxModal [type=submit]"); await settle(page, 200);
+  await view(page, "records"); await openRecord(page, "t1"); await page.fill("#editTxNote", "x"); await page.click("#editTxModal [type=submit]"); await settle(page, 200);
   check("a change that is refused is still reported", /Permission denied/.test(await said()), await said());
 });
 
@@ -635,30 +653,30 @@ app("records still on their way: the app is open, and says so instead of showing
 }, async (page, check) => {
   const waitFor = "数据还在加载，请稍后再试。";
   await page.waitForSelector("html.splash-gone", { state: "attached" });
-  check("Add Record says nothing: nothing is missing there", !(await shown(page, "#recordsLoading")) && (await page.inputValue("#txCategory")) === "c1");
+  check("Add Record says nothing: nothing is missing there", !(await shown(page, "#recordsLoading")) && (await picked(page, "#txCategory")) === "c1");
   await page.fill("#txAmount", "3.50"); await page.fill("#txNote", "new"); await page.press("#txNote", "Enter"); await settle(page);
   check("a record can be added", (await count(page, "transactions")) === 2 && (await shown(page, "#undoToast")));
 
-  for (const name of ["records", "budget", "stats", "insights", "dashboard"]) {
+  for (const name of ["records", "budget", "stats", "dashboard"]) {
     await view(page, name);
     check(`${name}: loading`, (await shown(page, "#recordsLoading")) && (await page.textContent("#recordsLoading")) === "正在加载你的记录…");
   }
   await view(page, "records");
-  check("the list doesn't claim there are none", (await page.textContent("#txTbody")).trim() === "加载中…", await page.textContent("#txTbody"));
+  check("the list doesn't claim there are none", (await page.textContent("#recordList")).trim() === "加载中…", await page.textContent("#recordList"));
   await page.click("#exportCsvBtn");
   check("CSV export", (await page.textContent("#appErrorText")) === waitFor, await page.textContent("#appErrorText"));
   await view(page, "settings"); await page.click("#exportPdfBtn");
   check("monthly report", (await page.textContent("#reportError")) === waitFor && (await page.isHidden("#report")), await page.textContent("#reportError"));
   await view(page, "recurring"); await page.click("#runRecurringBtn");
   check("recurring", (await page.textContent("#recurringStatus")) === waitFor, await page.textContent("#recurringStatus"));
-  await page.click("#assistantFab"); await page.fill("#assistantInput", "这个月花了多少"); await page.press("#assistantInput", "Enter");
+  await page.click("#assistantBtn"); await page.fill("#assistantInput", "这个月花了多少"); await page.press("#assistantInput", "Enter");
   check("the assistant doesn't answer 0, and keeps the question", (await page.textContent("#assistantChat")).endsWith(waitFor) && (await page.inputValue("#assistantInput")) === "这个月花了多少", await page.textContent("#assistantChat"));
 
   await page.evaluate(() => window.__arrive()); await settle(page, 200);
   await page.press("#assistantInput", "Enter"); await settle(page);
   check("then it answers", /RM15\.50/.test(await page.textContent("#assistantChat")), await page.textContent("#assistantChat"));
   await page.click("#closeAssistant"); await view(page, "records");
-  check("the list is there", /early/.test(await page.textContent("#txTbody")) && /new/.test(await page.textContent("#txTbody")) && !(await shown(page, "#recordsLoading")));
+  check("the list is there", /early/.test(await page.textContent("#recordList")) && /new/.test(await page.textContent("#recordList")) && !(await shown(page, "#recordsLoading")));
 });
 
 // While the server doesn't answer, Firestore hands out what is on the phone: nothing, on a new one.
@@ -668,13 +686,17 @@ app("a new phone and no answer from the server: everything says it is loading, n
     [U + "savingsGoals/g1", { name: "Trip", target: 500, contributions: [], createdAt: ts("2026-10-01T00:00:00Z") }],
     [U + "debts/d1", { person: "Ali", direction: "owed_to_me", amount: 30, status: "open", createdAt: ts("2026-10-01T00:00:00Z") }]],
 }, async (page, check) => {
-  const LISTS = ["categoryTbody", "txTbody", "goalsContainer", "targetsContainer", "debtsContainer", "subsContainer", "recurringContainer", "templateManageList", "dashUpcoming"];
-  const says = () => page.evaluate((ids) => Object.fromEntries(ids.map((id) => [id, document.getElementById(id).textContent.trim()])), LISTS);
-  const category = () => page.evaluate(() => [...document.getElementById("txCategory").options].map((o) => o.textContent).join());
+  const LISTS = { budget: "budgetList", records: "recordList", stats: "statsTbody", dashboard: "dashUpcoming", goals: "goalsContainer", targets: "targetsContainer", debts: "debtsContainer", subscriptions: "subsContainer", recurring: "recurringContainer", settings: "templateManageList" };
+  const says = async () => {
+    const said = {};
+    for (const [name, id] of Object.entries(LISTS)) { await view(page, name); said[name] = (await page.textContent(`#${id}`)).trim(); }
+    return said;
+  };
+  const category = async () => (await page.textContent("#txCategory")).trim();
   const backup = async () => {
     await view(page, "settings");
     const file = page.waitForEvent("download", { timeout: 1000 }).catch(() => null);
-    await page.click("#exportJsonBtn");
+    await page.evaluate(() => document.getElementById("exportJsonBtn").click()); // the Undo toast may lie over it
     return (await file) ? JSON.parse(await readFile(await (await file).path(), "utf8")) : page.textContent("#backupError");
   };
   await page.waitForSelector("html.splash-gone", { state: "attached" });
@@ -684,23 +706,23 @@ app("a new phone and no answer from the server: everything says it is loading, n
   check("and the page says so", await shown(page, "#recordsLoading"));
   check("no backup of nothing", /still loading/.test(await backup()));
 
-  await view(page, "budget"); await page.fill("#categoryName", "Pets"); await page.fill("#categoryBudget", "0"); await page.press("#categoryBudget", "Enter"); await settle(page, 150);
+  await addForm(page, "budget"); await page.fill("#categoryName", "Pets"); await page.fill("#categoryBudget", "0"); await page.press("#categoryBudget", "Enter"); await settle(page, 150);
   await view(page, "record"); await page.fill("#txAmount", "3.00"); await page.press("#txAmount", "Enter"); await settle(page, 150);
   now = await says();
-  check("what is added now is there", /Pets/.test(now.categoryTbody) && /Pets/.test(now.txTbody), JSON.stringify(now));
+  check("what is added now is there", /Pets/.test(now.budget) && /Pets/.test(now.records), JSON.stringify(now));
   check("but isn't taken for everything", await page.evaluate(() => !document.getElementById("recordsLoading").hidden) && /still loading/.test(await backup()));
 
   await goOnline(page); await settle(page, 200);
   now = await says();
-  check("the server answers", /Food/.test(now.categoryTbody) && /Pets/.test(now.categoryTbody) && /early/.test(now.txTbody) && /Trip/.test(now.goalsContainer) && /Ali/.test(now.debtsContainer), JSON.stringify(now));
-  check("what is empty says so now", /^No targets yet/.test(now.targetsContainer) && /^No subscriptions/.test(now.subsContainer) && /^No templates/.test(now.templateManageList), JSON.stringify(now));
+  check("the server answers", /Food/.test(now.budget) && /Pets/.test(now.budget) && /early/.test(now.records) && /Trip/.test(now.goals) && /Ali/.test(now.debts), JSON.stringify(now));
+  check("what is empty says so now", /^No targets yet/.test(now.targets) && /^No subscriptions/.test(now.subscriptions) && /^No templates/.test(now.settings), JSON.stringify(now));
   let saved = await backup();
   check("a whole backup", saved.categories?.length === 2 && saved.transactions?.length === 2 && saved.savingsGoals?.length === 1 && saved.debts?.length === 1, JSON.stringify(saved));
 
   // Offline again, but the phone has had everything by now.
   await page.reload(); await settle(page, 700);
   now = await says();
-  check("launched offline later: all of it is on the phone", /Food/.test(now.categoryTbody) && /^No targets yet/.test(now.targetsContainer) && (await page.isHidden("#recordsLoading")), JSON.stringify(now));
+  check("launched offline later: all of it is on the phone", /Food/.test(now.budget) && /^No targets yet/.test(now.targets) && (await page.isHidden("#recordsLoading")), JSON.stringify(now));
   saved = await backup();
   check("also for a backup", saved.categories?.length === 1 && saved.transactions?.length === 1, JSON.stringify(saved));
 });
@@ -712,7 +734,7 @@ app("Add Record: 'similar record' and the suggested category are about what is i
 }, async (page, check) => {
   const similar = () => shown(page, "#duplicateWarning");
   const suggested = async () => ((await shown(page, "#autoCategorySuggestion")) ? page.textContent("#autoCategorySuggestion") : "");
-  await page.selectOption("#txCategory", "c1"); await page.fill("#txDate", "2026-10-29"); await page.fill("#txAmount", "12.00"); await settle(page);
+  await pick(page, "#txCategory", "c1"); await page.fill("#txDate", "2026-10-29"); await page.fill("#txAmount", "12.00"); await settle(page);
   check("nothing like it on the 29th", !(await similar()));
   await page.click("#todayBtn");
   check("Today: there is", await similar());
@@ -722,8 +744,8 @@ app("Add Record: 'similar record' and the suggested category are about what is i
   await page.fill("#txAmount", "30.00"); await page.fill("#txNote", "petrol"); await settle(page);
   check("petrol is Transport", /Transport/.test(await suggested()) && !(await similar()), await suggested());
   await page.click("#autoCategorySuggestion");
-  check("taken: a record like it exists", (await page.inputValue("#txCategory")) === "c2" && (await similar()) && !(await suggested()));
-  await page.selectOption("#txCategory", "c1");
+  check("taken: a record like it exists", (await picked(page, "#txCategory")) === "c2" && (await similar()) && !(await suggested()));
+  await pick(page, "#txCategory", "c1");
   check("back to Food", /Transport/.test(await suggested()) && !(await similar()));
   await page.click("#txSubmitBtn");
   check("recorded: the next record starts without it", !(await suggested()) && !(await similar()), await suggested());
@@ -740,7 +762,7 @@ app("records of one day: the last added first, also those added offline; a lefto
     tx("c", "c1", 3, "expense", "2026-10-31", { note: "no time", createdAt: null }),
     [U + "transactions/z", { receiptCount: 1 }]],
 }, async (page, check) => {
-  const notes = () => page.$$eval("#txTbody .tx-note", (cells) => cells.map((c) => c.textContent.trim()).join(","));
+  const notes = () => page.$$eval("#recordList .rec-note", (all) => all.map((el) => el.textContent.trim()).join(","));
   await goOffline(page);
   for (const [i, note] of ["third", "fourth", "fifth"].entries()) {
     await page.clock.setFixedTime(new Date(`2026-10-31T01:0${i}:00Z`));
@@ -765,7 +787,7 @@ app("the device's storage failed: no dead buttons, the app says so and offers to
   check("a new record", /^这台设备的存储出了问题/.test(await prompt()) && (await page.textContent("#confirmYesBtn")) === "重新加载", await prompt());
   check("what was typed is still there", (await page.inputValue("#txNote")) === "nasi" && (await page.inputValue("#txAmount")) === "3.50");
   await page.click("#confirmNoBtn");
-  await view(page, "records"); await page.click('[data-action="delete-tx"]'); await yes(page);
+  await view(page, "records"); await deleteRecord(page, "t1");
   check("deleting", /^这台设备的存储出了问题/.test(await prompt()), await prompt());
   await page.click("#confirmNoBtn");
   // Only this write failed: "unavailable", which has nothing to do with the connection.

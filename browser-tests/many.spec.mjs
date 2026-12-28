@@ -1,7 +1,7 @@
 // An account with many records: all of them are read once, then only what changed since
 // (js/follow-records.js). Same setup as app.spec.mjs; window.__reads counts what listeners
 // get from the server.
-import { appTests, docs, settle, reopen, view, U, ts, cat } from "./lib.mjs";
+import { appTests, docs, settle, reopen, view, openRecord, deleteRecord, U, ts, cat } from "./lib.mjs";
 
 const app = appTests();
 
@@ -63,13 +63,14 @@ app("many records: all of them are read once, then only what changes", { seed: s
   await page.evaluate(() => document.getElementById("txAmount").focus());
   await page.keyboard.type("1234"); await page.click("#txSubmitBtn"); await settle(page);
   await view(page, "records");
-  const rows = () => page.evaluate(() => [...document.querySelectorAll("#txTbody tr")].map((r) => r.innerText.replace(/\s+/g, " ")));
+  const rows = () => page.evaluate(() => [...document.querySelectorAll("#recordList .rec")].map((r) => r.innerText.replace(/\s+/g, " ")));
+  const nth = (n) => page.evaluate((i) => document.querySelectorAll("#recordList .rec")[i].dataset.id, n);
   check("offline: added", (await rows())[0].includes("12.34"), (await rows())[0]);
-  await page.click('#txTbody tr:nth-child(2) [data-action="edit-tx"]');
+  await openRecord(page, await nth(1));
   await page.evaluate(() => { const field = document.getElementById("editTxAmount"); field.focus(); field.select(); });
   await page.keyboard.type("7777"); await page.click("#editTxSaveBtn"); await settle(page);
   check("offline: changed", (await rows()).some((r) => r.includes("77.77")), (await rows()).join(" | "));
-  await page.click('#txTbody tr:nth-child(1) [data-action="delete-tx"]'); await page.click("#confirmYesBtn"); await settle(page);
+  await deleteRecord(page, await nth(0));
   check("offline: deleted", !(await rows()).some((r) => r.includes("12.34")), (await rows())[0]);
   await page.click("#undoBtn"); await settle(page);
   check("offline: Undo", (await rows())[0].includes("12.34"), (await rows())[0]);

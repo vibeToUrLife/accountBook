@@ -1,7 +1,7 @@
 // Receipt photos feature module: the photos picked on the Add Record form, and the
 // dialog with a record's photos. Each photo is a document in the record's `receipts`
 // subcollection; the record itself carries only how many there are (`receiptCount`).
-import { t } from "../i18n.js?v=12"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
 
 // Photos per write: each is a few hundred KB at most, which keeps a write well under
 // Firestore's request size limit.
