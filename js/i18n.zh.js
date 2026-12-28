@@ -439,9 +439,7 @@ export const zh = {
   "{amount} a day": "每天 {amount}",
   "over around day {day}": "约 {day} 号超支",
   "at this rate ~{projected} of {budget}": "照这个速度约 {projected} / {budget}",
-  "You spend more on {days} — about {avg} per transaction vs {other}.": "你在{days}花得更多：平均每笔约 {avg}，另一种日子为 {other}。",
-  "weekends": "周末",
-  "weekdays": "工作日",
+  "On average you spend {weekdays} at a time on weekdays, and {weekends} at weekends.": "平均每笔：工作日 {weekdays}，周末 {weekends}。",
 
   // ── Receipt scanning ──
   "Loading OCR engine…": "正在加载识别引擎…",
@@ -476,7 +474,6 @@ export const zh = {
   "{name}: {spent} / {budget} — over by {over}": "{name}：{spent} / {budget}，超出 {over}",
   "Budget warning": "预算提醒",
   "{name}: {pct}% of budget used ({spent} / {budget})": "{name}：已用预算的 {pct}%（{spent} / {budget}）",
-  "vs": "对比",
 
   // ── Upcoming ──
   "Subscription renewal": "订阅续费",
