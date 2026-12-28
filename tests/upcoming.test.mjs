@@ -215,21 +215,19 @@ test("upcomingHtml lists each item with its date, amount and a link to its view"
     totalToReceive: 4000,
   }, helpers);
   assert.match(html, /Ali/);
-  assert.match(html, /2026-09-01/);
-  assert.match(html, /RM50\.00/);
-  assert.match(html, /Overdue/);
+  assert.match(html, /Sep 1 · 11 days overdue/);
+  assert.match(html, /-RM50\.00/);
+  assert.match(html, /class="rec overdue"/);
   assert.match(html, /data-view="debts"/);
   assert.match(html, /data-view="recurring"/);
   assert.match(html, /To pay[\s\S]*RM350\.00/);
   assert.match(html, /To receive[\s\S]*RM4000\.00/);
-  assert.match(html, /11 days overdue/);
   assert.match(html, /in 3 days/);
   // Every row says which way the money moves and what kind of item it is.
-  assert.match(html, /You pay/);
-  assert.match(html, /You receive/);
+  assert.match(html, /\+RM4000\.00/);
+  assert.match(html, /You owe/);
   assert.match(html, /Recurring income/);
   assert.match(html, /Recurring bill/);
-  assert.match(html, /Debt/);
 });
 
 test("upcomingHtml escapes item labels", () => {

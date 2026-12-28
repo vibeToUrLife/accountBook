@@ -192,7 +192,7 @@ test("PRECACHE has every file the app loads, with the same ?v=", () => {
       const name = "." + url.pathname + url.search;
       if (loaded.has(name)) continue;
       loaded.add(name);
-      if (url.pathname.endsWith(".js") && !url.pathname.startsWith("/vendor/")) visit(url.pathname.slice(1), read(url.pathname.slice(1)));
+      if (url.pathname.endsWith(".js")) visit(url.pathname.slice(1), read(url.pathname.slice(1)));
     }
   };
   visit("index.html", read("index.html"));

@@ -24,12 +24,12 @@ test("t falls back to the English key when a translation is missing", () => {
 
 test("t fills {placeholders} from the vars object in both languages", () => {
   setLang("en");
-  assert.equal(t("Showing {start}-{end} of {total}", { start: 1, end: 10, total: 42 }), "Showing 1-10 of 42");
+  assert.equal(t("at this rate ~{projected} of {budget}", { projected: "RM10", budget: "RM42" }), "at this rate ~RM10 of RM42");
   setLang("zh");
-  const out = t("Showing {start}-{end} of {total}", { start: 1, end: 10, total: 42 });
-  assert.doesNotMatch(out, /\{start\}|\{end\}|\{total\}/);
-  assert.match(out, /1/);
-  assert.match(out, /42/);
+  const out = t("at this rate ~{projected} of {budget}", { projected: "RM10", budget: "RM42" });
+  assert.doesNotMatch(out, /\{projected\}|\{budget\}/);
+  assert.match(out, /RM10/);
+  assert.match(out, /RM42/);
   setLang("en");
 });
 

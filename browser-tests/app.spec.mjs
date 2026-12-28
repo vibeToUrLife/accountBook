@@ -5,7 +5,7 @@
 import { test, before, after } from "node:test";
 import {
   chromium, startServer, openApp, signedIn, docs, storeKeys, view, settle, resume, checks,
-  U, ts, cat, PNG,
+  pick, picked, openRecord, deleteRecord, editCategory, U, ts, cat, PNG,
 } from "./lib.mjs";
 
 let browser, server, base;
@@ -147,11 +147,11 @@ test("budgets: per-month amounts, rounding, refunds", async () => {
   ] });
   try {
     await view(page, "budget"); await settle(page, 300);
-    const card = (id) => page.evaluate((id) => document.querySelector(`tr[data-category-id="${id}"]`)?.innerText || "", id);
+    const card = (id) => page.evaluate((id) => document.querySelector(`#budgetList [data-category-id="${id}"]`)?.innerText || "", id);
     const testCard = await card("test");
     check("RM0.30 budget, 0.10 + 0.20 spent: 'Fully used', not 'Over by RM0.00'", /fully used/i.test(testCard) && !/over by/i.test(testCard), testCard.replace(/\s+/g, " "));
     const shopCard = await card("shop");
-    check("a refund counts against spending: no 'Over by' next to a positive balance", !/over by/i.test(shopCard) && /RM30\.00/.test(shopCard), shopCard.replace(/\s+/g, " "));
+    check("a refund counts against spending: 520 spent and 50 back leaves 30 of 500", !/over by/i.test(shopCard) && /RM30\.00 left/.test(shopCard), shopCard.replace(/\s+/g, " "));
     await page.fill("#budgetMonth", "2026-09"); await page.dispatchEvent("#budgetMonth", "change"); await settle(page, 300);
     const sep = await card("food");
     check("September keeps August's RM500 after October became RM600", /RM500\.00/.test(sep) && !/RM600\.00/.test(sep), sep.replace(/\s+/g, " "));
@@ -177,13 +177,13 @@ test("budget records: tap a record to edit or delete it, right from a budget's l
   const list = () => page.evaluate(() => ({
     open: !document.getElementById("budgetRecordsModal").hidden,
     editing: !document.getElementById("editTxModal").hidden,
-    rows: [...document.querySelectorAll("#budgetRecordsTbody tr")].map((tr) => tr.innerText.replace(/\s+/g, " ").trim()),
+    rows: [...document.querySelectorAll("#budgetRecordsList .rec")].map((rec) => rec.innerText.replace(/\s+/g, " ").trim()),
     summary: document.getElementById("budgetRecordsSummary").innerText.replace(/\s+/g, " "),
   }));
   const stored = async () => Object.keys(await docs(page, U + "transactions/"));
   // Tap a record (anywhere on it) to open its edit form.
   const tap = async (note) => {
-    await page.locator("#budgetRecordsTbody tr", { hasText: note }).locator("td").first().click({ timeout: 5000 });
+    await page.locator("#budgetRecordsList .rec", { hasText: note }).click({ timeout: 5000 });
     await settle(page, 400); // on a phone the form slides up from below the screen first
   };
   // Whether a tap in the middle of this element reaches it (nothing on top of it).
@@ -194,10 +194,11 @@ test("budget records: tap a record to edit or delete it, right from a budget's l
   }, sel);
   try {
     await view(page, "budget"); await settle(page, 300);
-    await page.click('tr[data-category-id="food"] td:first-child');
+    await page.click('.budget-row[data-category-id="food"]');
     let s = await list();
-    const rows = await page.evaluate(() => [...document.querySelectorAll("#budgetRecordsTbody tr")].map((tr) => ({ id: tr.dataset.id, buttons: tr.querySelectorAll("button").length, focusable: tr.tabIndex === 0 })));
+    const rows = await page.evaluate(() => [...document.querySelectorAll("#budgetRecordsList .rec")].map((rec) => ({ id: rec.dataset.id, buttons: rec.querySelectorAll("button").length, focusable: rec.tabIndex === 0 })));
     check("the budget's records have no buttons of their own; each one opens when tapped", s.open && rows.length === 2 && rows.every((r) => r.id && r.buttons === 0 && r.focusable), JSON.stringify(rows));
+    check("each says what it was for, not the budget's name again", s.rows[0] === "lunch -RM12.00" && s.rows[1] === "dinner -RM30.00", JSON.stringify(s.rows));
 
     await tap("lunch");
     const form = await page.evaluate(() => {
@@ -225,7 +226,7 @@ test("budget records: tap a record to edit or delete it, right from a budget's l
     check("the budget's totals follow (RM15.50 + RM30.00 spent)", s.summary.includes("RM45.50"), s.summary);
 
     // Keyboard: Enter on a focused record opens it too; Escape closes just the form.
-    await page.focus('#budgetRecordsTbody tr[data-id="t2"]');
+    await page.focus('#budgetRecordsList .rec[data-id="t2"]');
     await page.keyboard.press("Enter");
     await settle(page, 400);
     check("Enter on a record opens its form", (await list()).editing);
@@ -257,7 +258,7 @@ test("budget records: tap a record to edit or delete it, right from a budget's l
     // Offline the save only settles once the server has it: the form must not wait for that.
     await page.evaluate(() => { window.__OFFLINE = true; });
     await tap("dinner");
-    await page.selectOption("#editTxCategory", "shop");
+    await pick(page, "#editTxCategory", "shop");
     await page.click("#editTxSaveBtn");
     await settle(page, 300);
     s = await list();
@@ -284,10 +285,10 @@ test("budget records: never scroll sideways, on a phone or a computer", async ()
     ] });
     try {
       await view(page, "budget"); await settle(page, 300);
-      await page.click('tr[data-category-id="food"] td:first-child');
+      await page.click('.budget-row[data-category-id="food"]');
       await settle(page, 400);
       const r = await page.evaluate(() => {
-        const wrap = document.querySelector(".budget-records-table-wrap"), dialog = document.querySelector(".budget-records-modal");
+        const wrap = document.getElementById("budgetRecordsList"), dialog = document.querySelector(".budget-records-modal");
         return { list: [wrap.scrollWidth, wrap.clientWidth], dialog: [dialog.scrollWidth, dialog.clientWidth], page: [document.documentElement.scrollWidth, innerWidth] };
       });
       const fits = ([content, box]) => content <= box;
@@ -310,19 +311,14 @@ test("delete + Undo keeps a record's photos; they go once Undo expires", async (
     [U + "transactions/t1/receipts/p1", { dataUrl: "data:image/png;base64,AAAA", createdAt: ts("2026-10-30T04:00:01Z") }]] });
   try {
     await view(page, "records"); await settle(page, 300);
-    const del = async () => {
-      await page.evaluate(() => document.querySelector('[data-action="delete-tx"][data-id="t1"]').click());
-      await page.waitForSelector("#confirmToast:not([hidden])");
-      await page.click("#confirmYesBtn"); await settle(page, 300);
-    };
-    await del();
+    await deleteRecord(page, "t1");
     let keys = await storeKeys(page);
     check("delete keeps the photo during the Undo window", !keys.includes(U + "transactions/t1") && keys.includes(U + "transactions/t1/receipts/p1"));
     await page.click("#undoBtn"); await settle(page, 400);
     keys = await storeKeys(page);
     const realTimestamp = await page.evaluate(() => typeof window.__store.get("users/u1/transactions/t1")?.createdAt?.toMillis === "function");
     check("Undo brings back the record with its photo and timestamp", keys.includes(U + "transactions/t1") && keys.includes(U + "transactions/t1/receipts/p1") && realTimestamp);
-    await del();
+    await deleteRecord(page, "t1");
     await page.waitForTimeout(5800);
     keys = await storeKeys(page);
     const queue = await page.evaluate(() => localStorage.getItem("accountBook.receiptPurge"));
@@ -406,11 +402,11 @@ test("midnight with the app on the screen: today's date and the new month's budg
   const at = async (time) => { await ctx.clock.setFixedTime(new Date(time)); await settle(page, 1300); };
   const form = async () => `${await page.inputValue("#categoryBudget")} ${/2026-\d\d/.exec(await page.textContent("#categoryBudgetHint"))}`;
   try {
-    await view(page, "budget"); await page.click('[data-action="edit-category"]');
+    await view(page, "budget"); await editCategory(page, "c1");
     check("October's amount is being edited", (await form()) === "500 2026-10", await form());
     await at("2026-11-01T00:00:59+08:00");
     check("the date of a new record", (await page.inputValue("#txDate")) === "2026-11-01", await page.inputValue("#txDate"));
-    check("the Budget page", (await page.inputValue("#budgetMonth")) === "2026-11" && /700\.00/.test(await page.textContent("#categoryTbody")), await page.textContent("#categoryTbody"));
+    check("the Budget page", (await page.inputValue("#budgetMonth")) === "2026-11" && /700\.00/.test(await page.textContent("#budgetList")), await page.textContent("#budgetList"));
     check("the form has November's amount, so saving another name doesn't change it", (await form()) === "700 2026-11", await form());
     await page.fill("#categoryBudget", "650");
     await at("2026-12-01T00:00:59+08:00");
@@ -435,6 +431,7 @@ test("layout on a phone: fits the screen, no iOS zoom, translated labels, readab
     let widest = 0;
     for (const v of views) {
       await view(page, v); await settle(page, 150);
+      await page.evaluate(() => { for (const box of document.querySelectorAll(".view-section.active details")) box.open = true; });
       const r = await page.evaluate(() => ({
         w: document.documentElement.scrollWidth,
         small: [...document.querySelectorAll("input, select, textarea")]
@@ -448,9 +445,10 @@ test("layout on a phone: fits the screen, no iOS zoom, translated labels, readab
     check("every visible field is at least 16px (no iOS zoom)", small.length === 0, small.join(" | "));
     check("no screen scrolls sideways", widest <= 393, `widest ${widest}`);
     await view(page, "records"); await settle(page, 200);
-    const label = await page.evaluate(() => document.querySelector("td[data-label]")?.getAttribute("data-label"));
-    check("record card labels are translated", label === "日期", label);
-    const bg = await page.evaluate(() => { const b = document.querySelector('[data-action="delete-tx"]'); return b ? getComputedStyle(b).backgroundColor : ""; });
+    const day = await page.textContent("#recordList .rec-day-head");
+    check("the day over its records is written in Chinese", /昨天 · 10月30日周五/.test(day), day);
+    await openRecord(page, "t1");
+    const bg = await page.$eval("#editTxDeleteBtn", (b) => getComputedStyle(b).backgroundColor);
     check("dark-mode Delete button uses the deeper red", bg === "rgb(185, 28, 28)", bg);
   } finally {
     await ctx.close();
@@ -500,13 +498,15 @@ test("add record: instant save, feedback, Undo, offline, photos", async () => {
   const { ctx, page, errors } = await openApp(browser, base, { seed: formSeed });
   try {
     const btn = await page.evaluate(() => { const r = document.getElementById("txSubmitBtn").getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; });
-    check("Record is on screen without scrolling", btn.bottom <= 852 && btn.top > 0, JSON.stringify(btn));
+    check("Save is on screen without scrolling", btn.bottom <= 852 && btn.top > 0, JSON.stringify(btn));
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    check("and so is the whole form", height <= 852, `${height}px`);
     await page.type("#txAmount", "0");
     await page.click("#txSubmitBtn"); await settle(page, 200);
     const err = await page.evaluate(() => { const e = document.getElementById("txFormError"); return e.hidden ? "" : e.textContent; });
     check("amount 0.00: message next to the button, nothing saved", /greater than 0/.test(err) && Object.keys(await docs(page, U + "transactions/")).length === 0, err);
     await page.fill("#txAmount", "");
-    await page.selectOption("#txCategory", "c2");
+    await pick(page, "#txCategory", "c2");
     await page.type("#txAmount", "1250");
     await page.fill("#txNote", "grab home");
     await page.click("#txSubmitBtn"); await settle(page);
@@ -545,13 +545,13 @@ test("add record: last category remembered, one-tap templates", async () => {
   const check = checks();
   const { ctx, page, errors } = await openApp(browser, base, { seed: formSeed, local: { "accountBook.lastCategory": "c3" } });
   try {
-    check("the form opens on the last category", (await page.inputValue("#txCategory")) === "c3");
+    check("the form opens on the last category", (await picked(page, "#txCategory")) === "c3");
     await page.click('.template-chip[data-id="tp1"]'); await settle(page);
     const txs = Object.values(await docs(page, U + "transactions/"));
     check("a template with an amount records in one tap", txs.length === 1 && txs[0].amount === 15 && txs[0].categoryId === "c2" && /Saved RM15\.00/.test(await page.textContent("#undoText")));
     await page.click('.template-chip[data-id="tp2"]'); await settle(page);
     check("a template without an amount fills the form",
-      Object.keys(await docs(page, U + "transactions/")).length === 1 && (await page.inputValue("#txNote")) === "petrol" && (await page.inputValue("#txCategory")) === "c2");
+      Object.keys(await docs(page, U + "transactions/")).length === 1 && (await page.inputValue("#txNote")) === "petrol" && (await picked(page, "#txCategory")) === "c2");
     check("no page errors", errors.length === 0, errors.join(" | "));
   } finally {
     await ctx.close();
@@ -565,7 +565,7 @@ test("assistant: amounts, dates, Chinese numbers, notes, Undo", async () => {
   const check = checks();
   const { ctx, page, errors } = await openApp(browser, base, { seed: formSeed });
   try {
-    await page.click("#assistantBarBtn"); await settle(page, 200);
+    await page.click("#assistantBtn"); await settle(page, 200);
     const say = async (text) => {
       const before = new Set(Object.keys(await docs(page, U + "transactions/")));
       await page.fill("#assistantInput", text);
@@ -595,7 +595,7 @@ test("assistant: amounts, dates, Chinese numbers, notes, Undo", async () => {
   check.done();
 });
 
-// ── Launch and charts ───────────────────────────────────────────────────────
+// ── Launch ──────────────────────────────────────────────────────────────────
 
 test("launch: theme and language applied before app.js arrives", async () => {
   const check = checks();
@@ -638,7 +638,7 @@ const WATCH_SPLASH = `(${() => {
   requestAnimationFrame(firstFrame);
   document.addEventListener("app-ready", () => {
     s.ready = performance.now();
-    s.categoriesAtReady = document.querySelectorAll('#txCategory option[value]:not([value=""])').length;
+    s.categoriesAtReady = document.querySelectorAll("#txCategory input").length;
   });
   new MutationObserver(() => {
     const c = document.documentElement.classList;
@@ -875,64 +875,6 @@ test("Google sign-in that doesn't come back right says so and signs nobody in", 
       check(`${label}: nobody is signed in`, r.calls.length === 0 && !r.signedIn, r.calls.join());
       check(`${label}: ${says ? "says Google sign-in didn't finish" : "says nothing"}`, says ? /didn't finish/.test(r.error) : r.error === "", r.error);
       check(`${label}: no page errors`, errors.length === 0, errors.join(" | "));
-    } finally {
-      await ctx.close();
-    }
-  }
-  check.done();
-});
-
-test("charts: Chart.js loads from the site only when a chart screen opens", async () => {
-  const check = checks();
-  const { ctx, page, requests, errors } = await openApp(browser, base, { seed: [...formSeed, tx("t1", "c1", 20, "expense", "2026-10-20", { categoryName: "Food" })] });
-  try {
-    const chartRequests = () => requests.filter((u) => /chart\.umd\.js|esm\.sh|jsdelivr/.test(u));
-    // How much of a chart's canvas has something on it.
-    const inked = (id) => page.evaluate((id) => {
-      const { width, height } = document.getElementById(id);
-      const { data } = document.getElementById(id).getContext("2d").getImageData(0, 0, width, height);
-      return data.filter((_, i) => i % 4 === 3).filter(Boolean).length / (width * height);
-    }, id);
-    await page.clock.setSystemTime(new Date("2026-10-31T02:00:00Z")); // charts grow in by a clock that runs
-    check("not downloaded at launch", chartRequests().length === 0, chartRequests().join(", "));
-    await view(page, "stats");
-    await page.waitForFunction(() => !!window.Chart, null, { timeout: 5000 }).catch(() => {});
-    await settle(page, 400);
-    const drawn = await page.evaluate(() => !!(window.Chart?.getChart && window.Chart.getChart("statsChart")));
-    check("Statistics loads it once from vendor/ and draws the chart", chartRequests().length === 1 && /vendor\/chart\.umd\.js/.test(chartRequests()[0]) && drawn, chartRequests().join(", "));
-    await settle(page, 1200);
-    check("the ring is on screen", (await inked("statsChart")) > 0.2, String(await inked("statsChart")));
-    await view(page, "dashboard"); await settle(page, 1500);
-    for (const id of ["cashflowChart", "trendChart"]) check(`${id} is on screen`, (await inked(id)) > 0.02, String(await inked(id)));
-    check("Dashboard reuses it", chartRequests().length === 1 && await page.evaluate(() => !!window.Chart.getChart("trendChart")));
-    check("no page errors", errors.length === 0, errors.join(" | "));
-  } finally {
-    await ctx.close();
-  }
-  check.done();
-});
-
-test("statistics doughnut: fills the card on a phone and fits a 320px screen", async () => {
-  const check = checks();
-  const seed = [...formSeed];
-  ["Food", "Transport", "Rental"].forEach((name, i) => seed.push(tx("s" + i, "c" + (i + 1), 100 + i * 37.5, "expense", "2026-10-1" + i, { categoryName: name })));
-  for (const width of [393, 320]) {
-    const { ctx, page, errors } = await openApp(browser, base, { seed, width });
-    try {
-      await view(page, "stats");
-      await page.waitForFunction(() => window.Chart?.getChart?.("statsChart"), null, { timeout: 5000 });
-      await settle(page, 300);
-      const r = await page.evaluate(() => {
-        const chart = window.Chart.getChart("statsChart");
-        const arc = chart.getDatasetMeta(0).data[0];
-        return { outer: Math.round(arc.outerRadius), legend: chart.options.plugins.legend.display, scrollW: document.documentElement.scrollWidth };
-      });
-      if (width === 393) {
-        check("the doughnut is large on a phone (was ~36px radius)", r.outer >= 100, `outer radius ${r.outer}`);
-        check("no legend inside the chart (the chips below are the legend)", r.legend === false);
-      }
-      check(`Statistics doesn't scroll sideways at ${width}px`, r.scrollW <= width, `scrollWidth ${r.scrollW}`);
-      check(`no page errors at ${width}px`, errors.length === 0, errors.join(" | "));
     } finally {
       await ctx.close();
     }

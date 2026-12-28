@@ -1,9 +1,9 @@
 // Upcoming feature module. Gathers everything that is about to fall due
 // (subscription renewals, debt due dates, recurring rules) into one sorted
 // list for the dashboard. `computeUpcoming` is pure so it can be unit tested.
-import { t } from "../i18n.js?v=12"; // query must match app.js so both share one module instance
+import { t, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
 import { addDays, dateFromISO, dateObjToISO, daysBetween } from "../../utils.js?v=13";
-import { alreadyRecorded, monthAfter, occurrenceDate } from "./recurring.js?v=12";
+import { alreadyRecorded, monthAfter, occurrenceDate } from "./recurring.js?v=13";
 
 // The next date a rule falls on that isn't recorded yet: this month's, or next month's
 // once that has passed or is done (see recurring.js).
@@ -72,12 +72,11 @@ export function computeUpcoming({ subscriptions = [], debts = [], recurringRules
   return { items, totalToPay, totalToReceive, horizonDays };
 }
 
-// Plain-language description of what kind of item a row is.
-function kindLabel(item) {
-  if (item.kind === "subscription") return t("Subscription renewal");
-  if (item.kind === "debt") return t("Debt");
-  if (item.kind === "recurring") return item.direction === "in" ? t("Recurring income") : t("Recurring bill");
-  return t("Item");
+// Plain-language description of what kind of item a row is, and which way the money goes.
+function kindLabel({ kind, direction }) {
+  if (kind === "subscription") return t("Subscription renewal");
+  if (kind === "debt") return direction === "in" ? t("Owes you") : t("You owe");
+  return direction === "in" ? t("Recurring income") : t("Recurring bill");
 }
 
 function relativeDayText(days) {
@@ -93,30 +92,23 @@ function relativeDayText(days) {
 export function upcomingHtml(result, { money, escapeHtml, icon }) {
   const { items, totalToPay, totalToReceive, horizonDays = 14 } = result;
   if (items.length === 0) {
-    return `<div class="muted small">${icon("check", "icon-sm")} ${t("Nothing due in the next {n} days.", { n: horizonDays })}</div>`;
+    return `<div class="muted small upcoming-sums">${icon("check", "icon-sm")} ${t("Nothing due in the next {n} days.", { n: horizonDays })}</div>`;
   }
-
-  const totals = `<div class="debt-summary upcoming-totals">
-    <div class="debt-summary-item"><span class="debt-summary-label">${t("To pay")}</span><span class="debt-summary-value expense">${money(totalToPay)}</span></div>
-    <div class="debt-summary-item"><span class="debt-summary-label">${t("To receive")}</span><span class="debt-summary-value revenue">${money(totalToReceive)}</span></div>
-  </div>`;
+  const sums = [
+    totalToPay && `<span>${t("To pay")} <b>${money(totalToPay)}</b></span>`,
+    totalToReceive && `<span>${t("To receive")} <b class="val-positive">${money(totalToReceive)}</b></span>`,
+  ].filter(Boolean);
 
   const rows = items.map((item) => {
     const isIn = item.direction === "in";
-    const amountCls = isIn ? "revenue" : "expense";
-    const sign = isIn ? "+" : "-";
-    const overdueTag = item.overdue ? `<span class="upcoming-tag overdue">${t("Overdue")}</span>` : "";
-    const when = relativeDayText(item.daysFromToday);
-    const kind = kindLabel(item);
-    const flow = isIn ? t("You receive") : t("You pay");
-    return `<button type="button" class="dash-recent-item upcoming-item${item.overdue ? " overdue" : ""}" data-action="open-upcoming" data-view="${escapeHtml(item.view)}" data-id="${escapeHtml(item.id)}" title="${t("Tap to open")}">
-      <span class="upcoming-when"><span class="upcoming-date">${escapeHtml(item.dateISO)}</span><span class="upcoming-relative">${escapeHtml(when)}</span></span>
-      <span class="dash-tx-note"><span class="upcoming-label">${escapeHtml(item.label)}</span> <span class="upcoming-kind">${escapeHtml(kind)}</span>${overdueTag}</span>
-      <span class="upcoming-amount-wrap"><span class="dash-tx-amount ${amountCls}">${sign}${money(item.amount)}</span><span class="upcoming-flow ${amountCls}">${flow}</span></span>
+    const date = dateFromISO(item.dateISO).toLocaleDateString(locale(), { month: "short", day: "numeric" });
+    return `<button type="button" class="rec${item.overdue ? " overdue" : ""}" data-action="open-upcoming" data-view="${escapeHtml(item.view)}" data-id="${escapeHtml(item.id)}">
+      <span class="rec-text"><b>${escapeHtml(item.label)}</b> <span class="rec-note">${escapeHtml(kindLabel(item))}</span></span>
+      <span class="rec-side"><span class="rec-amount${isIn ? " val-positive" : ""}">${isIn ? "+" : "-"}${money(item.amount)}</span><span class="rec-date">${escapeHtml(date)} · ${escapeHtml(relativeDayText(item.daysFromToday))}</span></span>
     </button>`;
   }).join("");
 
-  return `${totals}<div class="dash-recent-list upcoming-list">${rows}</div>`;
+  return `<div class="small upcoming-sums">${sums.join("")}</div>${rows}`;
 }
 
 // DOM wrapper used by the dashboard. Reads live state from the shared ctx.
@@ -135,7 +127,7 @@ export function createUpcoming(ctx) {
     });
     container.innerHTML = result.items.length || ["subscriptions", "debts", "recurring"].every(ctx.arrived)
       ? upcomingHtml(result, { money, escapeHtml, icon })
-      : `<div class="muted small">${t("Loading…")}</div>`;
+      : `<div class="muted small upcoming-sums">${t("Loading…")}</div>`;
   }
 
   return { renderUpcoming };

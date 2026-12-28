@@ -1,4 +1,4 @@
-const CACHE_NAME = "accountbook-v44";
+const CACHE_NAME = "accountbook-v45";
 const CDN_CACHE = "accountbook-cdn-v16";
 // The app shell is cached as "./", never "./index.html": Vercel (cleanUrls) answers
 // /index.html with a 308 to /, and a page load can't be answered with a cached
@@ -13,41 +13,46 @@ const NAV_TIMEOUT_MS = 800;
 // imports (tests/sw.test.mjs checks that nothing the app loads is missing here).
 const PRECACHE = [
   SHELL,
-  "./styles.css?v=25",
-  "./app.js?v=35",
-  "./js/boot.js?v=11",
+  "./styles.css?v=26",
+  "./app.js?v=36",
+  "./js/boot.js?v=12",
   "./utils.js?v=13",
   "./firebase.js?v=11",
   "./firebase-config.js?v=3",
   "./js/google-signin.js?v=1",
   "./js/totals.js?v=4",
+  "./js/choice.js?v=1",
   "./js/follow-records.js?v=1",
   "./js/report-pdf.js?v=1",
-  "./js/i18n.js?v=12",
-  "./js/i18n.zh.js?v=13",
+  "./js/i18n.js?v=13",
+  "./js/i18n.zh.js?v=14",
   "./js/backup.js?v=8",
   "./js/receipt-text.js?v=2",
   "./js/assistant-parser.js?v=7",
   "./js/assistant-words.js?v=2",
-  "./js/features/assistant.js?v=9",
-  "./js/features/debts.js?v=12",
-  "./js/features/draft.js?v=1",
-  "./js/features/goals.js?v=13",
-  "./js/features/receipts.js?v=14",
-  "./js/features/recurring.js?v=12",
-  "./js/features/subscriptions.js?v=12",
-  "./js/features/targets.js?v=12",
-  "./js/features/templates.js?v=13",
-  "./js/features/upcoming.js?v=12",
-  "./js/features/report.js?v=6",
-  "./vendor/chart.umd.js?v=4.4.1", // CHART_JS_URL in app.js
+  "./js/features/record-list.js?v=1",
+  "./js/features/records-page.js?v=1",
+  "./js/features/category-picker.js?v=1",
+  "./js/features/budgets.js?v=1",
+  "./js/features/statistics.js?v=1",
+  "./js/features/overview.js?v=1",
+  "./js/features/assistant.js?v=10",
+  "./js/features/debts.js?v=13",
+  "./js/features/draft.js?v=2",
+  "./js/features/goals.js?v=14",
+  "./js/features/receipts.js?v=15",
+  "./js/features/recurring.js?v=13",
+  "./js/features/subscriptions.js?v=13",
+  "./js/features/targets.js?v=13",
+  "./js/features/templates.js?v=14",
+  "./js/features/upcoming.js?v=13",
+  "./js/features/report.js?v=7",
   "./favicon.svg?v=2",
 ];
 
 // CDN hosts that serve static libraries/fonts we can safely cache for offline use.
 const CACHEABLE_CDN_HOSTS = [
   "cdn.jsdelivr.net",
-  "esm.sh",
   "fonts.googleapis.com",
   "fonts.gstatic.com",
   "www.gstatic.com", // Firebase SDK ESM modules
