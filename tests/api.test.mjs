@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { createECDH, createPublicKey, generateKeyPairSync, randomBytes, verify } from "node:crypto";
 import { GET, POST } from "../api/push.mjs";
 import * as remind from "../api/remind.mjs";
-import { accessToken, serviceAccount } from "../server/firestore.mjs";
+import { accessToken, database, retries, serviceAccount } from "../server/firestore.mjs";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
 const ACCOUNT = JSON.stringify({ type: "service_account", project_id: "p", client_email: "robot@p.iam.gserviceaccount.com", private_key: privateKey });
 
+retries.pause = 0;
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
@@ -35,14 +36,71 @@ test("signing in to Google: a token request signed with that key", async () => {
   await assert.rejects(accessToken(serviceAccount(ACCOUNT), async () => Response.json({ error: "invalid_grant", error_description: "Invalid JWT Signature." }, { status: 400 })), /Invalid JWT Signature/);
 });
 
-test("the app gets the key for its reminders, or hears that the server isn't set up", async () => {
-  assert.deepEqual([GET().status, await GET().json()], [503, { error: "missing" }]);
+/** Google's sign-in and its database: `answers` gives the database's, one after the other; the last one stays. */
+function google(...answers) {
+  const asked = [];
+  globalThis.fetch = async (url, options = {}) => {
+    asked.push(String(url));
+    if (String(url).startsWith("https://oauth2.")) return Response.json({ access_token: "t" });
+    const answer = answers.length > 1 ? answers.shift() : answers[0];
+    if (answer instanceof Error) throw answer;
+    return typeof answer === "number" ? Response.json({ error: { status: `E${answer}`, message: "no" } }, { status: answer }) : typeof answer === "string" ? new Response(answer, { status: answer.startsWith("<") ? 403 : 200 }) : Response.json(answer);
+  };
+  return asked;
+}
+const databases = (asked) => asked.filter((url) => url.startsWith("https://firestore.")).length;
+
+test("the app gets the key for its reminders, or hears what is missing", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 10, 2) });
+  const ask = async (project) => {
+    const response = await quietly(() => GET(new Request(`https://example.com/api/push${project ? `?project=${project}` : ""}`)));
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const { key, ...rest } = await response.json();
+    return [response.status, key ? Buffer.from(key, "base64url").length : rest];
+  };
+  assert.deepEqual(await ask(), [503, { error: "missing" }]);
   process.env.FIREBASE_SERVICE_ACCOUNT = "{ half of it";
-  assert.deepEqual([GET().status, await GET().json()], [503, { error: "unreadable" }]);
+  assert.deepEqual(await ask(), [503, { error: "unreadable" }]);
   process.env.FIREBASE_SERVICE_ACCOUNT = ACCOUNT;
-  const { key } = await GET().json();
-  assert.equal(Buffer.from(key, "base64url").length, 65);
-  assert.equal(GET().headers.get("cache-control"), "no-store");
+
+  const refusing = google(403);
+  assert.deepEqual(await ask("other"), [503, { error: "project" }], "an account of another project");
+  assert.equal(refusing.length, 0);
+  assert.deepEqual(await ask("p"), [503, { error: "refused" }], "one without the role");
+  assert.deepEqual(await ask("p"), [503, { error: "refused" }]);
+  assert.equal(databases(refusing), 1, "not looked at for each phone");
+  t.mock.timers.tick(61 * 1000);
+  const busy = google(503);
+  assert.deepEqual(await ask("p"), [200, 65], "that it can't answer now says nothing");
+  assert.equal(databases(busy), 3);
+  const well = google({});
+  assert.deepEqual([await ask("p"), await ask()], [[200, 65], [200, 65]]);
+  assert.equal(databases(well), 1);
+  assert.match(well.at(-1), /\/documents\/devices\?mask\.fieldPaths=none&pageSize=1$/, "one phone, and nothing of it");
+  t.mock.timers.tick(61 * 60 * 1000);
+  google(403);
+  assert.deepEqual(await ask("p"), [503, { error: "refused" }], "an hour later it is looked at again");
+});
+
+test("the database: what passes is asked again, what is refused isn't", async () => {
+  const read = (...answers) => { const asked = google(...answers); return database("p", () => "t").list("things", ["name"]).then((all) => [all.length, asked.length], (err) => [err.message, asked.length]); };
+  const one = { documents: [{ name: "projects/p/databases/(default)/documents/things/x", fields: {}, updateTime: "t" }] };
+  assert.deepEqual(await read(one), [1, 1]);
+  for (const passing of [500, 503, 504, 429, new Error("no connection"), '{"documents": [{"na']) assert.deepEqual(await read(passing, passing, one), [1, 3], String(passing));
+  assert.deepEqual(await read(503), ["Firestore: E503 no", 3]);
+  assert.deepEqual(await read(403, one), ["Firestore: E403 no", 1]);
+  assert.deepEqual(await read("<html>", one), ["Firestore: 403", 1]);
+  assert.deepEqual(await read('{"documents": [{"na'), ["Firestore: the answer broke off", 3], "not taken for an empty list");
+  assert.deepEqual(await read({ ...one, more: "x".repeat(2_000_000) }, one), ["Firestore: the answer is too long", 1]);
+});
+
+test("signing in is tried again, too, but not with a key that isn't valid", async () => {
+  const answering = (...answers) => { let asked = 0; return [async () => { const answer = answers[Math.min(asked++, answers.length - 1)]; if (answer instanceof Error) throw answer; return answer.clone(); }, () => asked]; };
+  const [slow, askedSlow] = answering(new Error("no connection"), Response.json({}, { status: 503 }), Response.json({ access_token: "t" }));
+  assert.deepEqual([await accessToken(serviceAccount(ACCOUNT), slow), askedSlow()], ["t", 3]);
+  const [wrong, askedWrong] = answering(Response.json({ error: "invalid_grant" }, { status: 400 }));
+  await assert.rejects(accessToken(serviceAccount(ACCOUNT), wrong), /invalid_grant/);
+  assert.equal(askedWrong(), 1);
 });
 
 test("the first message to a phone: sent, or why not", async () => {
@@ -67,7 +125,7 @@ test("the daily run: only at its hour, or with the secret, and only once the ser
   process.env.FIREBASE_SERVICE_ACCOUNT = ACCOUNT;
   assert.equal((await call()).status, 403);
   t.mock.timers.setTime(Date.UTC(2026, 10, 2, 1, 59));
-  assert.deepEqual([(await call()).status, asked], [500, 1], "it runs, as far as it can");
+  assert.deepEqual([(await call()).status, asked], [500, 3], "it runs, as far as it can");
   delete process.env.FIREBASE_SERVICE_ACCOUNT;
   assert.equal((await call()).status, 503);
   process.env.CRON_SECRET = "s3cret";
@@ -76,4 +134,28 @@ test("the daily run: only at its hour, or with the secret, and only once the ser
   t.mock.timers.setTime(Date.UTC(2026, 10, 2, 16));
   assert.equal((await call({ authorization: "Bearer s3cret" })).status, 503);
   assert.equal(remind.POST, remind.GET);
+});
+
+test("the daily run: strangers who call again don't get to the database; a run that failed can be repeated", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 10, 3, 1, 5) });
+  process.env.FIREBASE_SERVICE_ACCOUNT = ACCOUNT;
+  let startedAt = "2026-11-02T01:05:00Z", failing = true, asked = 0;
+  globalThis.fetch = async (url, { body } = {}) => {
+    asked++;
+    if (url.startsWith("https://oauth2.")) return Response.json({ access_token: "t" });
+    if (url.includes("/server/reminders")) return Response.json({ name: "x/server/reminders", fields: { startedAt: { timestampValue: startedAt } }, updateTime: "t" });
+    if (url.endsWith(":commit")) { startedAt = JSON.parse(body).writes[0].update.fields.startedAt.timestampValue; return Response.json({}); }
+    return failing ? Response.json({ error: { status: "UNAVAILABLE" } }, { status: 503 }) : Response.json({});
+  };
+  const call = async () => { const { log } = console; console.log = () => {}; try { return await (await quietly(() => remind.GET(new Request("https://example.com/api/remind")))).json(); } finally { console.log = log; } };
+  assert.match((await call()).error, /^failed/);
+  assert.equal(startedAt, "1970-01-01T00:00:00.000Z", "given back");
+  failing = false;
+  assert.deepEqual(await call(), { phones: 0, sent: 0, gone: 0, failed: 0 });
+  assert.deepEqual(await call(), { done: "already" });
+  asked = 0;
+  for (let i = 0; i < 5; i++) assert.deepEqual(await call(), { done: "already" });
+  assert.equal(asked, 0);
+  t.mock.timers.setTime(Date.UTC(2026, 10, 4, 1, 5));
+  assert.deepEqual(await call(), { phones: 0, sent: 0, gone: 0, failed: 0 }, "the next day");
 });

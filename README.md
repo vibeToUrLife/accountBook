@@ -91,9 +91,11 @@ If you want extra protection against quota abuse, you can restrict the API key t
 ## Reminders
 Vercel calls `api/remind.mjs` once a day (`crons` in `vercel.json`: some time between 01:00 and 02:00 UTC, which is 9 to 10 in the morning in Malaysia). It looks up in Firestore which phones want reminders and what is due in their books, and sends each phone one message, through the push service of its browser's maker (Apple, Google, Mozilla or Microsoft) and encrypted so that only the phone can read it. The code for this is in `server/` and needs no packages.
 
-- A phone hears of everything twice: as early as was picked in the app's settings, and on the day. What fell due on a day the job didn't run is made up for the next time.
-- `api/push.mjs` tells the app the key by which phones know this server, and sends the message that shows up when reminders are switched on.
-- A phone that can't be reached any more is deleted from the list. If only its address has changed, the app registers it again at its next launch. Signing out gives the address up.
+- A phone hears of everything twice: as early as was picked in the app's settings, and on the day. What it has heard of is kept with it (`told`), so what it missed, because the job didn't run or the push service refused, is made up for the next time, up to a week later. A subscription is reminded of every month or year, whether it is recorded as paid or not.
+- A request that fails for a reason that passes is made again, up to three times. If the job can't be done at all, the next call may try again; otherwise it runs once a day (UTC).
+- `api/push.mjs` tells the app the key by which phones know this server, and sends the message that shows up when reminders are switched on. If something is missing for them (the variable below, the role, or the service account belongs to another project), the app's settings say what.
+- A phone that can't be reached any more is deleted from the list. If only its address has changed, the app registers it again when it is opened or comes back to the screen. Signing out gives the address up.
+- One account is reminded on the ten phones it used last, and of up to 20 books of others. Nothing that somebody stores in their book or their list of phones keeps the others from their reminders.
 
 One-time setup:
 1. Google Cloud console → IAM & Admin → Service Accounts → **Create service account**, e.g. `reminders`. Check that the project picker shows the ID `accountbook-6e296`. Give it one role: **Cloud Datastore User** (to read and write the database).
@@ -102,7 +104,7 @@ One-time setup:
 4. Vercel → Deployments → the latest one → **Redeploy**: a variable only counts for deployments made after it.
 5. In the app: Settings → Due Reminders → **Turn on reminders**. A first message arrives within seconds.
 
-The GitHub secret for deploying the rules has the same name, but belongs to another service account, so that each can only do what it is for. The key that phones know the server by is made from this one: there is nothing else to set, and if the service account gets a new key, the phones follow at their next launch. Optional: with a variable `CRON_SECRET` (any long random text) only Vercel can start the daily run. Without it anybody could, but only at the hour it is planned for, and only the first call does anything.
+The GitHub secret for deploying the rules has the same name, but belongs to another service account, so that each can only do what it is for. The key that phones know the server by is made from this one: there is nothing else to set, and if the service account gets a new key, the phones follow when the app is used the next day. Optional: with a variable `CRON_SECRET` (any long random text) only Vercel can start the daily run. Without it anybody could, but only at the hour it is planned for, and only the first call does anything.
 
 What it did is in Vercel → the project → Logs, one line a day: `Reminders {"phones":2,"sent":1,"gone":0,"failed":0}`.
 
@@ -183,7 +185,7 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - `invites/{code}`: an invitation that nobody has used yet: to which `book`, and `from` whom
 - (plus collections for goals, recurring rules, debts, subscriptions and templates under `users/{uid}`)
 - `users/{uid}/deleted/{id}`: a note, with the time, for each item that was deleted (see the rules below)
-- `devices/{id}`: a phone that wants reminders: whose it is (`uid`, and the same in `book`), its address and keys for push messages, language, time zone, how many `days` early, and the day it was last `told` something (written by the server)
+- `devices/{id}`: a phone that wants reminders: whose it is (`uid`, and the same in `book`), its address and keys for push messages, language, time zone, how many `days` early, `since` when it wants them, and what it was `told` already (which only the server writes)
 - `server/reminders`: when they last went out. Only the server can read or write it
 
 The app shows one book at a time. In the code, `ctx.uid` is whose book that is and `ctx.me` who is signed in; opening another book loads the page anew, as signing out does.

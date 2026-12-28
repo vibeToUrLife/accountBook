@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
 import {
   doc, setDoc, updateDoc, getDoc, getDocs, deleteDoc, collection, query, orderBy, where,
-  writeBatch, runTransaction, serverTimestamp, increment, Timestamp,
+  writeBatch, runTransaction, serverTimestamp, deleteField, increment, Timestamp,
 } from "firebase/firestore";
 
 let env;
@@ -433,7 +433,7 @@ test("being in a book opens nothing else of its owner, and nothing of who came i
 
 const device = (fields = {}) => ({
   uid: "alice", book: "alice", endpoint: "https://web.push.apple.com/abc", p256dh: "B".repeat(87), auth: "a".repeat(22),
-  lang: "zh", zone: "Asia/Kuala_Lumpur", days: 1, updatedAt: serverTimestamp(), ...fields,
+  lang: "zh", zone: "Asia/Kuala_Lumpur", days: 1, since: "2026-11-02", updatedAt: serverTimestamp(), ...fields,
 });
 
 test("a phone that wants reminders is only seen and changed by its account", async () => {
@@ -464,8 +464,21 @@ test("a phone is only reminded of a book its account can use", async () => {
 test("what is kept of a phone has the shape the app writes", async () => {
   const ref = doc(as("alice"), "devices/d1");
   const wrong = [{ endpoint: "http://web.push.apple.com/abc" }, { endpoint: "https://a b" }, { endpoint: `https://${"x".repeat(1000)}` }, { p256dh: 1 },
-    { auth: "a".repeat(41) }, { lang: "de" }, { zone: "x".repeat(61) }, { days: 2 }, { updatedAt: daysAgo(1) }, { name: "x" }];
+    { auth: "a".repeat(41) }, { lang: "de" }, { zone: "x".repeat(61) }, { days: 2 }, { updatedAt: daysAgo(1) }, { name: "x" },
+    { since: "yesterday" }, { since: "2026-11-02x" }, { since: 5 }, { since: ["2026-11-02"] }];
   for (const fields of wrong) await assertFails(setDoc(ref, device(fields)));
+  await assertSucceeds(setDoc(ref, device({ since: deleteField() }), { merge: true }));
+});
+
+test("what a phone was told is only written by the server", async () => {
+  const alice = as("alice"), ref = doc(alice, "devices/d1");
+  await assertFails(setDoc(ref, device({ told: "x" })));
+  await seed("devices/d1", { ...device(), updatedAt: daysAgo(1), told: "abc!" });
+  await assertSucceeds(setDoc(ref, device({ days: 3 }), { merge: true })); // it is left as it is
+  for (const told of ["abc", "", ["x"], deleteField()]) await assertFails(setDoc(ref, device({ told }), { merge: true }));
+  await assertFails(setDoc(ref, device()), "without it, the phone would hear everything again");
+  await assertSucceeds(deleteDoc(ref));
+  await assertSucceeds(setDoc(ref, device()));
 });
 
 test("anything else is denied", async () => {

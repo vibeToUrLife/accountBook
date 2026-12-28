@@ -10,6 +10,7 @@ import {
   userCollections,
   firestoreApi,
   onDatabaseError,
+  projectId,
 } from "./firebase.js?v=12";
 
 import {
@@ -290,6 +291,7 @@ const ctx = {
   get me() { return me; },
   get myName() { return myName; },
   get currencySymbol() { return currencySymbol; },
+  get projectId() { return projectId(); },
   get lastUsedCategoryId() { return lastUsedCategoryId; },
   els,
   money,
@@ -2566,7 +2568,7 @@ async function main() {
     if (document.visibilityState !== "visible") return;
     catchUpWithDay();
     updateBudgetAlertsUi(); // allowed or not in the phone's settings meanwhile
-    reminders.render();
+    reminders.resumed();
     recurring.autoRun({ force: true });
   });
   everyMinute();

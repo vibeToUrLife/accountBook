@@ -1,31 +1,42 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dateIn, dueIn, hello, remindAll, reminder, takeTurn, windowOf } from "../server/reminders.mjs";
+import { nextRenewalDate } from "../js/features/subscriptions.js";
+import { dateIn, daysFor, dueIn, giveBack, hello, remindAll, reminder, takeTurn } from "../server/reminders.mjs";
 
 const today = "2026-11-02";
 const noon = Date.parse("2026-11-02T01:20:00Z"); // 9:20 in Malaysia
+const DAY = 86400000;
+const TODAY = { from: today, to: today };
 const inBook = (symbol, items) => items.map((item) => ({ ...item, symbol, book: "a" }));
 const sub = (name, amount, nextRenewal, extra = {}) => ({ name, amount, nextRenewal, status: "active", ...extra });
 const debt = (person, amount, dueDate, extra = {}) => ({ person, amount, dueDate, direction: "i_owe", status: "outstanding", ...extra });
 
-/** The database as an object { path: document }. */
+/** The database as an object { path: document }. Like the real one, it gives only the fields that are asked for. */
 function fakeDb(docs) {
   const reads = [];
-  const inList = (list) => Object.entries(docs).filter(([path]) => path.startsWith(`${list}/`) && !path.slice(list.length + 1).includes("/")).map(([path, doc]) => ({ id: path.slice(list.length + 1), updateTime: "t", ...doc }));
+  const only = (id, doc, fields) => {
+    if (!Array.isArray(fields)) throw new Error("which fields?");
+    return { ...Object.fromEntries(Object.entries(doc).filter(([name]) => fields.includes(name))), id, updateTime: doc.updateTime ?? "t" };
+  };
+  const inList = (list) => Object.entries(docs).filter(([path]) => path.startsWith(`${list}/`) && !path.slice(list.length + 1).includes("/")).map(([path, doc]) => [path.slice(list.length + 1), doc]);
+  const isAs = (doc, { exists, updateTime } = {}) => (exists === undefined || exists === !!doc) && (updateTime === undefined || (!!doc && updateTime === (doc.updateTime ?? "t")));
   return {
     docs, reads,
-    get: async (path) => { reads.push(path); return docs[path] ? { id: path.split("/").at(-1), updateTime: "t", ...docs[path] } : null; },
-    list: async (path, most) => inList(path).slice(0, most),
-    between: async (parent, list, field, from, to) => { reads.push(`${parent}/${list} ${from}..${to}`); return inList(`${parent}/${list}`).filter((d) => typeof d[field] === "string" && d[field] >= from && d[field] <= to); },
-    set: async (path, fields, only = {}) => {
-      if (only.exists === false ? docs[path] : only.exists && !docs[path]) return false;
-      docs[path] = { ...docs[path], ...fields };
+    get: async (path, fields) => { reads.push(path); return docs[path] ? only(path.split("/").at(-1), docs[path], fields) : null; },
+    list: async (path, fields, most) => inList(path).slice(0, most).map(([id, doc]) => only(id, doc, fields)),
+    between: async (parent, list, field, from, to, fields) => {
+      reads.push(`${parent}/${list}`);
+      return inList(`${parent}/${list}`).filter(([, d]) => typeof d[field] === "string" && d[field] >= from && d[field] <= to).map(([id, doc]) => only(id, doc, fields));
+    },
+    set: async (path, fields, condition) => {
+      if (!isAs(docs[path], condition)) return false;
+      docs[path] = { ...docs[path], ...Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, value instanceof Date ? value.toISOString() : value])) };
       return true;
     },
-    remove: async (path) => { delete docs[path]; },
+    remove: async (path, condition) => isAs(docs[path], condition) && delete docs[path],
   };
 }
-const phone = (extra = {}) => ({ uid: "a", book: "a", endpoint: "https://web.push.apple.com/1", lang: "zh", zone: "Asia/Kuala_Lumpur", days: 1, ...extra });
+const phone = (extra = {}) => ({ uid: "a", book: "a", endpoint: "https://web.push.apple.com/1", lang: "zh", zone: "Asia/Kuala_Lumpur", days: 1, since: "2026-10-20", ...extra });
 /** Runs it and returns { result, sent: [[device, title, body]], db }. */
 async function run(docs, { now = noon, outcome = () => "sent" } = {}) {
   const db = fakeDb(docs), sent = [], reports = [];
@@ -42,47 +53,113 @@ test("the date is the one where the phone is", () => {
   assert.equal(dateIn(undefined, Date.parse("2026-01-01T00:00:00Z")).length, 10);
 });
 
+/** What the phone hears on these days: { "02": "title|body" }. `before(day, docs)` can change something. */
+async function over(days, docs, { before = () => {}, ...options } = {}) {
+  const heard = {};
+  for (const day of days) {
+    before(day, docs);
+    const { sent } = await run(docs, { now: noon + (day - 2) * DAY, ...options });
+    if (sent.length) heard[day] = sent.map(([, title, body]) => `${title}|${body}`).join();
+  }
+  return heard;
+}
+
 test("each thing is said in advance and on its day, once each", async () => {
   const docs = { "devices/d": phone({ days: 3 }), "users/a/subscriptions/s": sub("Netflix", 55, "2026-11-05"), "users/a/debts/x": debt("Ali", 200, "2026-11-06"), "users/a/settings/preferences": { currencySymbol: "RM" } };
-  const days = {};
-  for (let i = 0; i < 9; i++) {
-    const { sent } = await run(docs, { now: noon + i * 86400000 });
-    if (sent.length) days[dateIn("UTC", noon + i * 86400000).slice(8)] = sent.map(([, title, body]) => `${title}|${body}`).join();
-  }
-  assert.deepEqual(days, {
-    "02": "3 天后（11月5日）到期|Netflix RM55.00",
-    "03": "3 天后（11月6日）到期|还 Ali RM200.00",
-    "05": "今天到期|Netflix RM55.00",
-    "06": "今天到期|还 Ali RM200.00",
+  assert.deepEqual(await over([2, 3, 4, 5, 6, 7, 8, 9, 10], docs), {
+    2: "3 天后（11月5日）到期|Netflix RM55.00",
+    3: "3 天后（11月6日）到期|还 Ali RM200.00",
+    5: "今天到期|Netflix RM55.00",
+    6: "今天到期|还 Ali RM200.00",
   });
 });
 
 test("only on the day, if that was picked", async () => {
   const docs = { "devices/d": phone({ days: 0 }), "users/a/subscriptions/s": sub("Netflix", 55, "2026-11-03") };
-  assert.deepEqual((await run(docs)).sent, []);
-  assert.deepEqual((await run(docs, { now: noon + 86400000 })).sent, [["d", "今天到期", "Netflix 55.00"]]);
+  assert.deepEqual(await over([2, 3, 4], docs), { 3: "今天到期|Netflix 55.00" });
 });
 
-test("a phone that is new hears of everything ahead, and of nothing that is long past", () => {
-  assert.deepEqual(windowOf({ days: 3 }, today), { from: today, to: "2026-11-05", after: today });
+test("what is added when others were said already is said in advance, too", async () => {
+  const docs = { "devices/d": phone({ days: 3 }), "users/a/debts/x": debt("Ali", 1, "2026-11-04") };
+  const before = (day, docs) => { if (day === 3) docs["users/a/debts/y"] = debt("Mei", 2, "2026-11-05"); };
+  assert.deepEqual(await over([2, 3, 4, 5, 6], docs, { before }), { 2: "后天到期|还 Ali 1.00", 3: "后天到期|还 Mei 2.00", 4: "今天到期|还 Ali 1.00", 5: "今天到期|还 Mei 2.00" });
 });
 
-test("a day on which the server didn't run is made up for, a week back at most", () => {
-  assert.deepEqual(windowOf({ days: 1, told: "2026-10-31" }, today), { from: "2026-11-01", to: "2026-11-03", after: today });
-  assert.deepEqual(windowOf({ days: 1, told: "2026-09-01" }, today), { from: "2026-10-26", to: "2026-11-03", after: today });
-  assert.deepEqual(windowOf({ days: 3, told: "2026-11-01" }, today), { from: today, to: "2026-11-05", after: "2026-11-04" });
+test("another date, and it is said again", async () => {
+  const docs = { "devices/d": phone(), "users/a/debts/x": debt("Ali", 1, "2026-11-03") };
+  const before = (day, docs) => { if (day === 3) docs["users/a/debts/x"].dueDate = "2026-11-05"; };
+  assert.deepEqual(await over([2, 3, 4, 5, 6], docs, { before }), { 2: "明天到期|还 Ali 1.00", 4: "明天到期|还 Ali 1.00", 5: "今天到期|还 Ali 1.00" });
+});
+
+test("which days a phone hears of: some ahead, and a week back, but not to before it wanted to", () => {
+  assert.deepEqual(daysFor({ days: 3, since: today }, today), { from: today, to: "2026-11-05" });
+  assert.deepEqual(daysFor({ days: 1, since: "2026-10-31" }, today), { from: "2026-10-31", to: "2026-11-03" });
+  assert.deepEqual(daysFor({ days: 0, since: "2026-09-01" }, today), { from: "2026-10-26", to: today });
+  for (const since of ["2026-11-09", "2027-01-01"]) assert.deepEqual(daysFor({ days: 0, since }, today), { from: today, to: today }, "a clock that is ahead");
+  for (const odd of [undefined, "", "x", {}, null]) assert.deepEqual(daysFor({ days: odd, since: odd }, today), { from: "2026-10-26", to: "2026-11-03" });
+});
+
+test("what a phone missed is made up for, also if it has never heard anything", async () => {
+  const docs = { "devices/d": phone({ since: "2026-11-01" }), "users/a/debts/long": debt("Old", 1, "2026-10-31"), "users/a/debts/x": debt("Ali", 5, "2026-11-02") };
+  // The 2nd: the server didn't run. The 3rd: the push service refuses.
+  assert.deepEqual(await over([3], docs, { outcome: () => "503 later" }), {});
+  assert.deepEqual(await over([4, 5, 6], docs), { 4: "2 天前到期|还 Ali 5.00" });
+});
+
+test("a phone that registers again after its address died hears what it missed", async () => {
+  const docs = { "devices/d": phone({ since: "2026-10-01" }), "users/a/debts/x": debt("Ali", 5, today) };
+  assert.deepEqual((await run(docs, { outcome: () => "gone" })).result, { phones: 1, sent: 0, gone: 1, failed: 0 });
+  assert.equal(docs["devices/d"], undefined);
+  docs["devices/d"] = phone({ since: "2026-10-01", endpoint: "https://web.push.apple.com/2" }); // later that day
+  assert.deepEqual(await over([3, 4], docs), { 3: "昨天到期|还 Ali 5.00" });
+});
+
+test("a phone that registers while its old address turns out to be dead stays", async () => {
+  const docs = { "devices/d": phone({ updateTime: "t1" }), "users/a/debts/x": debt("Ali", 5, today) };
+  await run(docs, { outcome: () => { docs["devices/d"] = phone({ updateTime: "t2" }); return "gone"; } });
+  assert.equal(docs["devices/d"]?.updateTime, "t2");
+});
+
+test("a subscription renews every month or year, whether it is recorded as paid or not", async () => {
+  const at = (now, item) => dueIn({ subscriptions: [{ id: "s", ...sub("x", 1, "2026-01-31", item) }], debts: [] }, daysFor({ days: 1 }, now)).map((i) => i.date).join();
+  const month = { cycle: "month", renewalDay: 31 };
+  assert.equal(at("2026-01-30", month), "2026-01-31");
+  assert.equal(at("2026-02-27", month), "2026-02-28");
+  assert.equal(at("2026-03-01", month), "2026-02-28", "yesterday, if nobody could say so then");
+  assert.equal(at("2026-03-12", month), "");
+  assert.equal(at("2026-03-30", month), "2026-03-31", "the day of the month isn't lost in February");
+  assert.equal(at("2026-04-30", month), "2026-04-30");
+  assert.equal(at("2027-12-31", month), "2027-12-31");
+  assert.equal(at("2026-04-30", {}), "2026-04-30", "one that doesn't say how often");
+  assert.equal(at("2026-02-28", { cycle: "year", renewalDay: 31 }), "");
+  assert.equal(at("2028-01-30", { cycle: "year", renewalDay: 31 }), "2028-01-31");
+  assert.equal(at("2028-02-28", { cycle: "year", nextRenewal: "2024-02-29" }), "2028-02-29");
+  assert.equal(at("2027-02-28", { cycle: "year", nextRenewal: "2024-02-29" }), "2027-02-28");
+  assert.equal(at("2025-12-31", month), "", "not before the first time");
+  for (const odd of [0, 32, -1, 2.5, "31", {}, null]) assert.equal(at("2026-03-30", { cycle: odd, renewalDay: odd }), "2026-03-31");
+  // As the app works them out (js/features/subscriptions.js), over three years.
+  for (const cycle of ["month", "year"]) {
+    const app = [];
+    for (let date = "2026-01-31"; date < "2029-01-01"; date = nextRenewalDate(date, cycle, 31)) app.push(date);
+    const here = new Set();
+    for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2029, 0, 1); t += DAY) here.add(at(new Date(t).toISOString().slice(0, 10), { cycle, renewalDay: 31 }));
+    assert.deepEqual([...here].filter((date) => date && date < "2029"), app);
+  }
+  const docs = { "devices/d": phone(), "users/a/subscriptions/s": sub("Netflix", 55, "2026-10-03", { cycle: "month", renewalDay: 3 }) };
+  assert.deepEqual(await over([2, 3, 4, 31, 32, 33, 34], docs), { 2: "明天到期|Netflix 55.00", 3: "今天到期|Netflix 55.00", 32: "明天到期|Netflix 55.00", 33: "今天到期|Netflix 55.00" });
 });
 
 test("what is paid, settled, cancelled or has no date is left out", () => {
   const items = dueIn({
     subscriptions: [sub("a", 1, today), sub("b", 1, today, { status: "cancelled" }), sub("c", 1, undefined), sub("d", 1, "soon")],
     debts: [debt("e", 1, "2026-11-01"), debt("f", 1, today, { status: "settled" }), debt("g", 1, "")],
-  });
-  assert.deepEqual(items.map((i) => i.name), ["e", "a"]);
+  }, { from: "2026-10-26", to: "2026-11-05" });
+  assert.deepEqual(items.map((i) => i.name), ["a", "e"]);
 });
 
 test("the message: one day in the title, several in the text", () => {
-  const items = dueIn({ subscriptions: [sub("Unifi", 139, today), sub("Netflix", 54.9, "2026-11-03")], debts: [debt("Ali", 200, "2026-11-04", { direction: "owed_to_me" }), debt("Mei", 30.5, "2026-11-01")] });
+  const items = dueIn({ subscriptions: [sub("Unifi", 139, today), sub("Netflix", 54.9, "2026-11-03")], debts: [debt("Ali", 200, "2026-11-04", { direction: "owed_to_me" }), debt("Mei", 30.5, "2026-11-01")] }, { from: "2026-10-26", to: "2026-11-05" })
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
   const zh = reminder(inBook("RM", items), { lang: "zh", today });
   assert.equal(zh.title, "4 笔快到期");
   assert.equal(zh.body, "昨天：还 Mei RM30.50\n今天：Unifi RM139.00\n明天：Netflix RM54.90\n后天：Ali 该还你 RM200.00");
@@ -90,15 +167,17 @@ test("the message: one day in the title, several in the text", () => {
   const en = reminder(inBook("$", items), { lang: "en", today });
   assert.equal(en.title, "4 things are due soon");
   assert.equal(en.body, "Yesterday: Pay Mei $30.50\nToday: Unifi $139.00\nTomorrow: Netflix $54.90\nIn 2 days (4 Nov): Ali owes you $200.00");
-  const one = (date, lang = "en") => reminder(inBook("RM", dueIn({ subscriptions: [sub("Netflix", 55, date)], debts: [] })), { lang, today });
+  const one = (date, lang = "en") => reminder(inBook("RM", dueIn({ subscriptions: [sub("Netflix", 55, date)], debts: [] }, { from: date, to: date })), { lang, today });
   assert.deepEqual([one(today), one("2026-11-03"), one("2026-11-05"), one("2026-11-01"), one("2026-10-30")].map((m) => m.title), ["Due today", "Due tomorrow", "Due in 3 days (5 Nov)", "Was due yesterday", "Was due 3 days ago"]);
   assert.equal(one(today).body, "Netflix RM55.00");
   assert.equal(one(today).navigate, "https://accbook.vercel.app/?view=subscriptions");
   assert.equal(one("2026-10-30", "zh").title, "3 天前到期");
+  const late = inBook("RM", dueIn({ subscriptions: [sub("a", 1, today)], debts: [debt("b", 1, "2026-11-01")] }, { from: "2026-10-26", to: today }));
+  assert.deepEqual(["zh", "en"].map((lang) => reminder(late, { lang, today }).title), ["2 笔已到期", "2 things are due"], "not soon: now");
 });
 
 test("a message stays short, whatever the names are", () => {
-  const items = inBook("RM", dueIn({ subscriptions: Array.from({ length: 9 }, (_, i) => sub(i ? `${i}${"长".repeat(500)}` : { odd: true }, "12.345", today)), debts: [] }));
+  const items = inBook("RM", dueIn({ subscriptions: Array.from({ length: 9 }, (_, i) => sub(i ? `${i}${"长".repeat(500)}` : { odd: true }, "12.345", today)), debts: [] }, TODAY));
   const { body } = reminder(items, { lang: "zh", today });
   assert.equal(body.split("\n").length, 7);
   assert.match(body, /^\? RM12\.35\n1长+ RM12\.35\n/);
@@ -106,16 +185,36 @@ test("a message stays short, whatever the names are", () => {
   assert.ok(Buffer.byteLength(JSON.stringify(reminder(items, { lang: "zh", today, book: "x".repeat(128) }))) < 2000);
   assert.equal(hello("zh").title, "提醒已打开");
   assert.notEqual(hello("zh").tag, reminder(items, { lang: "zh", today }).tag, "a test doesn't take the place of a reminder");
-  assert.equal(hello("xx").title, "Reminders are on");
+  for (const lang of ["xx", "constructor", "__proto__", undefined, {}, 5]) assert.equal(hello(lang).title, "Reminders are on");
+  const smiles = reminder(inBook("RM", dueIn({ subscriptions: [sub(`a${"😀".repeat(60)}`, 1, today)], debts: [] }, TODAY)), { lang: "en", today });
+  assert.equal(smiles.body, `a${"😀".repeat(39)} RM1.00`, "no half of a sign");
 });
 
 test("a second run on the same day says nothing again", async () => {
   const docs = { "devices/d": phone(), "users/a/subscriptions/s": sub("Netflix", 55, today) };
   assert.equal((await run(docs)).sent.length, 1);
-  assert.equal(docs["devices/d"].told, today);
-  const again = await run(docs);
-  assert.deepEqual(again.result, { phones: 1, sent: 0, gone: 0, failed: 0 });
-  assert.deepEqual(again.db.reads, [], "and nothing is read for it");
+  assert.deepEqual((await run(docs)).result, { phones: 1, sent: 0, gone: 0, failed: 0 });
+});
+
+test("the message of another day doesn't take the place of one that is still on the screen", () => {
+  const [one] = dueIn({ subscriptions: [sub("Netflix", 55, today)], debts: [] }, TODAY);
+  const tags = [today, "2026-11-03"].map((today) => reminder([one], { lang: "en", today }).tag);
+  assert.equal(new Set([...tags, hello("en").tag]).size, 3);
+});
+
+test("what a phone has heard of stays short, however much is due", async () => {
+  const docs = { "devices/d": phone() };
+  for (let i = 0; i < 300; i++) docs[`users/a/debts/${i}`] = debt(`p${i}`, 1, today);
+  assert.equal((await run(docs)).sent[0][1], "今天到期");
+  assert.ok(docs["devices/d"].told.length <= 1200, String(docs["devices/d"].told.length));
+});
+
+test("one account is told on ten phones at most, the ones it used last", async () => {
+  const docs = { "users/a/debts/x": debt("Ali", 5, today), "users/b/debts/x": debt("Mei", 5, today), "devices/b": phone({ uid: "b" }) };
+  for (let i = 10; i < 40; i++) docs[`devices/d${i}`] = phone({ updateTime: `2026-10-01T00:00:${i}Z` });
+  const { sent, result } = await run(docs);
+  assert.deepEqual([result.phones, result.sent], [31, 11]);
+  assert.deepEqual(sent.map(([id]) => id).sort(), ["b", ...Array.from({ length: 10 }, (_, i) => `d${i + 30}`)]);
 });
 
 test("a phone that is gone is forgotten; one that couldn't be reached hears of it the next day", async () => {
@@ -126,7 +225,6 @@ test("a phone that is gone is forgotten; one that couldn't be reached hears of i
   assert.deepEqual(first.reports, ["Reminder not sent: 503 later"]);
   assert.equal(docs["devices/gone"], undefined);
   assert.equal(docs["devices/off"].told, undefined);
-  docs["devices/off"].told = "2026-10-31"; // it had heard something before
   assert.deepEqual((await run(docs, { now: noon + 86400000 })).sent, [["off", "昨天到期", "Netflix 55.00"]]);
 });
 
@@ -162,6 +260,19 @@ test("a book that can't be read doesn't keep the others from their reminders", a
   assert.deepEqual([sent, result.failed, reports], [["b"], 1, ["Reminder not sent: Firestore: UNAVAILABLE"]]);
 });
 
+test("nor from those of the other books they use; and what was said of it isn't said again", async () => {
+  const docs = {
+    "devices/b": phone({ uid: "b", days: 3 }), "users/a/members/b": {}, "users/b/books/a": {},
+    "users/a/debts/x": debt("Ali", 5, "2026-11-05"), "users/b/debts/y": debt("Mei", 7, "2026-11-06"),
+  };
+  assert.deepEqual((await run(docs)).sent.map(([, , body]) => body), ["还 Ali 5.00"]);
+  const db = fakeDb(docs), between = db.between, said = [];
+  db.between = async (parent, ...rest) => { if (parent === "users/a") throw new Error("too long"); return between(parent, ...rest); };
+  const result = await remindAll({ db, send: async (_, { body }) => { said.push(body); return "sent"; }, now: noon + DAY, report: () => {} });
+  assert.deepEqual([said, result], [["还 Mei 7.00"], { phones: 1, sent: 1, gone: 0, failed: 1 }]);
+  assert.deepEqual((await run(docs, { now: noon + DAY })).sent, []);
+});
+
 test("whatever somebody has stored, all others get their reminders, and they themselves too", async () => {
   const odd = { toString: 1, valueOf: 1 };
   const docs = {
@@ -192,11 +303,32 @@ test("many phones, a few of them at a time", async () => {
 
 test("they go out once a day, however often they are asked for", async () => {
   const db = fakeDb({});
-  assert.equal(await takeTurn(db, noon), true);
-  db.docs["server/reminders"].startedAt = new Date(noon).toISOString();
-  assert.equal(await takeTurn(db, noon + 40 * 60000), false);
-  assert.equal(await takeTurn(db, noon + 23.1 * 3600000), true);
+  const at = (text) => takeTurn(db, Date.parse(text));
+  assert.equal(await at("2026-11-02T01:20:00Z"), true);
+  assert.equal(await at("2026-11-02T01:58:00Z"), false);
+  assert.equal(await at("2026-11-02T23:59:00Z"), false);
+  assert.equal(await at("2026-11-03T01:00:00Z"), true);
   const busy = fakeDb({});
-  busy.set = async () => false; // somebody else was a moment earlier
+  busy.set = async (path) => { busy.docs[path] = { startedAt: new Date(noon).toISOString(), by: "somebody else" }; return false; }; // a moment earlier
   assert.equal(await takeTurn(busy, noon), false);
+});
+
+test("started by hand in the afternoon, they still go out the next morning", async () => {
+  const db = fakeDb({});
+  assert.equal(await takeTurn(db, Date.parse("2026-11-02T14:00:00Z")), true);
+  assert.equal(await takeTurn(db, Date.parse("2026-11-03T01:10:00Z")), true);
+});
+
+test("the turn is this one's own if only the answer to that was lost", async () => {
+  const db = fakeDb({}), { set } = db;
+  db.set = async (...args) => { await set(...args); return set(...args); }; // sent again: now it isn't as it was
+  assert.equal(await takeTurn(db, noon), true);
+  assert.equal(await takeTurn(db, noon), false);
+});
+
+test("a turn that came to nothing can be given back", async () => {
+  const db = fakeDb({});
+  await takeTurn(db, noon);
+  await giveBack(db);
+  assert.equal(await takeTurn(db, noon + 60000), true);
 });

@@ -72,8 +72,8 @@ test("the header says who sends, to whom and until when, signed with the key the
 });
 
 test("messages only go to the push services of browsers", () => {
-  for (const url of ["https://web.push.apple.com/QGx", "https://api.push.apple.com/3", "https://fcm.googleapis.com/fcm/send/abc:def", "https://updates.push.services.mozilla.com/wpush/v2/x", "https://wns2-sg2p.notify.windows.com/w/?token=x"]) assert.ok(isPushService(url), url);
-  for (const url of ["", "x", undefined, "http://web.push.apple.com/", "https://web.push.apple.com:8443/", "https://user@web.push.apple.com/", "https://evilpush.apple.com/", "https://push.apple.com.example.com/", "https://firestore.googleapis.com/v1", "https://169.254.169.254/"]) assert.ok(!isPushService(url), String(url));
+  for (const url of ["https://web.push.apple.com/QGx", "https://api.push.apple.com/3", "https://fcm.googleapis.com/fcm/send/abc:def", "https://updates.push.services.mozilla.com/wpush/v2/x", "https://wns2-sg2p.notify.windows.com/w/?token=x", "https://jmt17.google.com/fcm/send/abc:def"]) assert.ok(isPushService(url), url);
+  for (const url of ["", "x", undefined, "http://web.push.apple.com/", "https://web.push.apple.com:8443/", "https://user@web.push.apple.com/", "https://evilpush.apple.com/", "https://push.apple.com.example.com/", "https://firestore.googleapis.com/v1", "https://google.com/fcm/send/x", "https://evil.google.com/", "https://169.254.169.254/"]) assert.ok(!isPushService(url), String(url));
 });
 
 test("sending: what is sent, and what the answer means", async () => {
@@ -86,7 +86,7 @@ test("sending: what is sent, and what the answer means", async () => {
   assert.equal(url, phone.endpoint);
   assert.equal(method, "POST");
   assert.equal(headers["Content-Encoding"], "aes128gcm");
-  assert.ok(Number(headers.TTL) > 0);
+  assert.equal(headers.TTL, "86400", "a phone that is off until the next message can still get it: it is only sent once");
   assert.deepEqual(JSON.parse(decrypt(body, bytes(RFC.receiver), bytes(RFC.phone.auth))), { web_push: 8030, notification: { title: "明天到期", body: "Netflix" } });
   for (const status of [404, 410]) assert.equal(await push(phone, {}, { ...options, fetch: answering(status) }), "gone");
   assert.equal(await push(phone, {}, { ...options, fetch: answering(403, '{"reason":"BadJwtToken"}') }), '403 {"reason":"BadJwtToken"}');

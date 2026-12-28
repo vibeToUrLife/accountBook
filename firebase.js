@@ -176,6 +176,9 @@ export async function initFirebase() {
   return { ok: true, redirectError: null, persistenceMode: authPersistenceMode };
 }
 
+/** Which of Firebase's projects this is. */
+export const projectId = () => firebaseConfig?.projectId ?? "";
+
 export function watchAuth(callback) {
   if (!auth) throw new Error("Firebase not initialized");
   return onAuthStateChanged(auth, callback);
