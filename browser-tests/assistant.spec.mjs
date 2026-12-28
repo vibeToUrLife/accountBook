@@ -136,6 +136,7 @@ app("voice: what was said is recorded once, and what was typed stays", { init: v
   await voiced(page, "hear", "午餐 12");
   check("typed text isn't lost", (await box(page)) === "晚餐 " && (await records(page)).length === 2, await box(page));
 
+  await settle(page, 400); // sooner it would be a double tap
   await mic(page); await mic(page);
   check("the second tap: done talking", (await calls(page)) === "start,stop" && !(await listening(page)), await calls(page));
   await voiced(page, "hear", "停车 3"); await voiced(page, "end");

@@ -3,6 +3,7 @@
 import { t, getLang, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
 import { isComposingKey } from "../../utils.js?v=14";
 import { answerQuestion, parseMessage } from "../assistant-parser.js?v=8";
+import { movedIn } from "../wallets.js?v=1";
 
 export function createAssistant(ctx, { wallets }) {
   const { els, money, icon, todayISO, categoryLabel, saveTransaction, saveInBackground, deletion, openEditModal, showUndoToast } = ctx;
@@ -51,14 +52,20 @@ export function createAssistant(ctx, { wallets }) {
       wallets: ctx.wallets,
       lastCategoryId: ctx.lastUsedCategoryId,
     });
-    if (read.kind === "records" && ctx.categories.length) return record(read.items);
-    if (read.kind === "transfer") return transfer(read);
-    if (read.kind === "question" && ctx.arrived("transactions")) return answer(read);
-    if (read.kind === "balance" && ctx.arrived("transactions") && ctx.arrived("transfers")) return answerBalance(read);
+    const { act, needs } = {
+      records: { act: ({ items }) => record(items), needs: ["categories"] },
+      question: { act: answer, needs: ["transactions"] },
+      balance: { act: answerBalance, needs: ["transactions", "transfers"] },
+      moved: { act: answerMoved, needs: ["transfers"] },
+      owed: { act: answerOwed, needs: ["debts", "transactions", "transfers"] },
+    }[read.kind] ?? {};
+    const isHere = ["wallets", ...(needs ?? [])].every(ctx.arrived);
+    if (act && isHere && (read.kind !== "records" || ctx.categories.length)) return act(read);
 
     giveBack(message);
-    if (["question", "balance"].includes(read.kind) || (read.kind === "records" && !ctx.arrived("categories"))) say(ctx.stillLoading());
-    else if (read.kind === "records") say(t("No categories yet. Please add a category first."));
+    if (!isHere) say(ctx.stillLoading());
+    else if (act) say(t("No categories yet. Please add a category first."));
+    else if (read.why === "wallet") say(t("I don't know which wallet this money comes from. Add that one first, on the Wallets page."));
     else if (read.why === "date") say(t("There is no {date}. Please check the date.", { date: read.text }));
     else if (read.why === "period") say(t('"{period}" is not a time I can add up. Ask about a day, a week, a month or a year.', { period: read.text }));
     else say(t('No amount found. To add a record, write for example "lunch 12". To ask, "how much this month".'));
@@ -66,23 +73,25 @@ export function createAssistant(ctx, { wallets }) {
 
   // ── Records ───────────────────────────────────────────────────────────────
 
-  // The records or transfers each reply is about: { bubble, list, records: [{ id, item, seen }], drawn }
+  // What each reply is about, records and transfers: { bubble, records: [{ list, id, item, seen }], drawn }
   const replies = [];
-
-  function reply(list, saved) {
-    const about = { bubble: addBubble("chat-bot"), list, records: saved.map(({ item, ref }) => ({ id: ref.id, item, seen: false })) };
-    replies.push(about);
-    draw(about);
-    els.assistantChat.scrollTop = els.assistantChat.scrollHeight;
-  }
 
   function record(items) {
     const saved = items.map((read) => {
+      if (read.type === "transfer") {
+        const { ref, values } = wallets.addTransfer({ ...read, toast: items.length === 1 });
+        return { list: "transfers", item: values, ref };
+      }
       const item = { ...read, walletId: read.walletId ?? wallets.likely(read.categoryId) };
-      return { item, ref: saveTransaction({ ...item, toast: false }) };
+      return { list: "transactions", item, ref: saveTransaction({ ...item, toast: false }) };
     });
-    reply("transactions", saved);
-    const [{ item: first }] = saved;
+    const reply = { bubble: addBubble("chat-bot"), records: saved.map(({ list, item, ref }) => ({ list, id: ref.id, item, seen: false })) };
+    replies.push(reply);
+    draw(reply);
+    els.assistantChat.scrollTop = els.assistantChat.scrollHeight;
+
+    const [{ list, item: first }] = saved;
+    if (saved.length === 1 && list === "transfers") return; // it has its own toast
     showUndoToast({
       message: items.length === 1
         ? t("Saved {amount} · {category}", { amount: money(first.amount), category: [nameOfCategory(first.categoryId), ctx.walletName(first)].filter(Boolean).join(" · ") })
@@ -91,42 +100,39 @@ export function createAssistant(ctx, { wallets }) {
     });
   }
 
-  function transfer(read) {
-    const { ref, values } = wallets.addTransfer(read);
-    reply("transfers", [{ item: values, ref }]);
-  }
-
   const nameOfCategory = (id) => ctx.categories.find((c) => c.id === id)?.name || "";
   const typeName = (type) => (type === "revenue" ? t("Income") : t("Expense"));
 
   /** Shows the records of a reply as they are now: edited since, or undone. */
   function draw(reply) {
     const several = reply.records.length > 1;
-    const moved = reply.list === "transfers";
     const now = reply.records.map((r) => {
-      const tx = ctx[reply.list].find((x) => x.id === r.id);
+      const moved = r.list === "transfers";
+      const tx = ctx[r.list].find((x) => x.id === r.id);
       if (tx) r.seen = true;
       const gone = !tx && r.seen;
       const shown = tx || r.item;
       const category = moved ? "" : tx ? categoryLabel(tx) : nameOfCategory(r.item.categoryId);
       const what = moved ? `${shown.fromName} → ${shown.toName}` : category;
+      const type = moved ? t("Transfer") : typeName(shown.type);
       return {
         id: r.id,
         gone,
-        parts: [several && typeName(shown.type), what, money(shown.amount), shown.dateISO, shown.note, ctx.walletName(shown)].filter(Boolean),
-        type: shown.type,
+        moved,
+        type,
+        parts: [several && type, what, money(shown.amount), shown.dateISO, shown.note, ctx.walletName(shown)].filter(Boolean),
         guess: !gone && r.item.guessed && shown.categoryId === r.item.categoryId ? category : "",
       };
     });
 
     const title = now.every((r) => r.gone) ? make("span", "", t("Deleted"))
       : several ? make("span", "chat-success", t("{n} transaction(s) recorded!", { n: now.length }), "check")
-      : make("span", "chat-success", t("{type} recorded!", { type: moved ? t("Transfer") : typeName(now[0].type) }), "check");
+      : make("span", "chat-success", t("{type} recorded!", { type: now[0].type }), "check");
     const drawn = title.textContent + JSON.stringify(now);
     if (drawn === reply.drawn) return;
     reply.drawn = drawn;
 
-    reply.bubble.replaceChildren(title, ...now.flatMap(({ id, gone, parts, guess }) => {
+    reply.bubble.replaceChildren(title, ...now.flatMap(({ id, gone, moved, parts, guess }) => {
       const row = make("div", `chat-record${gone ? " gone" : ""}`);
       row.append(make("span", "", parts.join(" · ")));
       if (gone) return [row];
@@ -192,6 +198,32 @@ export function createAssistant(ctx, { wallets }) {
       make("span", "", title, "wallet"),
       make("span", "chat-amount", one ? first.amount : total),
       ...(one ? [] : each.map(({ name, amount, owed }) => make("span", "chat-detail", `${name}: ${amount}${owed ? ` ${t("owed")}` : ""}`))));
+  }
+
+  /** What was moved from one wallet to another in a time. */
+  function answerMoved(question) {
+    const { sum, count } = movedIn(question, ctx.transfers);
+    const [from, to] = [question.from, question.to].map((ids) => ids?.map(wallets.nameOf).join(" + "));
+    const between = from && to ? `${from} → ${to}` : to ? t("into {wallet}", { wallet: to }) : t("out of {wallet}", { wallet: from });
+    addBubble("chat-bot",
+      make("span", "", `${periodLabel(question.period)} · ${between}`, "swap"),
+      make("span", "chat-amount", t("{amount} moved", { amount: money(sum) })),
+      make("span", "chat-detail", t("{n} transfer(s) between wallets", { n: count })));
+  }
+
+  /** What is still to be paid back: the open debts, with one person if one is named, and what is owed on cards. */
+  function answerOwed({ toMe, who }) {
+    const open = ctx.debts.filter((d) => d.status !== "settled" && (d.direction === "owed_to_me") === toMe);
+    const [asked, person] = [who.toLowerCase(), (d) => d.person.toLowerCase()];
+    const debts = open.filter((d) => person(d).includes(asked) || (person(d) && asked.includes(person(d))));
+    if (who && !debts.length) return say(t("There is no open debt with {person}.", { person: who }), "card");
+    const cards = toMe || who ? [] : wallets.left().each.filter((w) => w.owed);
+    const total = debts.reduce((sum, d) => sum + d.amount, 0) - cards.reduce((sum, w) => sum + w.balance, 0);
+    addBubble("chat-bot",
+      make("span", "", [toMe ? t("Owed to me") : t("I owe"), who].filter(Boolean).join(" · "), "card"),
+      make("span", "chat-amount", money(total)),
+      ...debts.map((d) => make("span", "chat-detail", `${[d.person, d.note].filter(Boolean).join(" · ")}: ${money(d.amount)}`)),
+      ...cards.map((w) => make("span", "chat-detail", `${w.name}: ${w.amount}`)));
   }
 
   // ── Voice ─────────────────────────────────────────────────────────────────

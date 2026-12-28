@@ -24,7 +24,7 @@ const COMPLETE = {
     contributions: [{ id: "c1", amount: 100, kind: "withdraw", dateISO: "2026-10-31", note: "", createdAtISO: "2026-10-31T02:00:00.000Z" }],
   },
   targets: { text: "Marathon", age: 40, done: true, createdAt: time },
-  wallets: { name: "TNG", kind: "ewallet", opening: -20.5, since: "2026-10-01", createdAt: time, updatedAt: time },
+  wallets: { name: "TNG", kind: "ewallet", opening: -20.5, since: "2026-10-01", counted: ["a", "b"], createdAt: time, updatedAt: time },
   transfers: { fromId: "bank", fromName: "Maybank", toId: "tng", toName: "TNG", amount: 50, note: "top up", dateISO: "2026-10-31", fromKey: "261031x", toKey: "261031y", createdAt: time, updatedAt: time },
   members: { name: "Mei", code: "ABCDEFGHJK", joinedAt: time },
   books: { name: "Low", code: "ABCDEFGHJK", joinedAt: time },

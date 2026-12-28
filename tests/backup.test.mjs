@@ -41,7 +41,8 @@ test("wallets and transfers come back, and records find their wallet", () => {
   const out = parseBackup({
     categories: [{ id: "c1", name: "Food" }],
     wallets: [
-      { id: "cash", name: "Cash", kind: "cash", opening: 50.5, since: "2026-10-01" },
+      { id: "cash", name: "Cash", kind: "cash", opening: 50.5, since: "2026-10-01", counted: ["a", 5, "x/y"] },
+      { id: "vnd", name: "Techcombank", kind: "bank", opening: 25_000_000_000.5, since: "2026-10-01" },
       { id: "bad id/<x>", name: "Visa", kind: "card", opening: -320.25, since: "yesterday" },
       { id: "odd", name: "Odd", kind: "<b>", opening: "Infinity" },
       { id: "nameless", name: " " },
@@ -57,10 +58,11 @@ test("wallets and transfers come back, and records find their wallet", () => {
     subscriptions: [{ id: "s1", name: "Netflix", amount: 50, walletId: "cash" }],
     templates: [{ id: "p1", categoryId: "c1", note: "kopi", walletId: "cash" }],
   }, opts);
-  const visa = out.wallets[1].id;
+  const visa = out.wallets[2].id;
   assert.match(visa, /^new\d+$/);
   assert.deepEqual(out.wallets.map((w) => w.data), [
-    { name: "Cash", kind: "cash", opening: 50.5, since: "2026-10-01" },
+    { name: "Cash", kind: "cash", opening: 50.5, since: "2026-10-01", counted: ["a"] },
+    { name: "Techcombank", kind: "bank", opening: 25_000_000_000.5, since: "2026-10-01" },
     { name: "Visa", kind: "card", opening: -320.25, since: "" },
     { name: "Odd", kind: "cash", opening: 0, since: "" },
   ]);

@@ -20,6 +20,15 @@ const all = (page, selector) => page.$$eval(selector, (els) => els.map((el) => e
 const balances = async (page) => { await view(page, "wallets"); return (await all(page, "#walletList .rec")).join(", "); };
 const open = async (page, id) => { await view(page, "wallets"); await page.click(`#walletList [data-id="${id}"]`); await settle(page, 300); };
 const save = async (page, amount) => { await page.fill("#txAmount", amount); await page.click("#txSubmitBtn"); await settle(page, 250); };
+/** The wallets on the cards of the rules ("recurring") or the subscriptions ("subs"). */
+const onCards = (page, list) => page.$$eval(`#${list}Container .card-wallet select`, (els) => els.map((el) => el.selectedOptions[0].text).join());
+/** The clock of the phone moves on, and the app is opened again. */
+const wakeOn = async (page, ctx, iso) => {
+  await ctx.clock.setFixedTime(new Date(iso));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await settle(page, 500);
+};
+const later = (page, path, data) => page.evaluate(([p, d]) => window.__otherDevice(p, d), [U + path, data]).then(() => settle(page, 200));
 const added = async (page) => Object.entries(await docs(page, U + "transactions/")).filter(([id]) => id.startsWith("id") || !/^[a-z]+$/.test(id)).map(([, d]) => d);
 
 app("the first wallets: what is in them now, on their page and on the Dashboard", { seed: [RM, FOOD] }, async (page, check) => {
@@ -97,7 +106,7 @@ app("what is dated before the amount was entered changes nothing, nor what is st
   check("only the one since then", (await balances(page)).startsWith("Cash RM100.00"), await balances(page));
   await open(page, "cash");
   check("all are listed", (await all(page, "#walletRecords .rec-text b, #walletRecords .rec-note")).filter((s) => s !== "Food").join() === "later,since,before", (await all(page, "#walletRecords .rec-note")).join());
-  check("and why", (await text(page, "#walletStanding")) === "In it now RM100.00 What is dated before Oct 20, 2026 is part of the amount you entered, so it changes nothing here.", await text(page, "#walletStanding"));
+  check("and why", (await text(page, "#walletStanding")) === "In it now RM100.00 Counted from Oct 20, 2026, when you entered the amount. What was before that is in it already.", await text(page, "#walletStanding"));
 
   // Counted what is really there: 90
   await page.click("#editWalletBtn");
@@ -113,7 +122,30 @@ app("what is dated before the amount was entered changes nothing, nor what is st
   await view(page, "record"); await pick(page, "#txWallet", "cash"); await save(page, "15.00");
   check("from here on it counts again", (await balances(page)).startsWith("Purse Cash RM75.00"), await balances(page));
   await open(page, "cash"); await page.click("#editWalletBtn"); await page.fill("#walletAmount", "80"); await page.click("#walletSubmitBtn"); await settle(page, 200);
-  check("corrected again, with a record of today in it", (await text(page, "#walletStanding")).startsWith("In it now RM80.00") && (await docs(page, U + "wallets/")).cash.opening === 95, await text(page, "#walletStanding"));
+  stored = (await docs(page, U + "wallets/")).cash;
+  check("corrected again, with a record of today in it", (await text(page, "#walletStanding")).startsWith("In it now RM80.00") && stored.opening === 80 && stored.counted.length === 1, JSON.stringify(stored));
+  await page.click("#closeWalletModal");
+  await view(page, "record"); await pick(page, "#txWallet", "cash"); await save(page, "3.00");
+  check("and what comes later that day", (await balances(page)).startsWith("Purse Cash RM77.00"), await balances(page));
+});
+
+// Whoever starts with wallets has recorded this morning's lunch already, and counts the cash after it.
+app("a wallet added in the evening: what was paid with it that day is in the amount typed", { seed: [RM, FOOD, wallet("tng", "TNG", "ewallet", 18.5), tx("lunch", 12, "2026-10-31"), tx("dinner", 30, "2026-10-31"), tx("future", 5, "2026-11-02")] }, async (page, check) => {
+  await view(page, "wallets"); await page.click("#addWalletBtn"); await page.fill("#walletAmount", "100"); await page.click("#walletSubmitBtn"); await settle(page, 200);
+  const purse = async () => (await all(page, "#walletList .rec")).find((r) => r.startsWith("Cash"));
+  check("what was typed", (await purse()) === "Cash RM100.00", await purse());
+  const put = async (note) => {
+    await view(page, "records"); await openRecord(page, note);
+    await page.click('#editTxWallet label:has-text("Cash")'); await page.click("#editTxForm button[type=submit]"); await settle(page, 250);
+    await view(page, "wallets");
+  };
+  await put("lunch");
+  check("lunch, put into it afterwards", (await purse()) === "Cash RM100.00", await purse());
+  await view(page, "record"); await page.click('#txWallet label:has-text("Cash")'); await save(page, "8.00"); await view(page, "wallets");
+  check("supper, added after it", (await purse()) === "Cash RM92.00", await purse());
+  await view(page, "wallets"); await page.click('#walletList button.rec:has-text("TNG")'); await settle(page, 200); await page.click("#walletTransferBtn"); await settle(page, 200);
+  await page.click('#transferFrom label:has-text("Cash")'); await page.fill("#transferAmount", "20.00"); await page.click("#transferSubmitBtn"); await settle(page, 200); await page.click("#closeWalletModal");
+  check("and what was moved out of it", (await purse()) === "Cash RM72.00", await purse());
 });
 
 app("a transfer moves money between two wallets, and is neither spending nor income", { seed: [RM, FOOD, ...WALLETS, tx("kopi", 4, "2026-10-30", "tng")] }, async (page, check) => {
@@ -190,10 +222,11 @@ app("rules, subscriptions and templates have a wallet too", { seed: [RM, FOOD, .
   check("a rule's record", records["rec_rent_2026-10"]?.walletId === "bank", JSON.stringify(records));
   await addForm(page, "recurring"); await pick(page, "#recurringWallet", "cash"); await page.fill("#recurringAmount", "50"); await page.fill("#recurringDay", "5"); await page.click("#recurringForm button[type=submit]"); await settle(page, 200);
   check("a new rule", Object.values(await docs(page, U + "recurring/")).some((r) => r.amount === 50 && r.walletId === "cash"));
-  check("the rules name it", (await all(page, "#recurringContainer .recurring-detail")).join(" | ").includes("Day 30 each month · Maybank"), (await all(page, "#recurringContainer .recurring-detail")).join(" | "));
+  check("the cards say which", (await onCards(page, "recurring")) === "Maybank,Cash", await onCards(page, "recurring"));
 
   await addForm(page, "subscriptions"); await page.fill("#subName", "Netflix"); await page.fill("#subAmount", "55"); await page.fill("#subRenewal", "2026-11-05"); await pick(page, "#subWallet", "visa"); await page.click("#subForm button[type=submit]"); await settle(page, 200);
   check("a new subscription", Object.values(await docs(page, U + "subscriptions/")).some((s) => s.name === "Netflix" && s.walletId === "visa"));
+  check("and those of the subscriptions", (await onCards(page, "subs")) === "Visa,Visa", await onCards(page, "subs"));
   await page.click('[data-action="pay-sub"][data-id="old"]'); await settle(page, 250);
   if (await page.isVisible("#confirmToast")) { await page.click("#confirmYesBtn"); await settle(page, 200); }
   const paid = Object.entries(await docs(page, U + "transactions/")).find(([id]) => id.startsWith("sub_"));
@@ -203,6 +236,168 @@ app("rules, subscriptions and templates have a wallet too", { seed: [RM, FOOD, .
   check("a template", Object.values(await docs(page, U + "transactions/")).some((d) => d.note === "kopi" && d.walletId === "tng"));
   await pick(page, "#txWallet", "cash"); await page.fill("#txNote", "nasi"); await page.fill("#txAmount", "8.00"); await page.click("#saveTemplateBtn"); await settle(page, 200);
   check("a new one", Object.values(await docs(page, U + "templates/")).some((d) => d.note === "nasi" && d.walletId === "cash"), JSON.stringify(await docs(page, U + "templates/")));
+});
+
+const BILLS = cat("bills", "Bills"), bill = { categoryId: "bills", categoryName: "Bills" };
+const rule = (id, amount, dayOfMonth, more = {}) => [`${U}recurring/${id}`, { ...bill, type: "expense", amount, note: id, dayOfMonth, startISO: "2026-06-01", lastPostedMonth: "2026-10", createdAt: ts("2026-06-01T00:00:00Z"), ...more }];
+const subscription = (name, amount, nextRenewal, more = {}) => [`${U}subscriptions/${name}`, { name, ...bill, amount, cycle: "month", nextRenewal, renewalDay: 1, status: "active", createdAt: ts("2026-06-02T00:00:00Z"), ...more }];
+
+// What everybody has who used the app before there were wallets.
+app("rules and subscriptions from before the wallets take money from the one they are told to, never from another record's", {
+  seed: [RM, FOOD, BILLS, wallet("bank", "Maybank", "bank", 3000), wallet("tng", "TNG", "ewallet", 100), tx("phone", 10, "2026-10-28", "tng", bill),
+    tx("rec_rent_2026-10", 900, "2026-10-01", undefined, { ...bill, note: "rent", recurringRuleId: "rent" }), rule("rent", 900, 1), subscription("Netflix", 55, "2026-11-01")],
+}, async (page, check, { ctx }) => {
+  const paid = async (start) => Object.entries(await docs(page, U + "transactions/")).filter(([id]) => id.startsWith(start)).map(([id, d]) => `${id.slice(-10)} ${d.walletId ?? "unsaid"}`).sort().join();
+  await wakeOn(page, ctx, "2026-11-01T09:00:00+08:00");
+  check("nobody said which wallet", (await paid("rec_rent")) === "nt_2026-10 unsaid,nt_2026-11 unsaid", await paid("rec_rent"));
+  await view(page, "subscriptions"); await page.click('[data-action="pay-sub"]'); await settle(page, 250);
+  check("nor for the subscription", (await paid("sub_Netflix")) === "2026-11-01 unsaid", await paid("sub_Netflix"));
+  check("TNG only paid the phone", (await balances(page)) === "Maybank Bank account RM3000.00, TNG E-wallet RM90.00", await balances(page));
+
+  await view(page, "records"); await openRecord(page, "rec_rent_2026-11"); await pick(page, "#editTxWallet", "bank"); await page.click("#editTxSaveBtn"); await settle(page, 250);
+  await view(page, "recurring");
+  check("the rule follows its own last record", (await onCards(page, "recurring")) === "Maybank", await onCards(page, "recurring"));
+  await view(page, "subscriptions");
+  check("a subscription says that it has none", (await onCards(page, "subs")) === "No wallet", await onCards(page, "subs"));
+  await page.selectOption("#subsContainer .card-wallet select", "bank"); await settle(page, 200);
+  check("until one is picked on its card", (await docs(page, U + "subscriptions/")).Netflix.walletId === "bank" && (await onCards(page, "subs")) === "Maybank");
+  await view(page, "record"); await pick(page, "#txCategory", "bills"); await pick(page, "#txWallet", "tng"); await save(page, "10.00");
+  await wakeOn(page, ctx, "2026-12-01T09:00:00+08:00");
+  await view(page, "subscriptions"); await page.click('[data-action="pay-sub"]'); await settle(page, 250);
+  check("the next month: both from the bank", (await paid("rec_rent_2026-12")) === "nt_2026-12 bank" && (await paid("sub_Netflix_2026-12")) === "2026-12-01 bank", `${await paid("rec_rent_2026-12")} ${await paid("sub_Netflix_2026-12")}`);
+  check("in the balances", (await balances(page)) === "Maybank Bank account RM1145.00, TNG E-wallet RM80.00", await balances(page));
+
+  await view(page, "recurring"); await page.selectOption("#recurringContainer .card-wallet select", ""); await settle(page, 200);
+  check("none, picked by hand, is an answer, too", (await docs(page, U + "recurring/")).rent.walletId === "" && (await onCards(page, "recurring")) === "No wallet");
+});
+
+app("when a wallet is deleted, what still uses it is named, and adds to no wallet from then on", {
+  seed: [RM, FOOD, BILLS, wallet("bank", "Maybank", "bank", 3000), wallet("tng", "TNG", "ewallet", 100), tx("phone", 10, "2026-10-28", "tng", bill), tx("card", 50, "2026-10-29", "bank", bill),
+    rule("rent", 900, 1, { walletId: "bank" }), rule("water", 30, 2, { walletId: "tng" }), subscription("Netflix", 55, "2026-11-01", { walletId: "bank" }), subscription("Gym", 80, "2026-11-01", { walletId: "bank", status: "cancelled" }),
+    [U + "templates/kopi", { label: "Kopi", categoryId: "food", categoryName: "Food", type: "expense", amount: 3, note: "kopi", walletId: "bank", createdAt: ts("2026-10-01T00:00:00Z") }]],
+}, async (page, check, { ctx }) => {
+  await open(page, "bank"); await page.click("#editWalletBtn"); await page.click("#deleteWalletBtn");
+  check("the question", (await text(page, "#confirmToast")).startsWith("Delete this wallet? Its records stay, in no wallet. rent, Netflix, Kopi still use it: what they add will be in no wallet, too."), await text(page, "#confirmToast"));
+  await page.click("#confirmYesBtn"); await settle(page, 200);
+  check("their cards", (await onCards(page, "recurring")) === "No wallet,TNG" && (await onCards(page, "subs")) === "No wallet", `${await onCards(page, "recurring")} ${await onCards(page, "subs")}`);
+  await view(page, "record"); await page.click('[data-action="apply-template"]'); await settle(page, 250);
+  await wakeOn(page, ctx, "2026-11-02T09:00:00+08:00");
+  await view(page, "subscriptions"); await page.click('[data-action="pay-sub"]'); await settle(page, 250);
+  const from = Object.values(await docs(page, U + "transactions/")).filter((d) => d.createdAt && !["phone", "card"].includes(d.note)).map((d) => `${d.note.split(" ")[0]} ${d.walletId}`).sort().join();
+  check("none of them takes from TNG", from === "Netflix ,kopi ,rent ,water tng", from);
+  check("which has what its own rule left", (await balances(page)) === "TNG E-wallet RM60.00", await balances(page));
+});
+
+app("another kind of wallet: what is owed stays owed, and only what was changed is saved", { seed: [RM, FOOD, wallet("cash", "Visa", "cash", 0), wallet("bank", "Maybank", "bank", 3000), tx("shoes", 85, "2026-10-30", "cash")] }, async (page, check) => {
+  const stored = async (id) => (await docs(page, U + "wallets/"))[id];
+  await open(page, "cash"); await page.click("#editWalletBtn");
+  check("as cash", (await page.inputValue("#walletAmount")) === "-85.00");
+  await pick(page, "#walletKind", "card");
+  check("the same on a card", (await page.inputValue("#walletAmount")) === "85.00" && (await text(page, "#walletAmountLabel")) === "What you owe on it now", await page.inputValue("#walletAmount"));
+  await pick(page, "#walletKind", "bank"); await pick(page, "#walletKind", "card");
+  check("there and back", (await page.inputValue("#walletAmount")) === "85.00", await page.inputValue("#walletAmount"));
+  await page.click("#walletSubmitBtn"); await settle(page, 200);
+  check("only the kind is saved", (await stored("cash")).kind === "card" && (await stored("cash")).opening === 0 && (await stored("cash")).since === "2026-10-20", JSON.stringify(await stored("cash")));
+  check("owed", (await text(page, "#walletStanding")).startsWith("Owed on it now RM85.00"), await text(page, "#walletStanding"));
+
+  await page.click("#editWalletBtn"); await page.fill("#walletAmount", "20.00"); await pick(page, "#walletKind", "ewallet");
+  check("an amount typed by hand stays", (await page.inputValue("#walletAmount")) === "20.00", await page.inputValue("#walletAmount"));
+  await page.click("#closeWalletForm"); await page.click("#closeWalletModal");
+
+  // Meanwhile, on another phone
+  await open(page, "bank"); await page.click("#editWalletBtn");
+  await later(page, "transactions/rent", { ...tx("rent", 500, "2026-10-31", "bank")[1] });
+  await pick(page, "#walletKind", "ewallet"); await page.click("#walletSubmitBtn"); await settle(page, 200);
+  check("500 spent there while the form was open", (await text(page, "#walletStanding")).startsWith("In it now RM2500.00") && (await stored("bank")).kind === "ewallet", await text(page, "#walletStanding"));
+  await page.click("#editWalletBtn"); await later(page, "wallets/bank", { name: "MAE" }); await page.fill("#walletAmount", "2400.00"); await page.click("#walletSubmitBtn"); await settle(page, 200);
+  check("a new name there, an amount here", (await stored("bank")).name === "MAE" && (await stored("bank")).opening === 2400, JSON.stringify(await stored("bank")));
+  await page.click("#editWalletBtn"); await later(page, "wallets/bank", { opening: 60, since: "2026-10-31", counted: ["rent"] }); await page.fill("#walletName", "Mae"); await page.click("#walletSubmitBtn"); await settle(page, 200);
+  check("an amount there, a name here", (await text(page, "#walletTitle")) === "Mae" && (await text(page, "#walletStanding")).startsWith("In it now RM60.00"), await text(page, "#walletStanding"));
+  await page.click("#editWalletBtn"); await page.click("#walletSubmitBtn"); await settle(page, 200);
+  check("nothing changed, nothing saved", (await page.isHidden("#walletFormModal")) && (await stored("bank")).opening === 60);
+});
+
+app("a transfer changed on two phones keeps both changes", { seed: [RM, FOOD, ...WALLETS, transfer("m1", "bank", "tng", 50, "2026-10-29")] }, async (page, check) => {
+  const stored = async () => { const { amount, dateISO, note, fromId, toId, fromName, toName } = (await docs(page, U + "transfers/")).m1; return [amount, dateISO, note, fromId, fromName, toId, toName].join(" "); };
+  const edit = async () => { await page.click('#walletRecords [data-action="open-transfer"]'); await settle(page, 200); };
+  const save = async () => { await page.click("#transferSubmitBtn"); await settle(page, 200); };
+  await open(page, "tng"); await edit();
+  await later(page, "transfers/m1", { amount: 500, dateISO: "2026-10-28" });
+  await page.fill("#transferNote", "topup"); await save();
+  check("the amount there, a note here", (await stored()) === "500 2026-10-28 topup bank Maybank tng TNG", await stored());
+  await edit(); await later(page, "transfers/m1", { note: "for parking" }); await pick(page, "#transferFrom", "cash"); await save();
+  check("the note there, a wallet here", (await stored()) === "500 2026-10-28 for parking cash Cash tng TNG", await stored());
+  await edit(); await later(page, "wallets/cash", null);
+  check("one of its wallets deleted there", (await all(page, "#transferFrom label")).join() === "Maybank,Visa,TNG,Cash (deleted)" && (await picked(page, "#transferFrom")) === "cash", (await all(page, "#transferFrom label")).join());
+  await page.fill("#transferAmount", "60.00"); await save();
+  check("its name stays", (await stored()) === "60 2026-10-28 for parking cash Cash tng TNG", await stored());
+});
+
+app("while the wallets are still on their way", { seed: [RM, FOOD, BILLS, ...WALLETS, tx("kopi", 4, "2026-10-30", "tng"), rule("rent", 900, 30, { walletId: "bank", lastPostedMonth: "2026-09" }),
+  [U + "templates/teh", { label: "Teh", categoryId: "food", categoryName: "Food", type: "expense", amount: 3, note: "teh", walletId: "visa", createdAt: ts("2026-10-01T00:00:00Z") }]], init: `window.__HELD = ["${U}wallets"];` }, async (page, check) => {
+  const records = () => docs(page, U + "transactions/");
+  check("the rule waits for them", !Object.keys(await records()).some((id) => id.startsWith("rec_")), Object.keys(await records()).join());
+  await view(page, "record"); await page.click('[data-action="apply-template"]'); await settle(page, 250);
+  check("a template keeps its own", Object.values(await records()).find((d) => d.note === "teh")?.walletId === "visa");
+  await page.click("#assistantBtn");
+  await page.fill("#assistantInput", "transfer 50 from maybank to tng"); await page.keyboard.press("Enter"); await settle(page, 250);
+  check("the assistant can't know yet what is one", (await all(page, "#assistantChat .chat-bot")).at(-1).startsWith("Your data is still loading.") && (await page.inputValue("#assistantInput")) === "transfer 50 from maybank to tng" && Object.keys(await records()).length === 2, (await all(page, "#assistantChat .chat-bot")).at(-1));
+  await page.click("#closeAssistant");
+  await view(page, "records"); await openRecord(page, "kopi");
+  check("an open record has no such row", await page.isHidden("#editTxWalletRow"));
+  await page.evaluate(() => window.__arrive()); await settle(page, 500);
+  check("until they are there", (await page.isVisible("#editTxWalletRow")) && (await picked(page, "#editTxWallet")) === "tng", await picked(page, "#editTxWallet"));
+  await page.fill("#editTxNote", "kopi o"); await page.click("#editTxSaveBtn"); await settle(page, 250);
+  check("and it stays in its wallet", (await records()).kopi.walletId === "tng" && (await records()).kopi.note === "kopi o", JSON.stringify((await records()).kopi));
+  check("the rent, too", (await records())["rec_rent_2026-10"]?.walletId === "bank", JSON.stringify((await records())["rec_rent_2026-10"]));
+});
+
+app("the only wallet, deleted on another phone while one of its records is open", { seed: [RM, FOOD, WALLETS[3], tx("kopi", 4, "2026-10-30", "tng")] }, async (page, check) => {
+  await view(page, "records"); await openRecord(page, "kopi");
+  await later(page, "wallets/tng", null);
+  await page.fill("#editTxNote", "kopi o"); await page.click("#editTxSaveBtn"); await settle(page, 250);
+  check("it can still be saved", (await page.isHidden("#editTxModal")) && (await docs(page, U + "transactions/")).kopi.note === "kopi o");
+});
+
+app("the assistant: several in one message, what was moved and what is owed", {
+  seed: [RM, FOOD, BILLS, ...WALLETS, transfer("m1", "bank", "tng", 50, "2026-10-03"), transfer("m2", "cash", "tng", 5.5, "2026-10-02"), transfer("m3", "bank", "tng", 9, "2026-09-30"),
+    [U + "debts/ali", { person: "Ali", direction: "i_owe", amount: 80, note: "tickets", dateISO: "2026-10-01", createdAt: ts("2026-10-01T00:00:00Z") }],
+    [U + "debts/mei", { person: "Mei", direction: "owed_to_me", amount: 30, note: "", dateISO: "2026-10-01", createdAt: ts("2026-10-02T00:00:00Z") }],
+    [U + "debts/old", { person: "Ali", direction: "i_owe", amount: 500, note: "", dateISO: "2026-09-01", status: "settled", createdAt: ts("2026-09-02T00:00:00Z") }]],
+}, async (page, check) => {
+  await page.click("#assistantBtn");
+  const say = async (message) => { await page.fill("#assistantInput", message); await page.keyboard.press("Enter"); await settle(page, 250); return (await all(page, "#assistantChat .chat-bot")).at(-1); };
+  let answer = await say("withdraw 200, reload tng 50, lunch 12 cash");
+  check("two transfers and a record", /^3 transaction\(s\) recorded! Transfer · Maybank → Cash · RM200\.00 · 2026-10-31.*Transfer · Maybank → TNG · RM50\.00 · 2026-10-31.*Expense · Food · RM12\.00 · 2026-10-31 · lunch · Cash/.test(answer), answer);
+  check("each in its place", (await added(page)).length === 1 && Object.keys(await docs(page, U + "transfers/")).length === 5);
+  await page.locator("#assistantChat .chat-record", { hasText: "Cash · RM200.00" }).locator("button").click(); await settle(page, 250);
+  await page.fill("#transferAmount", "250.00"); await page.click("#transferSubmitBtn"); await settle(page, 250);
+  check("Edit opens the right one", (await all(page, "#assistantChat .chat-record"))[0].includes("Maybank → Cash · RM250.00"), (await all(page, "#assistantChat .chat-record"))[0]);
+  await page.click("#undoToast button"); await settle(page, 250);
+  check("one Undo for all of them", (await added(page)).length === 0 && Object.keys(await docs(page, U + "transfers/")).length === 3 && (await all(page, "#assistantChat .chat-bot")).at(-1).startsWith("Deleted"), (await all(page, "#assistantChat .chat-bot")).at(-1));
+
+  answer = await say("how much did i reload tng this month");
+  check("moved into TNG", answer === "October 2026 · into TNG RM55.50 moved 2 transfer(s) between wallets", answer);
+  answer = await say("how much did i transfer from maybank to tng last month");
+  check("from one to the other", answer === "September 2026 · Maybank → TNG RM9.00 moved 1 transfer(s) between wallets", answer);
+  answer = await say("how much do i owe");
+  check("owed: to people and on cards", answer === "I owe RM280.00 Ali · tickets: RM80.00 Visa: RM200.00", answer);
+  answer = await say("how much do i owe ali");
+  check("to one", answer === "I owe · ali RM80.00 Ali · tickets: RM80.00", answer);
+  answer = await say("who owes me money");
+  check("to me", answer === "Owed to me RM30.00 Mei: RM30.00", answer);
+  answer = await say("how much does Sam owe me");
+  check("nobody", answer === "There is no open debt with Sam.", answer);
+});
+
+app("the assistant doesn't take money out of the wallet that gets it", { seed: [RM, FOOD, WALLETS[3]] }, async (page, check) => {
+  await page.click("#assistantBtn");
+  const say = async (message) => { await page.fill("#assistantInput", message); await page.keyboard.press("Enter"); await settle(page, 250); return (await all(page, "#assistantChat .chat-bot")).at(-1); };
+  const answer = await say("reload tng 50");
+  check("it says what is missing", answer === "I don't know which wallet this money comes from. Add that one first, on the Wallets page." && (await page.inputValue("#assistantInput")) === "reload tng 50", answer);
+  await say("reload 10 using tng");
+  await page.click("#closeAssistant");
+  check("paid with it: spending", (await balances(page)) === "TNG E-wallet RM8.50" && !Object.keys(await docs(page, U + "transfers/")).length, await balances(page));
 });
 
 app("the assistant: paid with, moved and left", { seed: [RM, FOOD, PETROL, ...WALLETS, tx("fill", 50, "2026-10-25", "visa", { categoryId: "petrol", categoryName: "Petrol" })] }, async (page, check) => {

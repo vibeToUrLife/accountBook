@@ -4,7 +4,7 @@
 import { t, locale, setText } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
 import { dateFromISO, isRealDate, roundMoney } from "../../utils.js?v=14";
 import { asChoice, fillChoice } from "../choice.js?v=1";
-import { KINDS, balancesOf, startingWith, totalOf, walletOfCategory, likelyWallet, likelyEnds, movementsOf } from "../wallets.js?v=1";
+import { KINDS, balancesOf, startingWith, totalOf, walletOfMaker, likelyWallet, likelyEnds, movementsOf } from "../wallets.js?v=1";
 
 const ICONS = { cash: "cash", bank: "landmark", card: "card", ewallet: "phone" };
 
@@ -16,9 +16,11 @@ export function createWallets(ctx, { recordList }) {
   const form = { window: byId("walletFormModal"), form: byId("walletForm"), kind: asChoice(byId("walletKind")), name: byId("walletName"), amount: byId("walletAmount"), error: byId("walletError"), remove: byId("deleteWalletBtn") };
   const move = { window: byId("transferModal"), form: byId("transferForm"), amount: byId("transferAmount"), from: asChoice(byId("transferFrom")), to: asChoice(byId("transferTo")), date: byId("transferDate"), note: byId("transferNote"), error: byId("transferError"), remove: byId("deleteTransferBtn") };
   let openId = ""; // the wallet whose window is open
-  let editing = null; // the wallet in the form: { id, kind, amount } as it was; null for a new one
+  let editing = null; // the wallet in the form: { id, name, kind, balance } as it was; null for a new one
+  let shownKind = ""; // the kind for which the form has its amount
   let moving = null; // the transfer in the form, or null for a new one
   let ends = {}; // the two wallets picked for it
+  let moveStart = {}; // what its form had when it opened
 
   const walletOf = (id) => ctx.wallets.find((w) => w.id === id);
   const kindName = (kind) => ({ bank: t("Bank account"), card: t("Credit card"), ewallet: t("E-wallet") })[kind] ?? t("Cash");
@@ -28,9 +30,8 @@ export function createWallets(ctx, { recordList }) {
   /** The name of the wallet a record is in; "" if it is in none. */
   const nameOf = (id) => (id && walletOf(id)?.name) || "";
 
-  /** The wallet for a record that nobody looks at before it is added (a rule, a renewal): undefined if nothing tells. */
-  const walletFor = ({ walletId, categoryId }) =>
-    (walletId === "" || walletOf(walletId) ? walletId : walletOfCategory(categoryId, ctx.wallets, ctx.transactions));
+  /** The wallet for what a rule or a subscription adds, see walletOfMaker(). */
+  const walletFor = (item) => (ctx.arrived("wallets") ? walletOfMaker(item, ctx.wallets, ctx.transactions) : item.walletId);
 
   /** The wallet for any other new record; undefined without wallets. */
   function likely(categoryId) {
@@ -64,10 +65,18 @@ export function createWallets(ctx, { recordList }) {
         byHand = id;
         show();
       },
-      /** The wallet picked, "" for none; undefined without wallets. */
-      get value() { return ctx.wallets.length ? box.value : undefined; },
+      /** The wallet picked, "" for none; undefined while there is nothing to pick from. */
+      get value() { return row.hidden ? undefined : box.value; },
       get byHand() { return byHand; },
     };
+  }
+
+  /** On the card of a rule or a subscription: the wallet for what it adds. `list`: where it is stored. */
+  function selectHtml(list, item) {
+    if (!ctx.wallets.length) return "";
+    const now = walletFor(item) ?? "";
+    const options = [...ctx.wallets, { id: "", name: t("No wallet") }].map(({ id, name }) => `<option value="${escapeHtml(id)}"${id === now ? " selected" : ""}>${escapeHtml(name)}</option>`);
+    return `<label class="card-wallet">${icon("wallet", "icon-sm")}<select data-wallet-of="${list}" data-id="${escapeHtml(item.id)}" aria-label="${t("Wallet")}">${options.join("")}</select></label>`;
   }
 
   // ── The page, and the Dashboard ───────────────────────────────────────────
@@ -78,11 +87,11 @@ export function createWallets(ctx, { recordList }) {
     return { owed, amount: money(owed ? -balance : balance), cls: balance < 0 && !owed ? " val-negative" : "" };
   }
 
-  /** What is in these wallets now, or in all of them if none are given: { total, each: [{ name, amount, owed }] }. */
+  /** What is in these wallets now, or in all of them if none are given: { total, each: [{ name, balance, amount, owed }] }. */
   function left(ids = []) {
     const balances = balancesNow();
     const list = ids.length ? ids.map(walletOf).filter(Boolean) : ctx.wallets;
-    return { total: money(totalOf(list, balances).total), each: list.map((w) => ({ name: w.name, ...standing(w, balances.get(w.id)) })) };
+    return { total: money(totalOf(list, balances).total), each: list.map((w) => ({ name: w.name, balance: balances.get(w.id), ...standing(w, balances.get(w.id)) })) };
   }
 
   function rowHtml(wallet, balance) {
@@ -137,7 +146,7 @@ export function createWallets(ctx, { recordList }) {
     const since = isRealDate(wallet.since) ? dateFromISO(wallet.since).toLocaleDateString(locale(), { year: "numeric", month: "short", day: "numeric" }) : "";
     byId("walletStanding").innerHTML = `<span class="muted small">${owed ? t("Owed on it now") : t("In it now")}</span>
       <strong class="hero-amount${cls}">${amount}</strong>
-      ${since ? `<span class="muted small">${t("What is dated before {date} is part of the amount you entered, so it changes nothing here.", { date: since })}</span>` : ""}`;
+      ${since ? `<span class="muted small">${t("Counted from {date}, when you entered the amount. What was before that is in it already.", { date: since })}</span>` : ""}`;
     byId("walletTransferBtn").hidden = ctx.wallets.length < 2;
     open.list.show(movementsOf(openId, data()), { anew, none: ctx.noneText("transactions", t("Nothing in this wallet yet. Pick it when you add a record.")) });
   }
@@ -159,6 +168,7 @@ export function createWallets(ctx, { recordList }) {
   function renderWindows() {
     if (editing && !walletOf(editing.id)) closeForm();
     if (moving && !ctx.transfers.some((x) => x.id === moving.id)) closeTransfer();
+    if (!move.window.hidden) fillEnds();
     renderWindow();
   }
 
@@ -168,11 +178,17 @@ export function createWallets(ctx, { recordList }) {
     fillChoice(form.kind, KINDS.map((kind) => ({ value: kind, text: kindName(kind) })));
   }
 
+  /** A balance the way the form asks for it: on a card it is what is owed. */
+  const inForm = (kind, balance) => (kind === "card" ? 0 - balance : balance).toFixed(2);
+
   /** What the amount means, and the name it gets if none is typed. */
   function renderKind() {
     const kind = form.kind.value;
     form.name.placeholder = kindName(kind);
     byId("walletAmountLabel").textContent = kind === "card" ? t("What you owe on it now") : t("What is in it now");
+    // -85 in the purse is 85 owed on a card, unless another amount was typed.
+    if (editing && form.amount.value === inForm(shownKind, editing.balance)) form.amount.value = inForm(kind, editing.balance);
+    shownKind = kind;
   }
 
   function openForm(id = null) {
@@ -182,11 +198,8 @@ export function createWallets(ctx, { recordList }) {
     fillKinds();
     form.kind.value = wallet?.kind ?? "cash";
     form.name.value = wallet?.name ?? "";
-    if (wallet) {
-      const balance = balancesNow().get(id);
-      form.amount.value = (wallet.kind === "card" ? 0 - balance : balance).toFixed(2);
-    }
-    editing = wallet ? { id, kind: form.kind.value, amount: form.amount.value } : null;
+    editing = wallet ? { id, name: wallet.name, kind: wallet.kind, balance: balancesNow().get(id) } : null;
+    if (wallet) form.amount.value = inForm(shownKind = wallet.kind, editing.balance);
     form.remove.hidden = !wallet;
     setText(byId("walletFormTitle"), () => (editing ? t("Edit wallet") : t("Add wallet")));
     showFormError(undefined, form.error);
@@ -210,24 +223,29 @@ export function createWallets(ctx, { recordList }) {
     const amount = kind === "card" ? 0 - typed : typed;
     const { wallets } = userCollections(ctx.uid);
     if (!editing) {
-      addItem(wallets, { name, kind, opening: amount, since: todayISO() });
+      addItem(wallets, { name, kind, ...startingWith(amount, data()) });
       return closeForm();
     }
-    const patch = { name, kind, updatedAt: serverTimestamp() };
-    if (form.amount.value !== editing.amount || kind !== editing.kind) {
+    // Only what was changed: another device may have changed the rest meanwhile.
+    const patch = { ...(name !== editing.name && { name }), ...(kind !== editing.kind && { kind }) };
+    if (amount !== editing.balance) {
       if (!ctx.arrived("transactions") || !ctx.arrived("transfers")) return showFormError(ctx.stillLoading, form.error);
-      Object.assign(patch, startingWith(amount, editing.id, data()));
+      Object.assign(patch, startingWith(amount, data()));
     }
     // An update, unlike a set, can't bring back a wallet deleted on another device.
-    saveInBackground(updateDoc(doc(wallets, editing.id), patch));
+    if (Object.keys(patch).length) saveInBackground(updateDoc(doc(wallets, editing.id), { ...patch, updatedAt: serverTimestamp() }));
     closeForm();
   }
 
   function deleteWallet({ id }) {
+    const makers = [...ctx.recurringRules, ...ctx.subscriptions.filter((s) => s.status !== "cancelled")].filter((x) => walletFor(x) === id);
+    const users = [...makers, ...ctx.templates.filter((x) => x.walletId === id)].map((x) => x.name || x.label || x.note || money(x.amount));
     return deleteWithUndo({
       ref: doc(userCollections(ctx.uid).wallets, id),
       find: () => walletOf(id),
-      question: t("Delete this wallet? Its records stay, in no wallet."),
+      question: users.length
+        ? t("Delete this wallet? Its records stay, in no wallet. {items} still use it: what they add will be in no wallet, too.", { items: users.slice(0, 3).join(", ") + (users.length > 3 ? "…" : "") })
+        : t("Delete this wallet? Its records stay, in no wallet."),
       done: t("Wallet deleted. Undo?"),
       onDelete: () => {
         closeForm();
@@ -239,14 +257,14 @@ export function createWallets(ctx, { recordList }) {
   // ── The form of a transfer ────────────────────────────────────────────────
 
   /**
-   * Adds a transfer, with a toast to undo it: { ref, values }. An end that isn't given is the
-   * most likely one.
+   * Adds a transfer, with a toast to undo it: { ref, values }. `from` and `to` list the wallets
+   * it can be, the likeliest first.
    */
-  function addTransfer({ from, to, amount, dateISO, note = "" }) {
+  function addTransfer({ from, to, amount, dateISO, note = "", toast = true }) {
     const between = likelyEnds({ from, to }, ctx.wallets, ctx.transfers);
     const values = { fromId: between.from, fromName: nameOf(between.from), toId: between.to, toName: nameOf(between.to), amount, dateISO, note };
     const ref = addItem(userCollections(ctx.uid).transfers, values);
-    showUndoToast({
+    if (toast) showUndoToast({
       message: t("Moved {amount}: {from} → {to}", { amount: money(amount), from: values.fromName, to: values.toName }),
       onUndo: () => saveInBackground(deletion(ref).commit()),
     });
@@ -259,21 +277,30 @@ export function createWallets(ctx, { recordList }) {
     if (id && !transfer) return;
     moving = transfer ?? null;
     ends = transfer ? { from: transfer.fromId, to: transfer.toId } : likelyEnds({ of }, ctx.wallets, ctx.transfers);
-    const gone = (wallet, name) => (wallet && !walletOf(wallet) ? [{ value: wallet, text: t("{name} (deleted)", { name }) }] : []);
-    const all = ctx.wallets.map((w) => ({ value: w.id, text: w.name }));
-    const deleted = transfer ? [...gone(transfer.fromId, transfer.fromName), ...gone(transfer.toId, transfer.toName)] : [];
-    for (const box of [move.from, move.to]) fillChoice(box, [...all, ...deleted]);
-    move.from.value = ends.from;
-    move.to.value = ends.to;
+    fillEnds();
     move.amount._bankPrefill(transfer?.amount ?? 0);
     move.date.value = transfer?.dateISO ?? todayISO();
     move.note.value = transfer?.note ?? "";
+    moveStart = { ...readTransfer(), ...ends };
     move.remove.hidden = !transfer;
     setText(byId("transferTitle"), () => (moving ? t("Edit transfer") : t("Transfer")));
     showFormError(undefined, move.error);
     move.window.hidden = false;
     if (!transfer || !matchMedia("(pointer: coarse)").matches) move.amount.focus();
   }
+
+  /** Shows the wallets to pick from. One that was deleted stays only for the transfer that was in it. */
+  function fillEnds() {
+    const own = moving ? [{ id: moving.fromId, name: moving.fromName }, { id: moving.toId, name: moving.toName }].filter(({ id }) => id && !walletOf(id)) : [];
+    const choices = [...ctx.wallets.map((w) => ({ value: w.id, text: w.name })), ...own.map(({ id, name }) => ({ value: id, text: t("{name} (deleted)", { name }) }))];
+    for (const end of ["from", "to"]) {
+      if (!choices.some(({ value }) => value === ends[end])) ends[end] = "";
+      fillChoice(move[end], choices);
+      move[end].value = ends[end];
+    }
+  }
+
+  const readTransfer = () => ({ amount: parsePositiveAmount(move.amount.value), dateISO: move.date.value, note: normalizeText(move.note.value) });
 
   function closeTransfer() {
     move.window.hidden = true;
@@ -289,21 +316,25 @@ export function createWallets(ctx, { recordList }) {
 
   function saveTransfer() {
     if (move.window.hidden) return;
-    const amount = parsePositiveAmount(move.amount.value);
+    const values = readTransfer();
     const { from, to } = ends;
     const problem = (say, field) => {
       showFormError(say, move.error);
       field?.focus();
     };
-    if (amount == null) return problem(() => t("Enter an amount greater than 0."), move.amount);
+    if (values.amount == null) return problem(() => t("Enter an amount greater than 0."), move.amount);
     if (!from || !to || from === to) return problem(() => t("Pick two different wallets."));
-    if (!isRealDate(move.date.value)) return problem(() => t("Pick a date."));
-    const values = { amount, dateISO: move.date.value, note: normalizeText(move.note.value) };
+    if (!isRealDate(values.dateISO)) return problem(() => t("Pick a date."));
     if (moving) {
-      const name = (id) => nameOf(id) || (id === moving.fromId ? moving.fromName : id === moving.toId ? moving.toName : "") || "";
-      saveInBackground(updateDoc(doc(userCollections(ctx.uid).transfers, moving.id), { ...values, fromId: from, fromName: name(from), toId: to, toName: name(to), updatedAt: serverTimestamp() }));
+      // Only what was changed: another device may have changed the rest meanwhile.
+      const patch = Object.fromEntries(Object.entries(values).filter(([field, value]) => value !== moveStart[field]));
+      if (from !== moveStart.from || to !== moveStart.to) { // together, so that they stay two
+        const name = (id) => nameOf(id) || (id === moving.fromId ? moving.fromName : moving.toName) || "";
+        Object.assign(patch, { fromId: from, fromName: name(from), toId: to, toName: name(to) });
+      }
+      if (Object.keys(patch).length) saveInBackground(updateDoc(doc(userCollections(ctx.uid).transfers, moving.id), { ...patch, updatedAt: serverTimestamp() }));
     } else {
-      addTransfer({ ...values, from, to });
+      addTransfer({ ...values, from: [from], to: [to] });
     }
     closeTransfer();
   }
@@ -325,6 +356,10 @@ export function createWallets(ctx, { recordList }) {
       else if (button?.dataset.action === "open-transfer") openTransfer({ id: button.dataset.id });
       else if (button?.dataset.action === "transfer") openTransfer({ of: openId });
     });
+    document.addEventListener("change", ({ target }) => {
+      const { walletOf: list, id } = target.dataset;
+      if (list) saveInBackground(updateDoc(doc(userCollections(ctx.uid)[list], id), { walletId: target.value }));
+    });
     byId("addWalletBtn").addEventListener("click", () => openForm());
     byId("editWalletBtn").addEventListener("click", () => openForm(openId));
 
@@ -344,5 +379,5 @@ export function createWallets(ctx, { recordList }) {
     move.remove.addEventListener("click", () => { if (moving) deleteTransfer(moving); });
   }
 
-  return { get openId() { return openId; }, nameOf, walletFor, likely, used, left, createPicker, render, renderTiles, renderWindows, addTransfer, openTransfer, closeWindow, closeForm, closeTransfer, wire };
+  return { get openId() { return openId; }, nameOf, walletFor, likely, used, left, createPicker, selectHtml, render, renderTiles, renderWindows, addTransfer, openTransfer, closeWindow, closeForm, closeTransfer, wire };
 }

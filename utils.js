@@ -224,6 +224,14 @@ export function escapeHtml(s) {
     .replaceAll("'", "&#039;");
 }
 
+/** Puts `html` into a box. Whether that changed it: the same again does nothing, as a button may be under a finger just then. */
+export function fillBox(box, html) {
+  if (box.filledWith === html) return false;
+  box.filledWith = html;
+  box.innerHTML = html;
+  return true;
+}
+
 /**
  * Inline SVG icon markup referencing a #i-<name> sprite symbol in index.html.
  * Use in template strings, e.g. `${icon("wallet")}` or `${icon("x", "icon-sm")}`.

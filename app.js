@@ -323,6 +323,7 @@ const ctx = {
   categoryColor,
   walletName: ({ walletId }) => walletsPage.nameOf(walletId),
   walletFor: (item) => walletsPage.walletFor(item),
+  walletSelect: (list, item) => walletsPage.selectHtml(list, item),
   get txWallet() { return txWallet; }, // the one picked on Add Record
   get recurringWallet() { return recurringWallet; },
   get subWallet() { return subWallet; },
@@ -787,6 +788,10 @@ function renderAll() {
     renderAllPending = false;
     renderCategoryPicker();
     for (const picker of [txWallet, recurringWallet, subWallet]) picker.fill();
+    if (editingTransactionId && editTxWallet.value === undefined) { // the wallets came after it was opened
+      editTxWallet.fill();
+      editFormStart.walletId = editTxWallet.value;
+    }
     recordsPage.fillLists();
     drawPage();
     budgets.renderWindows();
@@ -962,6 +967,7 @@ function startListenersForUser(userId) {
     wallets = items("wallets", snap);
     renderAll();
     renderLists();
+    recurring.autoRun();
   });
 
   listen("transfers", query(transfersCol, orderBy("createdAt", "desc")), (snap) => {
@@ -993,6 +999,8 @@ function startListenersForUser(userId) {
     statistics.fillYears();
     checkForm();
     renderAll();
+    renderRecurringRules(); // their cards show which wallet their last record is in
+    renderSubscriptions();
     recurring.autoRun();
   }, followRecords);
 
@@ -2395,6 +2403,7 @@ function wireEvents() {
   for (const id of [...DIALOGS.map(([id]) => id), "assistantPanel", "undoToast"]) surroundings.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
   surroundings.observe(document.getElementById("sidebar"), { attributes: true, attributeFilter: ["class"] });
   surroundings.observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
+  document.addEventListener("input", (e) => { if (e.isTrusted && e.inputType) changed = false; }, true); // whoever types in between means the second one
   document.addEventListener("click", (e) => {
     if (!e.isTrusted) return; // the app's own
     const again = changed && performance.now() - tap.at < 400 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 20;

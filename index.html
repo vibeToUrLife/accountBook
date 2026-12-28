@@ -1143,7 +1143,7 @@
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-repeat"></use></svg>Recurring</h3>
             <p data-i18n class="help-for">Bills or income that repeat every month, such as rent or salary.</p>
             <ul class="help-steps">
-              <li data-i18n>Add a rule with the category, amount, a note and the day of the month it happens.</li>
+              <li data-i18n>Add a rule with the category, amount, a note and the day of the month it happens. With wallets, pick on its card which one it uses.</li>
               <li data-i18n-html>On that day the record is added for you automatically when you open the app. You can also tap <strong>Run Due Recurring</strong>.</li>
               <li data-i18n>Upcoming rules also appear on the Dashboard.</li>
             </ul>
@@ -1164,7 +1164,7 @@
             <p data-i18n class="help-for">Services you pay for regularly, such as Netflix or a gym.</p>
             <ul class="help-steps">
               <li data-i18n>Add the service with its amount, whether it bills monthly or yearly, and the next renewal date.</li>
-              <li data-i18n>The summary shows what all subscriptions cost per month and per year.</li>
+              <li data-i18n>The summary shows what all subscriptions cost per month and per year. With wallets, pick on a card which one pays.</li>
               <li data-i18n-html>When a renewal is due, tap <strong>Pay &amp; Record</strong>: an expense is logged on the renewal date, which then moves forward one cycle.</li>
               <li data-i18n>Cancel a subscription you stopped so it no longer counts. Reactivate brings it back.</li>
             </ul>
@@ -1201,7 +1201,7 @@
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg>Handy things</h3>
             <ul class="help-steps">
               <li data-i18n-html><strong>Quick add:</strong> the <strong>+</strong> button (or the N key) opens Add Record. Press <strong>/</strong> to search records.</li>
-              <li data-i18n-html><strong>Assistant:</strong> the microphone button opens a chat. Type or speak to add records, for example "lunch 12, coffee 5 yesterday" or "今天吃鸡饭18块", or to ask, for example "how much on food last month". A date like 5/3 is read as day/month. With wallets, say which one you paid with ("kopi 3.50 TNG"), or ask "how much in TNG".</li>
+              <li data-i18n-html><strong>Assistant:</strong> the microphone button opens a chat. Type or speak to add records, for example "lunch 12, coffee 5 yesterday" or "今天吃鸡饭18块", or to ask, for example "how much on food last month". A date like 5/3 is read as day/month. With wallets, say which one you paid with ("kopi 3.50 TNG"), what you moved ("reload tng 50"), or ask "how much in TNG".</li>
               <li data-i18n-html><strong>Receipts:</strong> attach photos when adding a record. To see them later, tap the record, then <strong>Photos</strong>.</li>
               <li data-i18n-html><strong>Undo:</strong> after you save a record or delete something, an Undo button appears for a few seconds.</li>
               <li data-i18n-html><strong>Offline:</strong> an Offline badge appears in the header when there is no connection. Keep using the app; changes sync when you are back online.</li>
@@ -1275,7 +1275,7 @@
               </label>
               <label class="field">
                 <span id="walletAmountLabel"></span>
-                <input id="walletAmount" type="number" inputmode="decimal" placeholder="0.00" min="-999999999.99" max="999999999.99" step="0.01" />
+                <input id="walletAmount" type="number" placeholder="0.00" min="-99999999999.99" max="99999999999.99" step="0.01" /><!-- no inputmode: an iPhone's would have no minus -->
               </label>
             </div>
             <div data-i18n class="muted small">From now on, records and transfers change this amount. If it ever differs from what you really have, correct it here.</div>

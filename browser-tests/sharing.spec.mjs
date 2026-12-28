@@ -158,7 +158,7 @@ app("joining when the answer gets lost: one is in all the same", { seed: [...min
 app("the window closed while the server is asked: it doesn't open again", { seed: [...mine, inviteOf("ABCDEFGHJK")] }, async (page, check) => {
   await view(page, "settings"); await page.click("#haveCodeBtn"); await page.fill('#sharingForm [name="code"]', "ABCDE-FGHJK");
   await page.evaluate(() => { document.querySelector('#sharingForm [type="submit"]').click(); document.getElementById("closeSharingModal").click(); });
-  await settle(page, 300);
+  await settle(page, 450); // sooner it would be a double tap
   check("closed", (await windowSays(page)) === "");
   await page.click("#haveCodeBtn"); await page.fill('#sharingForm [name="code"]', "ABCDE-FGHJK"); await send(page);
   check("and works the next time", /^Join Mei's book/.test(await windowSays(page)));

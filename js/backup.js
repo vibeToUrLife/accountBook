@@ -7,7 +7,7 @@
 // file twice overwrites the same records instead of adding copies.
 //
 // Pure functions only (no DOM, no Firebase), so they can be unit-tested.
-import { isRealDate, parsePositiveAmount } from "../utils.js?v=14"; // query must match app.js
+import { isRealDate, parsePositiveAmount, roundMoney } from "../utils.js?v=14"; // query must match app.js
 import { KINDS } from "./wallets.js?v=1";
 
 const ID_RE = /^(?!__.*__$)[A-Za-z0-9_-]{1,64}$/; // Firestore keeps __…__ for itself
@@ -31,6 +31,13 @@ function positiveAmount(value) {
 
 function nonNegativeAmount(value) {
   return positiveAmount(value) ?? 0;
+}
+
+const LARGEST_OPENING = 99_999_999_999.99; // what the form of a wallet takes; below zero it is owed
+
+function openingAmount(value) {
+  const n = roundMoney(value);
+  return Math.abs(n) <= LARGEST_OPENING ? n : 0;
 }
 
 function isoDate(value) {
@@ -157,8 +164,9 @@ export function parseBackup(raw, { today, newId, into, me }) {
     const rec = record(w, {
       name,
       kind: KINDS.includes(w.kind) ? w.kind : "cash",
-      opening: Number(w.opening) < 0 ? 0 - nonNegativeAmount(-w.opening) : nonNegativeAmount(w.opening), // below zero: owed
+      opening: openingAmount(w.opening),
       since: isoDate(w.since),
+      ...(Array.isArray(w.counted) && { counted: w.counted.filter(isId) }),
     });
     if (w.id != null) walletIds.set(String(w.id), rec.id);
     wallets.push(rec);

@@ -347,8 +347,8 @@ export function createImport(ctx, { newCategory }) {
     const set = new Map(changes.map((change) => [change.item, change.set]));
     const changed = (list) => list.map((item) => (set.has(item) ? { ...item, ...set.get(item) } : item));
     const data = { transactions: [...changed(ctx.transactions), ...records], transfers: [...changed(ctx.transfers), ...transfers], today: found.closing.dateISO };
-    const says = found.closing.amount;
-    return { wallet, says, would: balancesOf([wallet], data).get(wallet.id), start: startingWith(says, wallet.id, data) };
+    const { amount: says, dateISO } = found.closing;
+    return { wallet, says, would: balancesOf([wallet], data).get(wallet.id), start: startingWith(says, { transactions: ctx.transactions, transfers: ctx.transfers, today: dateISO }) };
   }
 
   function showBalance() {
@@ -415,7 +415,8 @@ export function createImport(ctx, { newCategory }) {
     const { changes } = all;
     const change = byId("importSetBalance")?.checked ? compared(all) : null;
     const refs = addItems([...all.records.map((data) => ({ list: lists.transactions, data })), ...all.transfers.map((data) => ({ list: lists.transfers, data }))]);
-    const setStart = ({ opening, since }) => saveInBackground(updateDoc(doc(lists.wallets, change.wallet.id), { opening, since, updatedAt: serverTimestamp() }));
+    const setStart = ({ opening, since, counted = deleteField() }) =>
+      saveInBackground(updateDoc(doc(lists.wallets, change.wallet.id), { opening, since, counted, updatedAt: serverTimestamp() }));
     const setAll = (valueOf) => {
       for (let i = 0; i < changes.length; i += 200) {
         const writes = batch();
@@ -426,7 +427,10 @@ export function createImport(ctx, { newCategory }) {
         saveInBackground(writes.commit());
       }
     };
-    if (change) setStart(change.start);
+    if (change) { // what was added is in the statement's amount, too
+      const added = [...all.records, ...all.transfers].map(({ dateISO }, i) => ({ dateISO, id: refs[i].id }));
+      setStart({ ...change.start, counted: [...change.start.counted, ...added.filter((x) => x.dateISO === change.start.since).map((x) => x.id)] });
+    }
     setAll((_, set, key) => set[key]);
     saveSetting(LAST_WALLET_KEY, part.walletId);
 
