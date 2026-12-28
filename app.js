@@ -804,13 +804,33 @@ function showRecords(wanted) {
   recordsPage.ask(wanted);
 }
 
+// A button that is drawn anew while a finger is on it never hears of the tap. So what arrives
+// just then waits until the tap is over, see wireEvents(); a second at most.
+let waiting = null; // what waits, while a finger is down
+function notUnderFinger(fn) {
+  if (waiting) waiting.push(fn);
+  else fn();
+}
+
+function fingerIsUp() {
+  const all = waiting ?? [];
+  waiting = null;
+  for (const fn of all) {
+    try {
+      fn();
+    } catch (err) {
+      setTimeout(() => { throw err; }); // the others still get their turn
+    }
+  }
+}
+
 let renderAllPending = false;
 function renderAll() {
   if (renderAllPending) return;
   renderAllPending = true;
   // One redraw per frame: at launch the settings, categories and records
   // listeners report separately, a few milliseconds apart.
-  requestAnimationFrame(() => {
+  requestAnimationFrame(() => notUnderFinger(() => {
     renderAllPending = false;
     renderCategoryPicker();
     for (const picker of [txWallet, recurringWallet, subWallet]) picker.fill();
@@ -828,7 +848,7 @@ function renderAll() {
     updateNoteSuggestions();
     sendBudgetAlerts();
     assistant.renderRecords();
-  });
+  }));
 }
 
 // Lists that change only with their own data, the language, the day ("Renews today") and the
@@ -895,8 +915,8 @@ function stillLoading() {
  */
 function listen(list, target, onData, follow = onSnapshot) {
   notArrived.add(list);
-  follow(target, { includeMetadataChanges: true }, (snap) => {
-    const waiting = !arrived(list);
+  follow(target, { includeMetadataChanges: true }, (snap) => notUnderFinger(() => {
+    const awaited = !arrived(list);
     const any = snap.docs ? !snap.empty : snap.exists();
     const seen = listsSeen[list];
     if (!snap.metadata.fromCache || (any ? seen !== undefined : seen === false)) notArrived.delete(list);
@@ -905,9 +925,9 @@ function listen(list, target, onData, follow = onSnapshot) {
       saveSetting(LISTS_SEEN_KEY + uid, JSON.stringify(listsSeen));
     }
     // No news: still waiting for the server, or it only confirmed what is here already.
-    if (waiting ? !arrived(list) && !any : snap.docs && !snap.docChanges().length) return;
+    if (awaited ? !arrived(list) && !any : snap.docs && !snap.docChanges().length) return;
     onData(snap);
-  }, async (err) => {
+  }), async (err) => {
     signalAppReady(); // nothing more to wait for behind the launch screen
     if (err.code !== "permission-denied") setTimeout(listen, LISTEN_AGAIN_MS, list, target, onData, follow);
     else if (await sharing.takenOut()) return; // of somebody else's book: one's own opens instead
@@ -2460,7 +2480,9 @@ function wireEvents() {
   // subscription that moved up when the form for a new one was saved and closed.
   let tap = { at: -Infinity, x: 0, y: 0, el: document.body };
   let changed = false; // since that tap
-  const surroundings = new MutationObserver(() => { changed = true; });
+  const surroundings = new MutationObserver((changes) => {
+    if (changes.some(({ target }) => target.id !== "undoToast" || !target.hidden)) changed = true; // Undo goes by itself, too
+  });
   for (const id of [...DIALOGS.map(([id]) => id), "assistantPanel", "undoToast"]) surroundings.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
   surroundings.observe(document.getElementById("sidebar"), { attributes: true, attributeFilter: ["class"] });
   surroundings.observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
@@ -2483,6 +2505,13 @@ function wireEvents() {
       changed = false;
     }
   }, true);
+
+  // See notUnderFinger(). The click comes a little after the finger's going up.
+  let over;
+  const isOverIn = (ms) => { clearTimeout(over); over = setTimeout(fingerIsUp, ms); };
+  document.addEventListener("pointerdown", () => { waiting ??= []; isOverIn(1000); }, true);
+  for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => isOverIn(150), true);
+  document.addEventListener("click", () => isOverIn(0), true);
 
   els.confirmYesBtn.addEventListener("click", () => closeConfirm(true));
   els.confirmNoBtn.addEventListener("click", clearConfirmToast);
