@@ -16,7 +16,7 @@ export function createTemplates(ctx) {
       } else {
         els.templateChipsWrap.hidden = false;
         els.templateChips.innerHTML = ctx.templates.map((t) =>
-          `<button type="button" class="template-chip" data-action="apply-template" data-id="${t.id}">${escapeHtml(t.label || t.note || t.categoryName || tr("Template"))}</button>`
+          `<button type="button" class="template-chip" data-action="apply-template" data-id="${escapeHtml(t.id)}">${escapeHtml(t.label || t.note || t.categoryName || tr("Template"))}</button>`
         ).join("");
       }
     }
@@ -31,7 +31,7 @@ export function createTemplates(ctx) {
           const amt = t.amount ? money(t.amount) : "";
           return `<div class="template-manage-item">
             <span class="template-manage-info">${escapeHtml(t.label || t.note || tr("Template"))} — ${escapeHtml(categoryLabel(t))} · ${typeLabel}${amt ? " · " + amt : ""}</span>
-            <button type="button" class="btn btn-danger btn-small" data-action="delete-template" data-id="${t.id}">${tr("Delete")}</button>
+            <button type="button" class="btn btn-danger btn-small" data-action="delete-template" data-id="${escapeHtml(t.id)}">${tr("Delete")}</button>
           </div>`;
         }).join("");
       }

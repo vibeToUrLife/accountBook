@@ -62,11 +62,11 @@ export function createRecordList(ctx) {
   /**
    * One record as a line that opens it. `dated`: with its day, for a list that isn't grouped.
    * `alike`: all of one category, so the note says more than the category's name. `wallets`:
-   * whether to name the wallet it is in.
+   * whether to name the wallet it is in. In a shared book it also says who added it.
    */
   function recordRow(tx, { dated = false, alike = false, wallets = !dated } = {}) {
     if (tx.transfer) return transferRow(tx);
-    const wallet = wallets && ctx.walletName(tx);
+    const more = [ctx.addedBy(tx), wallets && ctx.walletName(tx)].filter(Boolean).join(" · ");
     const tags = Array.isArray(tx.tags) ? tx.tags : [];
     const photos = Number(tx.receiptCount) || 0;
     const note = escapeHtml(tx.note || "");
@@ -76,7 +76,7 @@ export function createRecordList(ctx) {
       ${alike ? "" : `<i class="cat-dot" style="background:${categoryColor(tx.categoryId)}"></i>`}
       <span class="rec-text">${text}${tags.map((tag) => ` <span class="tag-chip">${escapeHtml(tag)}</span>`).join("")}</span>
       ${photos ? `<span class="rec-photos" title="${t("Photos")}">${icon("paperclip", "icon-sm")}${photos > 1 ? photos : ""}</span>` : ""}
-      <span class="rec-side">${signed(tx)}${dated ? `<span class="rec-date">${escapeHtml(dayName(tx.dateISO))}</span>` : ""}${wallet ? `<span class="rec-date rec-wallet">${escapeHtml(wallet)}</span>` : ""}</span>
+      <span class="rec-side">${signed(tx)}${dated ? `<span class="rec-date">${escapeHtml(dayName(tx.dateISO))}</span>` : ""}${more ? `<span class="rec-date rec-more">${escapeHtml(more)}</span>` : ""}</span>
     </button>`;
   }
 

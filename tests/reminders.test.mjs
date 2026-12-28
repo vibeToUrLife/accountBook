@@ -4,6 +4,7 @@ import { dateIn, dueIn, hello, remindAll, reminder, takeTurn, windowOf } from ".
 
 const today = "2026-11-02";
 const noon = Date.parse("2026-11-02T01:20:00Z"); // 9:20 in Malaysia
+const inBook = (symbol, items) => items.map((item) => ({ ...item, symbol, book: "a" }));
 const sub = (name, amount, nextRenewal, extra = {}) => ({ name, amount, nextRenewal, status: "active", ...extra });
 const debt = (person, amount, dueDate, extra = {}) => ({ person, amount, dueDate, direction: "i_owe", status: "outstanding", ...extra });
 
@@ -82,14 +83,14 @@ test("what is paid, settled, cancelled or has no date is left out", () => {
 
 test("the message: one day in the title, several in the text", () => {
   const items = dueIn({ subscriptions: [sub("Unifi", 139, today), sub("Netflix", 54.9, "2026-11-03")], debts: [debt("Ali", 200, "2026-11-04", { direction: "owed_to_me" }), debt("Mei", 30.5, "2026-11-01")] });
-  const zh = reminder(items, { lang: "zh", symbol: "RM", today });
+  const zh = reminder(inBook("RM", items), { lang: "zh", today });
   assert.equal(zh.title, "4 笔快到期");
   assert.equal(zh.body, "昨天：还 Mei RM30.50\n今天：Unifi RM139.00\n明天：Netflix RM54.90\n后天：Ali 该还你 RM200.00");
   assert.equal(zh.navigate, "https://accbook.vercel.app/?view=dashboard");
-  const en = reminder(items, { lang: "en", symbol: "$", today });
+  const en = reminder(inBook("$", items), { lang: "en", today });
   assert.equal(en.title, "4 things are due soon");
   assert.equal(en.body, "Yesterday: Pay Mei $30.50\nToday: Unifi $139.00\nTomorrow: Netflix $54.90\nIn 2 days (4 Nov): Ali owes you $200.00");
-  const one = (date, lang = "en") => reminder(dueIn({ subscriptions: [sub("Netflix", 55, date)], debts: [] }), { lang, symbol: "RM", today });
+  const one = (date, lang = "en") => reminder(inBook("RM", dueIn({ subscriptions: [sub("Netflix", 55, date)], debts: [] })), { lang, today });
   assert.deepEqual([one(today), one("2026-11-03"), one("2026-11-05"), one("2026-11-01"), one("2026-10-30")].map((m) => m.title), ["Due today", "Due tomorrow", "Due in 3 days (5 Nov)", "Was due yesterday", "Was due 3 days ago"]);
   assert.equal(one(today).body, "Netflix RM55.00");
   assert.equal(one(today).navigate, "https://accbook.vercel.app/?view=subscriptions");
@@ -97,14 +98,14 @@ test("the message: one day in the title, several in the text", () => {
 });
 
 test("a message stays short, whatever the names are", () => {
-  const items = dueIn({ subscriptions: Array.from({ length: 9 }, (_, i) => sub(i ? `${i}${"长".repeat(500)}` : { odd: true }, "12.345", today)), debts: [] });
-  const { body } = reminder(items, { lang: "zh", symbol: "RM", today });
+  const items = inBook("RM", dueIn({ subscriptions: Array.from({ length: 9 }, (_, i) => sub(i ? `${i}${"长".repeat(500)}` : { odd: true }, "12.345", today)), debts: [] }));
+  const { body } = reminder(items, { lang: "zh", today });
   assert.equal(body.split("\n").length, 7);
   assert.match(body, /^\? RM12\.35\n1长+ RM12\.35\n/);
   assert.match(body, /还有 3 笔$/);
-  assert.ok(Buffer.byteLength(JSON.stringify(reminder(items, { lang: "zh", symbol: "RM", today }))) < 2000);
+  assert.ok(Buffer.byteLength(JSON.stringify(reminder(items, { lang: "zh", today, book: "x".repeat(128) }))) < 2000);
   assert.equal(hello("zh").title, "提醒已打开");
-  assert.notEqual(hello("zh").tag, reminder(items, { lang: "zh", symbol: "RM", today }).tag, "a test doesn't take the place of a reminder");
+  assert.notEqual(hello("zh").tag, reminder(items, { lang: "zh", today }).tag, "a test doesn't take the place of a reminder");
   assert.equal(hello("xx").title, "Reminders are on");
 });
 
@@ -129,12 +130,28 @@ test("a phone that is gone is forgotten; one that couldn't be reached hears of i
   assert.deepEqual((await run(docs, { now: noon + 86400000 })).sent, [["off", "昨天到期", "Netflix 55.00"]]);
 });
 
-test("a shared book: everybody in it is told, nobody who was taken out", async () => {
+test("a shared book: everybody in it is told, besides what is due in their own; nobody who was taken out", async () => {
   const docs = {
-    "devices/a": phone(), "devices/b": phone({ uid: "b" }), "devices/c": phone({ uid: "c" }), "devices/own": phone({ uid: "c", book: "c" }),
-    "users/a/members/b": { name: "Bob" }, "users/a/debts/x": debt("Ali", 5, today), "users/c/debts/y": debt("Mei", 7, today),
+    "devices/a": phone(), "devices/b": phone({ uid: "b", book: "b" }), "devices/c": phone({ uid: "c", book: "c" }),
+    "users/a/members/b": { name: "Bob" }, "users/b/books/a": { name: "Ann" }, "users/c/books/a": { name: "Ann" }, "users/c/books/c": { name: "me" },
+    "users/a/debts/x": debt("Ali", 5, today), "users/a/settings/preferences": { currencySymbol: "RM" },
+    "users/b/debts/z": debt("Tom", 9, "2026-11-03"), "users/b/settings/preferences": { currencySymbol: "S$" }, "users/c/debts/y": debt("Mei", 7, today),
   };
-  assert.deepEqual((await run(docs)).sent.map(([id, , body]) => [id, body]).sort(), [["a", "还 Ali 5.00"], ["b", "还 Ali 5.00"], ["own", "还 Mei 7.00"]]);
+  const { sent, db } = await run(docs);
+  assert.deepEqual(sent.map(([id, , body]) => [id, body]).sort(), [["a", "还 Ali RM5.00"], ["b", "今天：还 Ali RM5.00\n明天：还 Tom S$9.00"], ["c", "还 Mei 7.00"]]);
+  assert.equal(new Set(db.reads).size, db.reads.length, "each book is read once");
+});
+
+test("a tap opens the book that a reminder is about, for who has several", async () => {
+  const docs = { "devices/b": phone({ uid: "b", book: "b" }), "users/a/members/b": { name: "Bob" }, "users/b/books/a": { name: "Ann" }, "users/a/debts/x": debt("Ali", 5, today) };
+  const opened = async () => { const to = []; await remindAll({ db: fakeDb(structuredClone(docs)), send: async (_, { navigate }) => { to.push(navigate); return "sent"; }, now: noon }); return to; };
+  assert.deepEqual(await opened(), ["https://accbook.vercel.app/?view=debts&book=a"]);
+  docs["users/b/debts/z"] = debt("Tom", 9, today);
+  assert.deepEqual(await opened(), ["https://accbook.vercel.app/?view=debts"], "in two of them: the app as it was left");
+  delete docs["users/a/debts/x"];
+  assert.deepEqual(await opened(), ["https://accbook.vercel.app/?view=debts&book=b"]);
+  delete docs["users/a/members/b"];
+  assert.deepEqual(await opened(), ["https://accbook.vercel.app/?view=debts"]);
 });
 
 test("a book that can't be read doesn't keep the others from their reminders", async () => {
@@ -142,7 +159,17 @@ test("a book that can't be read doesn't keep the others from their reminders", a
   const db = fakeDb(docs), between = db.between, sent = [], reports = [];
   db.between = async (parent, ...rest) => { if (parent === "users/a") throw new Error("Firestore: UNAVAILABLE"); return between(parent, ...rest); };
   const result = await remindAll({ db, send: async ({ id }) => { sent.push(id); return "sent"; }, now: noon, report: (text) => reports.push(text) });
-  assert.deepEqual([sent, result.failed, reports], [["b"], 1, ["Reminders of a book: Firestore: UNAVAILABLE"]]);
+  assert.deepEqual([sent, result.failed, reports], [["b"], 1, ["Reminder not sent: Firestore: UNAVAILABLE"]]);
+});
+
+test("many phones, a few of them at a time", async () => {
+  const docs = {};
+  for (let i = 0; i < 95; i++) { docs[`devices/d${i}`] = phone({ uid: `u${i}`, book: `u${i}` }); docs[`users/u${i}/debts/x`] = debt(`p${i}`, 5, today); }
+  const db = fakeDb(docs);
+  let [now, most] = [0, 0];
+  const send = async () => { most = Math.max(most, ++now); await new Promise((resolve) => setTimeout(resolve, 1)); now--; return "sent"; };
+  assert.deepEqual(await remindAll({ db, send, now: noon }), { phones: 95, sent: 95, gone: 0, failed: 0 });
+  assert.equal(most, 10);
 });
 
 test("they go out once a day, however often they are asked for", async () => {

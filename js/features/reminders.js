@@ -1,6 +1,7 @@
 // Reminders of what is due. The server sends them every morning (api/remind.mjs), so the app
-// needn't be open. Where to is in the list `devices`: the address for messages that this
-// phone's browser gave it, the language, the time zone, and how early to remind.
+// needn't be open, for all books that one uses. Where to is in the list `devices`: the address
+// for messages that this phone's browser gave it, the language, the time zone, and how early
+// to remind.
 import { t, getLang, locale } from "../i18n.js?v=13";
 import { readSetting, saveSetting } from "../../utils.js?v=13";
 import { asChoice } from "../choice.js?v=1";
@@ -40,7 +41,7 @@ export function createReminders(ctx) {
     mine = changes && { ...mine, ...changes };
     saveSetting(MINE_KEY, mine && JSON.stringify(mine));
   }
-  const device = () => doc(ctx.userCollections(ctx.uid).devices, mine.id);
+  const device = () => doc(ctx.userCollections(ctx.me).devices, mine.id);
 
   /** Whether the server is set up, and the key that this phone has to know it by. */
   async function askServer() {
@@ -64,14 +65,14 @@ export function createReminders(ctx) {
     const sent = { ...mine.sent, ...changes };
     if (JSON.stringify(sent) === JSON.stringify(mine.sent)) return;
     keep({ sent });
-    ctx.saveInBackground(setDoc(device(), { uid: ctx.uid, ...sent, updatedAt: serverTimestamp() }, { merge: true }));
+    ctx.saveInBackground(setDoc(device(), { uid: ctx.me, ...sent, updatedAt: serverTimestamp() }, { merge: true }));
   }
 
   /** Registers the address of this phone, a new one if `fresh`. */
   async function register(fresh) {
     const { endpoint, keys: { p256dh, auth } } = (await address(fresh || mine.key !== server.key)).toJSON();
     keep({ key: server.key });
-    tell({ book: ctx.uid, endpoint, p256dh, auth, lang: getLang(), zone: zone(), days: Number(days.value) });
+    tell({ book: ctx.me, endpoint, p256dh, auth, lang: getLang(), zone: zone(), days: Number(days.value) });
   }
 
   /** Gives the address up, so that nothing arrives any more. The server then forgets the phone, too. */
@@ -103,7 +104,7 @@ export function createReminders(ctx) {
     // First of all: an iPhone only asks while the tap is being handled.
     if ((await Notification.requestPermission()) !== "granted") return;
     await askServer();
-    keep({ uid: ctx.uid, id: mine?.id ?? randomId(), checkedAt: Date.now() });
+    keep({ uid: ctx.me, id: mine?.id ?? randomId(), checkedAt: Date.now() });
     try {
       await register(true);
     } catch (err) {
@@ -180,7 +181,7 @@ export function createReminders(ctx) {
 
   function start() {
     mine = read(MINE_KEY);
-    if (mine?.uid !== ctx.uid) mine = null;
+    if (mine?.uid !== ctx.me) mine = null;
     render();
     look().catch(() => {}).then(render);
   }

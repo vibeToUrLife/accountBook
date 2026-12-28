@@ -80,12 +80,14 @@ export function createDraft(ctx, receipts) {
     ctx.checkForm();
   }
 
-  /** On signing out: nothing of the account stays in a form. */
+  /** On signing out: nothing of the account stays in a form, in none of the books it uses. */
   function forget() {
-    if (!key) return;
-    saveSetting(key, null);
-    saveSetting(`${key}.photos`, null);
     key = null;
+    try {
+      for (const name of Object.keys(localStorage)) if (name.startsWith("accountBook.draft.")) localStorage.removeItem(name);
+    } catch {
+      // storage is blocked: there is nothing
+    }
   }
 
   return { start, keep, forget, get categoryId() { return categoryId; } };

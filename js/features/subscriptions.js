@@ -84,10 +84,10 @@ export function createSubscriptions(ctx) {
         <div class="debt-actions">
           ${cancelled
             ? `<span class="debt-settled-tag">${t("Cancelled")}</span>
-               <button class="btn btn-secondary btn-small" type="button" data-action="reactivate-sub" data-id="${s.id}">${t("Reactivate")}</button>`
-            : `<button ${payAttrs} type="button" data-action="pay-sub" data-id="${s.id}">${escapeHtml(t("Pay & Record"))}</button>
-               <button class="btn btn-secondary btn-small" type="button" data-action="cancel-sub" data-id="${s.id}">${t("Cancel subscription")}</button>`}
-          <button class="btn btn-danger btn-small" type="button" data-action="delete-sub" data-id="${s.id}">${t("Delete")}</button>
+               <button class="btn btn-secondary btn-small" type="button" data-action="reactivate-sub" data-id="${escapeHtml(s.id)}">${t("Reactivate")}</button>`
+            : `<button ${payAttrs} type="button" data-action="pay-sub" data-id="${escapeHtml(s.id)}">${escapeHtml(t("Pay & Record"))}</button>
+               <button class="btn btn-secondary btn-small" type="button" data-action="cancel-sub" data-id="${escapeHtml(s.id)}">${t("Cancel subscription")}</button>`}
+          <button class="btn btn-danger btn-small" type="button" data-action="delete-sub" data-id="${escapeHtml(s.id)}">${t("Delete")}</button>
         </div>
       </div>`;
     }).join("");
@@ -157,6 +157,7 @@ export function createSubscriptions(ctx) {
       tags: [],
       dateISO: renewal, // the day it was charged, also when recorded days later
       ...(walletId === undefined ? {} : { walletId }),
+      ...ctx.author(),
       createdAt: serverTimestamp(),
     });
     writes.update(subRef(subId), {

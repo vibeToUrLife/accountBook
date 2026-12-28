@@ -36,6 +36,7 @@ import {
 } from "./utils.js?v=13";
 
 import { asChoice } from "./js/choice.js?v=1";
+import { cleaned } from "./js/clean.js?v=1";
 import { createRecordList } from "./js/features/record-list.js?v=1";
 import { createRecordsPage } from "./js/features/records-page.js?v=1";
 import { createCategoryPicker } from "./js/features/category-picker.js?v=1";
@@ -44,6 +45,7 @@ import { createWallets } from "./js/features/wallets.js?v=1";
 import { createStatistics } from "./js/features/statistics.js?v=1";
 import { createOverview } from "./js/features/overview.js?v=1";
 import { createReminders } from "./js/features/reminders.js?v=1";
+import { createSharing } from "./js/features/sharing.js?v=1";
 import { createDebts } from "./js/features/debts.js?v=13";
 import { createSubscriptions } from "./js/features/subscriptions.js?v=13";
 import { createGoals } from "./js/features/goals.js?v=14";
@@ -59,7 +61,7 @@ import { periodOf } from "./js/totals.js?v=4";
 import { t, initLang, getLang, setLang, setText, translateDom } from "./js/i18n.js?v=13";
 import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=9";
 import { readReceipt } from "./js/receipt-text.js?v=2";
-import { createFollowRecords } from "./js/follow-records.js?v=1";
+import { createFollowRecords } from "./js/follow-records.js?v=2";
 import { isIosHomeScreenApp } from "./js/google-signin.js?v=1";
 
 const firestore = firestoreApi();
@@ -149,6 +151,7 @@ const els = {
   editTxPhotosBtn: document.getElementById("editTxPhotosBtn"),
   editTxPhotoCount: document.getElementById("editTxPhotoCount"),
   editTxDeleteBtn: document.getElementById("editTxDeleteBtn"),
+  editTxBy: document.getElementById("editTxBy"),
   closeEditModal: document.getElementById("closeEditModal"),
 
   autoCategorySuggestion: document.getElementById("autoCategorySuggestion"),
@@ -256,7 +259,10 @@ function categoryColor(id) {
 }
 
 // In-memory state
-let uid = null;
+let me = null; // the account that is signed in
+let myName = ""; // what it is called, or the first part of its email address
+let uid = null; // whose book is on the screen: one's own, or one that is shared (js/features/sharing.js)
+let askedBook = null; // the one that the app was opened for, by a reminder
 
 /** @type {Array<{id:string,name:string,budget:number,createdAt:any}>} */
 let categories = [];
@@ -280,6 +286,8 @@ const ctx = {
   get wallets() { return wallets; },
   get transfers() { return transfers; },
   get uid() { return uid; },
+  get me() { return me; },
+  get myName() { return myName; },
   get currencySymbol() { return currencySymbol; },
   get lastUsedCategoryId() { return lastUsedCategoryId; },
   els,
@@ -301,6 +309,9 @@ const ctx = {
   deleteWithUndo,
   saveFile,
   recordOf,
+  author: () => sharing.author(),
+  addedBy: (tx) => sharing.addedBy(tx),
+  people: () => sharing.people(),
   saveTransaction,
   openEditModal,
   showFormError,
@@ -320,6 +331,9 @@ const ctx = {
   stillLoading,
   userCollections,
   allChangesSent,
+  photosSaved,
+  startOver,
+  dialogOnTop: () => dialogOnTop(),
   firestore,
   get refresh() { return renderAll; },
 };
@@ -338,6 +352,7 @@ const recurring = createRecurring(ctx);
 const { renderRecurringRules, addRecurringRule, deleteRecurringRule, runDueRecurring } = recurring;
 const { renderUpcoming } = createUpcoming(ctx);
 const reminders = createReminders(ctx);
+const sharing = createSharing(ctx);
 const { recordRow, recordList } = createRecordList(ctx);
 const recordsPage = createRecordsPage(ctx, { recordList });
 const budgets = createBudgets(ctx, { recordList });
@@ -393,7 +408,7 @@ function setAuthStatus(text) {
 // One at a time, for five seconds. While a form is open the toast would lie over its
 // buttons, so it hides with its clock stopped, and comes back when the form closes.
 const UNDO_MS = 5000;
-const FORM_DIALOGS = ["editTxModal", "categoryModal", "walletFormModal", "transferModal", "importModal", "receiptModal", "receiptViewerModal"];
+const FORM_DIALOGS = ["editTxModal", "categoryModal", "walletFormModal", "transferModal", "importModal", "sharingModal", "receiptModal", "receiptViewerModal"];
 let undoToast = null; // { message, onUndo, onExpire, left, since, timer }
 const undoQueue = []; // toasts the app raised by itself, waiting for their turn
 
@@ -707,7 +722,7 @@ const PAGES = {
   recurring: () => renderRecurringRules(),
   debts: () => renderDebts(),
   subscriptions: () => renderSubscriptions(),
-  settings: () => reminders.render(),
+  settings: () => { reminders.render(); sharing.render(); },
 };
 const drawPage = () => PAGES[document.body.dataset.view]?.();
 
@@ -844,19 +859,23 @@ function listen(list, target, onData, follow = onSnapshot) {
     // No news: still waiting for the server, or it only confirmed what is here already.
     if (waiting ? !arrived(list) && !any : snap.docs && !snap.docChanges().length) return;
     onData(snap);
-  }, (err) => {
-    setAppError(() => friendlyDbError(err));
+  }, async (err) => {
     signalAppReady(); // nothing more to wait for behind the launch screen
-    if (err.code === "permission-denied") refused = err;
-    else setTimeout(listen, LISTEN_AGAIN_MS, list, target, onData, follow);
+    if (err.code !== "permission-denied") setTimeout(listen, LISTEN_AGAIN_MS, list, target, onData, follow);
+    else if (await sharing.takenOut()) return; // of somebody else's book: one's own opens instead
+    else refused = err;
+    setAppError(() => friendlyDbError(err));
   });
 }
+
+/** The items in the snapshot of a list. */
+const items = (list, { docs }) => docs.map((d) => cleaned(list, d.id, d.data()));
 
 /** The records in a snapshot, the last added first. */
 function lastAddedFirst(docs) {
   const rows = [];
   for (const d of docs) {
-    const tx = { id: d.id, ...d.data() };
+    const tx = cleaned("transactions", d.id, d.data());
     if (tx.createdAt === undefined) continue; // not a record of the app's
     // null: added a moment ago or offline, so the server hasn't set the time yet.
     const at = tx.createdAt ?? d.get("createdAt", { serverTimestamps: "estimate" });
@@ -866,7 +885,7 @@ function lastAddedFirst(docs) {
 }
 
 function startListenersForUser(userId) {
-  const { categories: categoriesCol, transactions: txCol, settings: settingsCol, savingsGoals: goalsCol, targets: targetsCol, recurring: recurringCol, templates: templatesCol, debts: debtsCol, subscriptions: subsCol, wallets: walletsCol, transfers: transfersCol } = userCollections(userId);
+  const { categories: categoriesCol, transactions: txCol, settings: settingsCol, savingsGoals: goalsCol, targets: targetsCol, recurring: recurringCol, templates: templatesCol, debts: debtsCol, subscriptions: subsCol, wallets: walletsCol, transfers: transfersCol, members: membersCol } = userCollections(userId);
   try {
     listsSeen = JSON.parse(readSetting(LISTS_SEEN_KEY + userId)) || {};
   } catch {
@@ -884,21 +903,24 @@ function startListenersForUser(userId) {
     renderLists();
   });
 
+  listen("books", userCollections(me).books, sharing.onBooks);
+  listen("members", membersCol, sharing.onMembers);
+
   // Listen to savings goals
   listen("savingsGoals", query(goalsCol, orderBy("createdAt", "asc")), (snap) => {
-    savingsGoals = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    savingsGoals = items("savingsGoals", snap);
     renderSavingsGoals();
   });
 
   // Listen to life targets
   listen("targets", query(targetsCol, orderBy("createdAt", "asc")), (snap) => {
-    targets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    targets = items("targets", snap);
     renderTargets();
   });
 
   // Listen to debts / lending ledger
   listen("debts", query(debtsCol, orderBy("createdAt", "desc")), (snap) => {
-    debts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    debts = items("debts", snap);
     renderDebts();
     renderUpcoming();
     reminders.render();
@@ -906,7 +928,7 @@ function startListenersForUser(userId) {
 
   // Listen to subscriptions
   listen("subscriptions", query(subsCol, orderBy("createdAt", "desc")), (snap) => {
-    subscriptions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    subscriptions = items("subscriptions", snap);
     renderSubscriptions();
     renderUpcoming();
     reminders.render();
@@ -914,7 +936,7 @@ function startListenersForUser(userId) {
 
   // Listen to recurring rules
   listen("recurring", query(recurringCol, orderBy("createdAt", "asc")), (snap) => {
-    recurringRules = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    recurringRules = items("recurring", snap);
     renderRecurringRules();
     renderUpcoming();
     recurring.autoRun();
@@ -922,24 +944,24 @@ function startListenersForUser(userId) {
 
   // Listen to quick templates
   listen("templates", query(templatesCol, orderBy("createdAt", "asc")), (snap) => {
-    templates = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    templates = items("templates", snap);
     renderTemplates();
   });
 
   // Before the categories: Add Record needs both.
   listen("wallets", query(walletsCol, orderBy("createdAt", "asc")), (snap) => {
-    wallets = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    wallets = items("wallets", snap);
     renderAll();
     renderLists();
   });
 
   listen("transfers", query(transfersCol, orderBy("createdAt", "desc")), (snap) => {
-    transfers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    transfers = items("transfers", snap);
     renderAll();
   });
 
   listen("categories", query(categoriesCol, orderBy("createdAt", "asc")), (snap) => {
-    categories = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    categories = items("categories", snap);
     renderAll();
     renderLists();
     // Add Record is complete now, so the app can be opened (queued after renderAll's
@@ -971,7 +993,9 @@ function startListenersForUser(userId) {
 }
 
 function setSignedInUi(user) {
-  uid = user.uid;
+  me = user.uid;
+  myName = normalizeText(user.displayName || user.email?.split("@")[0] || "").slice(0, 40);
+  uid = sharing.begin(me, askedBook);
   els.authCard.hidden = true;
   els.appContent.hidden = false;
   els.signOutBtn.disabled = els.menuSignOutBtn.disabled = false;
@@ -981,14 +1005,15 @@ function setSignedInUi(user) {
   startListenersForUser(uid);
   draft.start();
   reminders.start();
+  sharing.start();
   flushReceiptPurges();
 }
 
-// Signed out, or another account signed in: a new page, so that nothing of the account
-// before is left on screen, in a form or in memory. Hidden until that page is there.
-function startOver() {
+// Signed out, another account signed in, or another book opened: a new page, so that nothing
+// of the one before is left on screen, in a form or in memory. Hidden until that page is there.
+function startOver(view) {
   document.documentElement.classList.add("leaving");
-  location.replace(location.pathname);
+  location.replace(location.pathname + (view ? `?view=${view}` : ""));
 }
 
 function friendlyAuthError(err) {
@@ -1071,10 +1096,13 @@ function rememberCategory(categoryId) {
   saveSetting(LAST_CATEGORY_KEY, categoryId);
 }
 
-// Photos of saved records that are still being made smaller. Signing out waits for them.
+// Photos of saved records that are still being made smaller. Leaving the page waits for them.
 let photosAdded = Promise.resolve();
 function photosOnTheirWay(added) {
   photosAdded = Promise.all([photosAdded, added]);
+}
+function photosSaved() {
+  return Promise.race([photosAdded.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 10000))]);
 }
 
 /** A record as it is saved. Without wallets there is no `walletId`; "" is in none of them. */
@@ -1089,6 +1117,7 @@ function recordOf({ categoryId, type, amount, note = "", tags = [], dateISO, wal
     tags,
     dateISO,
     ...(walletId === undefined ? {} : { walletId }),
+    ...sharing.author(),
     receiptCount: 0, // goes up with each photo
   };
 }
@@ -1206,6 +1235,8 @@ function openEditModal(id) {
   els.editTxDate.value = tx.dateISO || todayISO();
   editTxWallet.pick(tx.walletId);
   editTxWallet.fill();
+  const by = sharing.addedBy(tx);
+  showMessage(els.editTxBy, by ? () => t("Added by {name}", { name: by }) : undefined);
   editFormStart = readEditForm();
   showFormError(undefined, els.editTxError);
 
@@ -1678,9 +1709,12 @@ async function saveFile(name, type, content) {
   setTimeout(() => URL.revokeObjectURL(url), 60000); // Safari reads it only after the click
 }
 
+/** Whether everything that a backup has is here. */
+const allHere = () => [...notArrived].every((list) => ["books", "members"].includes(list));
+
 function exportDataAsJson() {
   // What hasn't arrived yet would be missing from the file.
-  const problem = notArrived.size ? stillLoading : undefined;
+  const problem = allHere() ? undefined : stillLoading;
   showMessage(els.backupStatus);
   showMessage(els.backupError, problem);
   if (problem) return;
@@ -1717,9 +1751,9 @@ async function importDataFromJson(file) {
   }
   if (!parsed) return fail(() => t("This file isn't a backup of the Account Book."));
 
-  const ok = await showConfirmToast(t("Restore this backup? Its records replace the same records in your account; nothing else is deleted. Receipt photos aren't in a backup."), { confirmLabel: t("Restore"), danger: false });
+  const ok = await showConfirmToast(t("Restore this backup? Its records replace the same records in this book; nothing else is deleted. Receipt photos aren't in a backup."), { confirmLabel: t("Restore"), danger: false });
   if (!ok) return;
-  if (notArrived.size) return fail(stillLoading); // the account's own deposits are needed below
+  if (!allHere()) return fail(stillLoading); // the account's own deposits are needed below
 
   // Records keep their ids from the file, so they link to their categories again and a
   // second import overwrites instead of duplicating. What the file has replaces what is
@@ -1868,7 +1902,9 @@ function wireEvents() {
   }
   els.quickAddBtn.addEventListener("click", openAddRecord);
   // A reminder was tapped while the app is open (sw.js).
-  navigator.serviceWorker?.addEventListener("message", (e) => { if (isPage(e.data?.view) && !dialogOnTop()) openView(e.data.view); });
+  navigator.serviceWorker?.addEventListener("message", ({ data }) => {
+    if (isPage(data?.view) && !dialogOnTop() && !sharing.openAsked(data)) openView(data.view);
+  });
 
   // On a keyboard: N for a new record, / to search.
   document.addEventListener("keydown", (e) => {
@@ -1885,10 +1921,11 @@ function wireEvents() {
     }
   });
 
-  // Opened by a reminder: /?view=debts
-  const asked = new URLSearchParams(location.search).get("view");
-  if (asked) history.replaceState(null, "", location.pathname);
-  openView(isPage(asked) ? asked : "record");
+  // Opened by a reminder: /?view=debts, and &book= if it is about one of several books.
+  const asked = Object.fromEntries(new URLSearchParams(location.search));
+  if (asked.view) history.replaceState(null, "", location.pathname + location.hash);
+  openView(isPage(asked.view) ? asked.view : "record");
+  askedBook = asked.book;
 
   if (els.themeToggleBtn) {
     els.themeToggleBtn.addEventListener("click", () => {
@@ -1909,7 +1946,7 @@ function wireEvents() {
     setAppError();
     els.signOutBtn.disabled = els.menuSignOutBtn.disabled = true;
     try {
-      await Promise.race([photosAdded.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 10000))]);
+      await photosSaved();
       const sent = await allChangesSent(1500).catch(() => true);
       const leave = sent || (await showConfirmToast(
         t("Some changes haven't reached the server yet. If you sign out now, they are only sent once you sign in again on this device."),
@@ -1950,6 +1987,7 @@ function wireEvents() {
     if (row) openEditModal(row.dataset.id);
   });
   reminders.wire();
+  sharing.wire();
   recordsPage.wire();
   budgets.wire();
   walletsPage.wire();
@@ -1992,6 +2030,7 @@ function wireEvents() {
     ["walletFormModal", walletsPage.closeForm, "closeWalletForm"],
     ["transferModal", walletsPage.closeTransfer, "closeTransfer"],
     ["importModal", leaveImport, "closeImportModal"],
+    ["sharingModal", sharing.close, "closeSharingModal"],
   ]) {
     document.getElementById(button).addEventListener("click", close);
     document.getElementById(id).addEventListener("click", (e) => { if (e.target.id === id) close(); });
@@ -2356,6 +2395,7 @@ const DIALOGS = [ // what lies on top first
   ["transferModal", walletsPage.closeTransfer],
   ["walletFormModal", walletsPage.closeForm],
   ["importModal", leaveImport],
+  ["sharingModal", sharing.close],
   ["receiptModal", closeReceiptModal],
   ["dayDetailModal", statistics.closeDay],
   ["budgetRecordsModal", budgets.closeRecords],
@@ -2415,6 +2455,7 @@ function applyLanguage(lang) {
   receipts.renderPending();
   if (uid) {
     setAuthStatus(t("Signed in: {label}", { label: authUserLabel || t("Signed in") }));
+    sharing.render();
     renderAll();
     renderLists();
   } else if (authUserLabel === "") {
@@ -2518,12 +2559,13 @@ async function main() {
   startupStage("sign-in check");
 
   watchAuth((user) => {
-    if (uid) {
-      if (user?.uid !== uid) startOver();
+    if (me) {
+      if (user?.uid !== me) startOver();
       return;
     }
     if (!user) {
       reminders.signedOut();
+      sharing.signedOut();
       authUserLabel = "";
       setAuthStatus(t("Signed out"));
       els.authCard.hidden = false;

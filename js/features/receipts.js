@@ -2,13 +2,14 @@
 // dialog with a record's photos. Each photo is a document in the record's `receipts`
 // subcollection; the record itself carries only how many there are (`receiptCount`).
 import { t } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { photoUrl } from "../clean.js?v=1";
 
 // Photos per write: each is a few hundred KB at most, which keeps a write well under
 // Firestore's request size limit.
 const PER_WRITE = 8;
 
 export function createReceipts(ctx) {
-  const { icon, showConfirmToast, showFormError, saveInBackground, deletion, userCollections, firestore } = ctx;
+  const { icon, escapeHtml, showConfirmToast, showFormError, saveInBackground, deletion, userCollections, firestore } = ctx;
   const { collection, doc, getDocs, deleteDoc, updateDoc, onSnapshot, serverTimestamp, increment, batch, query, orderBy } = firestore;
 
   let pending = []; // on the Add Record form: { url, ready }, url null while it is made smaller
@@ -146,7 +147,7 @@ export function createReceipts(ctx) {
       query(photosOf(opened.tx), orderBy("createdAt", "asc")),
       { includeMetadataChanges: true },
       (snap) => {
-        opened.photos = snap.docs.map((d) => ({ id: d.id, dataUrl: d.data().dataUrl }));
+        opened.photos = snap.docs.map((d) => ({ id: d.id, dataUrl: photoUrl(d.data().dataUrl) }));
         opened.partial = snap.metadata.fromCache;
         renderViewer();
         if (counted || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
@@ -186,7 +187,7 @@ export function createReceipts(ctx) {
       ? photos.map((p) =>
         `<div class="receipt-thumb">
           <img src="${p.dataUrl}" alt="${t("Photo")}" data-action="view-receipt" />
-          <button type="button" class="receipt-thumb-remove" data-action="delete-receipt" data-id="${p.id}" title="${t("Delete")}" aria-label="${t("Delete")}">${icon("x", "icon-sm")}</button>
+          <button type="button" class="receipt-thumb-remove" data-action="delete-receipt" data-id="${escapeHtml(p.id)}" title="${t("Delete")}" aria-label="${t("Delete")}">${icon("x", "icon-sm")}</button>
         </div>`).join("")
       : missing || problem ? "" : `<div class="muted small">${t("No photos yet. Add some above.")}</div>`;
     if (viewer.shown !== html) grid.innerHTML = viewer.shown = html;

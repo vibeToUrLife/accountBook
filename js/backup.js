@@ -202,6 +202,7 @@ export function parseBackup(raw, { today, newId }) {
       ...fromBank(t),
     });
     if (ID_RE.test(t.recurringRuleId ?? "")) rec.data.recurringRuleId = t.recurringRuleId;
+    if (ID_RE.test(t.by ?? "")) Object.assign(rec.data, { by: t.by, byName: text(t.byName, 40) }); // in a shared book
     transactions.push(rec);
   }
 

@@ -136,16 +136,16 @@ export function createTargets(ctx) {
       </div>
       <div class="target-actions">
         <button class="target-check ${done ? "checked" : ""}" type="button"
-          data-action="toggle-target" data-id="${t.id}"
+          data-action="toggle-target" data-id="${escapeHtml(t.id)}"
           aria-label="${done ? tr("Mark as not achieved") : tr("Mark as achieved")}"
           title="${done ? tr("Mark as not achieved") : tr("Mark as achieved")}">
           ${done ? icon("check", "icon-sm") : ""}
         </button>
         <button class="btn btn-secondary btn-small" type="button"
-          data-action="edit-target" data-id="${t.id}"
+          data-action="edit-target" data-id="${escapeHtml(t.id)}"
           aria-label="${tr("Edit target")}" title="${tr("Edit")}">${icon("edit", "icon-sm")}</button>
         <button class="btn btn-danger btn-small" type="button"
-          data-action="delete-target" data-id="${t.id}">${tr("Delete")}</button>
+          data-action="delete-target" data-id="${escapeHtml(t.id)}">${tr("Delete")}</button>
       </div>
     </div>`;
   }
@@ -164,7 +164,7 @@ export function createTargets(ctx) {
       </div>
       <div class="target-actions">
         <button class="btn btn-small" type="button"
-          data-action="save-target" data-id="${t.id}">${tr("Save")}</button>
+          data-action="save-target" data-id="${escapeHtml(t.id)}">${tr("Save")}</button>
         <button class="btn btn-secondary btn-small" type="button"
           data-action="cancel-target">${tr("Cancel")}</button>
       </div>

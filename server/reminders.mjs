@@ -7,6 +7,7 @@ const MOST = 6; // of them in one message
 
 const addDays = (dateISO, days) => new Date(Date.parse(dateISO) + days * DAY).toISOString().slice(0, 10);
 const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
+const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 const isDate = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 
 /** The date at this moment where the phone is. */
@@ -39,7 +40,7 @@ export function dueIn({ subscriptions, debts }) {
   return [
     ...subscriptions.filter((s) => s.status !== "cancelled").map((s) => ({ kind: "subscription", name: s.name, amount: s.amount, date: s.nextRenewal })),
     ...debts.filter((d) => d.status !== "settled").map((d) => ({ kind: d.direction === "owed_to_me" ? "lent" : "borrowed", name: d.person, amount: d.amount, date: d.dueDate })),
-  ].filter((item) => isDate(item.date)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  ].filter((item) => isDate(item.date)).sort(byDate);
 }
 
 const TEXTS = {
@@ -68,16 +69,22 @@ const TEXTS = {
 };
 const textsIn = (lang) => TEXTS[lang] ?? TEXTS.en;
 /** `tag`: a message takes the place of one with the same that is still on the screen. */
-const message = (lang, { title, body }, tag, view) => ({ title, body, lang: lang === "zh" ? "zh-CN" : "en", dir: "ltr", tag, navigate: `${SITE}/?view=${view}` });
+const message = (lang, { title, body }, tag, view, book) => ({
+  title, body, lang: lang === "zh" ? "zh-CN" : "en", dir: "ltr", tag,
+  navigate: `${SITE}/?view=${view}${book ? `&book=${encodeURIComponent(book)}` : ""}`,
+});
 
 /** The message that reminders are switched on, to see that they arrive. */
 export const hello = (lang) => message(lang, textsIn(lang).hello, "hello", "settings");
 
-/** The message about these items of dueIn(), of which there is one at least. */
-export function reminder(items, { lang, symbol, today }) {
+/**
+ * The message about these items of dueIn(), of which there is one at least, each with the
+ * currency `symbol` of its book. `book`: the one to open, for somebody who has several.
+ */
+export function reminder(items, { lang, today, book }) {
   const texts = textsIn(lang);
   const short = (name) => (typeof name === "string" && name.trim() ? name.trim().slice(0, 40) : "?");
-  const what = ({ kind, name, amount }) => {
+  const what = ({ kind, name, amount, symbol = "" }) => {
     const money = `${symbol}${(Math.round((Number(amount) || 0) * 100) / 100).toFixed(2)}`;
     return kind === "subscription" ? `${short(name)} ${money}` : texts[kind](short(name), money);
   };
@@ -86,30 +93,55 @@ export function reminder(items, { lang, symbol, today }) {
   const lines = items.slice(0, MOST).map((item) => (sameDay ? what(item) : texts.line(day(item), what(item))));
   if (items.length > MOST) lines.push(texts.more(items.length - MOST));
   const kinds = new Set(items.map(({ kind }) => (kind === "subscription" ? "subscriptions" : "debts")));
-  return message(lang, { title: sameDay ? texts.dueOn(day(items[0])) : texts.several(items.length), body: lines.join("\n") }, "due", kinds.size > 1 ? "dashboard" : [...kinds][0]);
+  return message(lang, { title: sameDay ? texts.dueOn(day(items[0])) : texts.several(items.length), body: lines.join("\n") }, "due", kinds.size > 1 ? "dashboard" : [...kinds][0], book);
 }
 
 /**
- * Tells every phone what is due. `db`: see firestore.mjs; `send(phone, message)` is push() of
- * webpush.mjs. Returns how many phones there are and what became of the messages.
+ * Tells every phone what is due in the books of the account that is signed in on it. `db`: see
+ * firestore.mjs; `send(phone, message)` is push() of webpush.mjs. Returns how many phones
+ * there are and what became of the messages.
  */
 export async function remindAll({ db, send, now = Date.now(), report = console.error }) {
   const phones = await db.list("devices");
   const result = { phones: phones.length, sent: 0, gone: 0, failed: 0 };
-  const books = new Map();
-  for (const phone of phones) {
+  const isId = (id) => typeof id === "string" && id !== "" && !id.includes("/");
+  const waiting = phones.filter(({ uid }) => isId(uid)).map((phone) => {
     const today = dateIn(phone.zone, now);
-    if (typeof phone.book !== "string" || !phone.book || phone.told >= today) continue;
-    const wants = { phone, today, ...windowOf({ days: Number(phone.days) || 0, told: phone.told }, today) };
-    books.set(phone.book, [...(books.get(phone.book) ?? []), wants]);
-  }
+    return { phone, today, ...windowOf({ days: Number(phone.days) || 0, told: phone.told }, today) };
+  }).filter(({ phone, today }) => !(phone.told >= today));
+  // Each is read once, whoever is waiting for it. All look at the same days.
+  const [from, to] = [waiting.map((w) => w.from).sort()[0], waiting.map((w) => w.to).sort().at(-1)];
+  const once = (read) => {
+    const known = new Map();
+    return (id) => known.get(id) ?? known.set(id, read(id)).get(id);
+  };
 
-  async function tell({ phone, today, from, to, after }, items, symbol) {
-    const due = items.filter(({ date }) => (date > today ? date > after && date <= to : date >= from));
+  /** One's own book, and those of others that one is in: somebody who was taken out hears nothing any more. */
+  const booksOf = once(async (uid) => {
+    const others = (await db.list(`users/${uid}/books`)).map(({ id }) => id).filter((id) => id !== uid);
+    const members = await Promise.all(others.map((book) => db.get(`users/${book}/members/${uid}`)));
+    return [uid, ...others.filter((_, i) => members[i])];
+  });
+
+  const dueInBook = once(async (book) => {
+    const [subscriptions, debts] = await Promise.all([
+      db.between(`users/${book}`, "subscriptions", "nextRenewal", from, to),
+      db.between(`users/${book}`, "debts", "dueDate", from, to),
+    ]);
+    const items = dueIn({ subscriptions, debts });
+    if (!items.length) return [];
+    const settings = await db.get(`users/${book}/settings/preferences`);
+    const symbol = typeof settings?.currencySymbol === "string" ? settings.currencySymbol.slice(0, 5) : "";
+    return items.map((item) => ({ ...item, book, symbol }));
+  });
+
+  async function tell({ phone, today, from, to, after }) {
+    const books = await booksOf(phone.uid);
+    const due = (await Promise.all(books.map(dueInBook))).flat()
+      .filter(({ date }) => (date > today ? date > after && date <= to : date >= from)).sort(byDate);
     if (!due.length) return;
-    // Somebody who was taken out of the book hears nothing of it any more.
-    if (phone.uid !== phone.book && !(await db.get(`users/${phone.book}/members/${phone.uid}`))) return;
-    const outcome = await send(phone, reminder(due, { lang: phone.lang, symbol, today }));
+    const [{ book }] = due;
+    const outcome = await send(phone, reminder(due, { lang: phone.lang, today, book: books.length > 1 && due.every((item) => item.book === book) ? book : undefined }));
     if (outcome === "sent") {
       result.sent++;
       await db.set(`devices/${phone.id}`, { told: today }, { exists: true });
@@ -117,28 +149,22 @@ export async function remindAll({ db, send, now = Date.now(), report = console.e
       result.gone++;
       await db.remove(`devices/${phone.id}`);
     } else {
-      result.failed++;
-      report(`Reminder not sent: ${outcome}`);
+      throw new Error(outcome);
     }
   }
 
-  for (const [book, waiting] of books) {
-    try {
-      const [from, to] = [waiting.map((w) => w.from).sort()[0], waiting.map((w) => w.to).sort().at(-1)];
-      const [subscriptions, debts] = await Promise.all([
-        db.between(`users/${book}`, "subscriptions", "nextRenewal", from, to),
-        db.between(`users/${book}`, "debts", "dueDate", from, to),
-      ]);
-      const items = dueIn({ subscriptions, debts });
-      if (!items.length) continue;
-      const settings = await db.get(`users/${book}/settings/preferences`);
-      const symbol = typeof settings?.currencySymbol === "string" ? settings.currencySymbol.slice(0, 5) : "";
-      await Promise.all(waiting.map((wants) => tell(wants, items, symbol)));
-    } catch (err) {
-      result.failed++;
-      report(`Reminders of a book: ${err.message}`); // the others are still told
+  // Several at a time; one that fails doesn't keep the others from their reminders.
+  const next = waiting.values();
+  await Promise.all(Array.from({ length: 10 }, async () => {
+    for (const wants of next) {
+      try {
+        await tell(wants);
+      } catch (err) {
+        result.failed++;
+        report(`Reminder not sent: ${err.message}`);
+      }
     }
-  }
+  }));
   return result;
 }
 
