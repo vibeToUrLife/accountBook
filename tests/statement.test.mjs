@@ -128,6 +128,15 @@ test("an e-wallet's history, with the date in the middle of what is said", () =>
   assert.deepEqual(lines(read), ["2024-10-29 -8.00 KFC KLCC", "2024-10-30 +50.00 Quick Reload via GO+", "2024-10-31 -12.50 TEALIVE SS15"]);
 });
 
+test("a row whose columns nearly touch, so that it comes in one piece, is cut where the columns start", () => {
+  const names = [60, [30, "Date"], [75, "Status"], [113, "Transaction Type"], [200, "Reference"], [283, "Description"], [430, "Amount (RM)"], [500, "Wallet Balance"]];
+  const read = pdf(page(names,
+    [80, [30, "8/10/24"], [75, "Success DuitNow Receive"], [200, "0110171234567890 LIM MEE LING"], [430, "RM5.00"], [500, "RM55.00"]],
+    [100, [30, "7/10/24"], [75, "Success"], [113, "Payment"], [200, "202410071234"], [283, "KFC KLCC"], [430, "RM10.00"], [500, "RM50.00"]],
+    [120, [30, "6/10/24"], [75, "Success"], [113, "Payment"], [200, "202410061234"], [283, "TEALIVE SS15"], [430, "RM12.00"], [500, "RM60.00"]]));
+  assert.deepEqual(lines(read), ["2024-10-06 -12.00 TEALIVE SS15", "2024-10-07 -10.00 KFC KLCC", "2024-10-08 +5.00 LIM MEE LING"]);
+});
+
 test("two accounts in one file are told apart", () => {
   const names = (y) => [y, [40, "Date"], [120, "Description"], [300, "Debit"], [380, "Credit"], [460, "Balance"]];
   const read = pdf(page(names(100), [115, [40, "01/10/2024"], [120, "KFC"], [330, ">12.50"], [500, ">87.50"]], [130, [40, "02/10/2024"], [120, "GRAB"], [330, ">7.50"], [500, ">80.00"]],
