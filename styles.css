@@ -1222,9 +1222,11 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
    ============================================================ */
 .recurring-list { display: flex; flex-direction: column; gap: 8px; }
 .recurring-card { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 13px; box-shadow: var(--shadow-sm); }
-.recurring-info { flex: 1; }
+.recurring-info { flex: 1; min-width: 0; }
 .recurring-info .recurring-name { font-weight: 700; }
 .recurring-info .recurring-detail { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.card-wallet { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-top: 6px; color: var(--muted); }
+.card-wallet select { width: auto; min-width: 0; max-width: 100%; min-height: 36px; padding: 4px 10px; font-size: 13px; }
 
 /* ============================================================
    DEBTS / LENDING
@@ -1378,7 +1380,7 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
   .goal-card-header { flex-direction: column; align-items: flex-start; gap: 2px; }
   .goal-actions .btn { min-height: 44px; flex: 1; }
 
-  .recurring-card { flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 12px; }
+  .recurring-card { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 12px; }
   .recurring-card .btn { width: 100%; text-align: center; min-height: 44px; }
 
   #currencySymbolInput { max-width: 100% !important; }
@@ -1460,6 +1462,7 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
 @media (max-width: 979px) {
   .stack-compact input,
   .stack-compact select,
+  .card-wallet select,
   .target-edit-input { font-size: 16px; }
 }
 

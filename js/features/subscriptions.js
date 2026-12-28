@@ -2,7 +2,7 @@
 // expense and rolls the renewal date forward one cycle). Receives the shared
 // `ctx` from the core; reads live state via ctx.* and writes through Firestore.
 import { t } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { daysBetween, isRealDate, doubleTapGuard } from "../../utils.js?v=14";
+import { daysBetween, isRealDate, doubleTapGuard, fillBox } from "../../utils.js?v=14";
 
 /**
  * The renewal one cycle after `dateISO` (YYYY-MM-DD, local time). The day of
@@ -52,12 +52,12 @@ export function createSubscriptions(ctx) {
 
     const visible = showCancelled ? ctx.subscriptions : active;
     if (visible.length === 0) {
-      container.innerHTML = `<div class="muted small">${ctx.noneText("subscriptions", t("No subscriptions to show."))}</div>`;
+      fillBox(container, `<div class="muted small">${ctx.noneText("subscriptions", t("No subscriptions to show."))}</div>`);
       return;
     }
 
     const today = todayISO();
-    container.innerHTML = visible.map((s) => {
+    fillBox(container, visible.map((s) => {
       const cancelled = s.status === "cancelled";
       const cycleLabel = s.cycle === "year" ? t("Yearly") : t("Monthly");
 
@@ -79,7 +79,8 @@ export function createSubscriptions(ctx) {
       return `<div class="debt-card ${cancelled ? "settled" : ""}">
         <div class="debt-info">
           <div class="debt-name">${escapeHtml(s.name || "?")} <span class="debt-amount expense">${money(s.amount || 0)}</span> <span class="debt-dir">/ ${cycleLabel}</span></div>
-          <div class="debt-meta">${escapeHtml([categoryLabel(s), ctx.walletName(s)].filter(Boolean).join(" · "))} <span class="debt-due ${dueClass}">${escapeHtml(dueText)}</span></div>
+          <div class="debt-meta">${escapeHtml(categoryLabel(s))} <span class="debt-due ${dueClass}">${escapeHtml(dueText)}</span></div>
+          ${cancelled ? "" : ctx.walletSelect("subscriptions", s)}
         </div>
         <div class="debt-actions">
           ${cancelled
@@ -90,7 +91,7 @@ export function createSubscriptions(ctx) {
           <button class="btn btn-danger btn-small" type="button" data-action="delete-sub" data-id="${escapeHtml(s.id)}">${t("Delete")}</button>
         </div>
       </div>`;
-    }).join("");
+    }).join(""));
   }
 
   function addSubscription() {

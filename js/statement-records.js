@@ -2,7 +2,7 @@
 // only moved money between the user's own wallets, and the category of the others. Pure functions.
 import { addDays, dateFromISO, dateObjToISO, daysBetween, searchable } from "../utils.js?v=14";
 import { HAN, categoryAbout, categoryOfGroup, knownWords, mainWord } from "./assistant-words.js?v=3";
-import { walletsIn } from "./assistant-wallets.js?v=1";
+import { asSearched, walletsIn } from "./assistant-wallets.js?v=1";
 import { likelyEnds } from "./wallets.js?v=1";
 
 const cents = (amount) => Math.round(amount * 100);
@@ -206,6 +206,12 @@ const BANK = /^(?:maybank|maybank2u|m2u|mbb|cimb|clicks|rhb|hlb|hong|leong|pbb|p
 const TOP_UP = /reload|top ?-?up|tambah nilai|cash ?in|充值|加值/;
 const OWN_POCKET = /go ?\+|gopocket|money packet/; // inside the e-wallet
 
+/** The wallets named in `text`, the surest first: [{ id, level }]. What fits several names none. */
+const namedIn = (text, wallets) => walletsIn(text, asSearched(wallets, searchable))
+  .filter((n) => n.wallets.length === 1)
+  .sort((a, b) => b.level - a.level || a.start - b.start)
+  .map((n) => ({ id: n.wallets[0].id, level: n.level }));
+
 /**
  * The other one of the user's wallets, when a row only moved money there or from there: its id,
  * or null. Money taken out at an ATM is in the pocket, a paid card bill was spent before.
@@ -218,15 +224,15 @@ export function otherWallet({ said, type }, { walletId, wallets, transfers }) {
   const only = (kind) => {
     const list = others.filter((w) => w.kind === kind);
     if (list.length < 2) return list[0]?.id ?? null;
-    return walletsIn(text, list.map((w) => ({ ...w, name: searchable(w.name) }))).sort((a, b) => b.level - a.level)[0]?.id ?? null;
+    return namedIn(text, list)[0]?.id ?? null;
   };
-  const usual = () => likelyEnds({ to: walletId }, wallets, transfers).from ?? null; // where its money comes from
+  const usual = () => likelyEnds({ to: [walletId] }, wallets, transfers).from ?? null; // where its money comes from
 
   if (type === "expense") {
     if (own.kind !== "cash" && (CASH.test(text) || AT_ATM.test(text))) return only("cash");
     const card = CARD_PAID.test(text) || (CARD_ONLY.test(text) && wordsOf(text).every((word) => BANK.test(word)));
     if (own.kind !== "card" && card && !DEBIT_CARD.test(text)) return only("card");
-    const named = walletsIn(text, others.filter((w) => w.kind === "ewallet").map((w) => ({ ...w, name: searchable(w.name) }))).find((hit) => hit.level === 3);
+    const named = namedIn(text, others.filter((w) => w.kind === "ewallet")).find((hit) => hit.level === 3);
     return named && (TOP_UP.test(text) || /wallet|pay\b|\btng|touch/.test(text)) ? named.id : null;
   }
   if (CAME_BACK.test(text) || OWN_POCKET.test(text)) return null;
@@ -238,7 +244,7 @@ export function otherWallet({ said, type }, { walletId, wallets, transfers }) {
 /** The wallet a statement is most likely of: one that it names, else one of its kind, else the one used `last`. */
 export function walletOfStatement({ head }, { wallets, last }) {
   const text = searchable(head);
-  const named = walletsIn(text, wallets.map((w) => ({ ...w, name: searchable(w.name) }))).sort((a, b) => b.level - a.level || a.start - b.start)[0];
+  const [named] = namedIn(text, wallets);
   if (named?.level === 3) return named.id;
   const kind = /credit card|kad kredit|信用卡/.test(text) ? "card" : /e-?wallet|电子钱包/.test(text) ? "ewallet" : null;
   const ofKind = kind && wallets.find((w) => w.kind === kind);

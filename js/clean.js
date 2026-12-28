@@ -26,6 +26,7 @@ const yes = (value) => value === true;
 const oneOf = (...values) => (value) => (values.includes(value) ? value : values[0]);
 /** A time of the server's, or null while it hasn't set it yet. */
 const time = (value) => (value !== null && typeof value === "object" && typeof value.toMillis !== "function" ? 0 : value);
+const ids = (value) => (Array.isArray(value) ? value.filter((id) => typeof id === "string") : []);
 const tags = (value) => (Array.isArray(value) ? value.filter((tag) => typeof tag === "string").slice(0, 20).map((tag) => tag.slice(0, 40)) : []);
 
 /** The amounts per month of a category: { "2026-10": 500 }. */
@@ -58,7 +59,7 @@ const FIELDS = {
   debts: { person: text, direction: oneOf("i_owe", "owed_to_me"), amount: number, note: text, dateISO: date, dueDate: date, status: oneOf("outstanding", "settled"), settledAt: time },
   savingsGoals: { name: text, target: number, deadline: date, contributions: deposits },
   targets: { text, age: number, done: yes },
-  wallets: { name: text, kind: oneOf(...KINDS), opening: number, since: date },
+  wallets: { name: text, kind: oneOf(...KINDS), opening: number, since: date, counted: maybe(ids) },
   transfers: { fromId: text, fromName: text, toId: text, toName: text, amount: number, note: text, dateISO: date, fromKey: maybe(text), toKey: maybe(text) },
   members: { name: text, code: text, joinedAt: time },
   books: { name: text, joinedAt: time },

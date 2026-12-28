@@ -73,7 +73,7 @@ export function createTemplates(ctx) {
     const hasCategory = ctx.categories.some((c) => c.id === t.categoryId);
     const dateISO = isRealDate(els.txDate.value) ? els.txDate.value : todayISO();
     const type = t.type === "revenue" ? "revenue" : "expense";
-    const walletId = ctx.walletName(t) || t.walletId === "" ? t.walletId : undefined; // undefined: the usual one
+    const walletId = t.walletId && ctx.arrived("wallets") && !ctx.walletName(t) ? "" : t.walletId; // in none if its wallet was deleted, undefined for the usual one
     if (hasCategory && t.amount > 0) {
       if (tappedTwice(id)) return;
       ctx.saveTransaction({ categoryId: t.categoryId, type, amount: t.amount, note: t.note || "", dateISO, walletId });

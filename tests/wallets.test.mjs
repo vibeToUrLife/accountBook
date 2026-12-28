@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { balancesOf, startingWith, totalOf, walletOfCategory, likelyWallet, likelyEnds, movementsOf, TRANSFER } from "../js/wallets.js";
+import { balancesOf, startingWith, totalOf, walletOfMaker, likelyWallet, likelyEnds, movedIn, movementsOf, TRANSFER } from "../js/wallets.js";
 
 const today = "2026-10-31";
 const spent = (walletId, amount, dateISO = today, more = {}) => ({ id: "t", walletId, amount, dateISO, type: "expense", categoryId: "c1", ...more });
@@ -28,12 +28,18 @@ test("a transfer takes from one wallet and gives to the other; paying a card tak
 });
 
 test("telling a wallet what is in it now makes that its balance, whatever was recorded", () => {
-  const data = { today, transactions: [spent("cash", 12), spent("cash", 40, "2026-10-30"), got("cash", 5)], transfers: [moved("bank", "cash", 20)] };
-  const start = startingWith(75.5, "cash", data);
-  assert.deepEqual(start, { opening: 62.5, since: today });
-  assert.equal(balancesOf([{ id: "cash", ...start }], data).get("cash"), 75.5);
-  const later = { ...data, transactions: [spent("cash", 10.5), ...data.transactions] };
-  assert.equal(balancesOf([{ id: "cash", ...start }], later).get("cash"), 65, "what is added later today counts");
+  const lunch = spent("cash", 12, today, { id: "lunch" });
+  const dinner = spent(undefined, 30, today, { id: "dinner" }); // in no wallet yet
+  const data = { today, transactions: [lunch, dinner, spent("cash", 40, "2026-10-30", { id: "old" })], transfers: [{ ...moved("bank", "cash", 20), id: "atm" }] };
+  const start = startingWith(75.5, data);
+  assert.deepEqual(start, { opening: 75.5, since: today, counted: ["lunch", "dinner", "atm"] });
+  const now = (transactions, transfers = data.transfers) => balancesOf([{ id: "cash", ...start }], { today, transactions, transfers }).get("cash");
+  assert.equal(now(data.transactions), 75.5);
+  assert.equal(now([spent("cash", 10.5, today, { id: "supper" }), ...data.transactions]), 65, "what is added later that day counts");
+  assert.equal(now([lunch, { ...dinner, walletId: "cash" }]), 75.5, "today's dinner, put into the wallet afterwards, was paid before the money was counted");
+  assert.equal(now([{ ...lunch, amount: 15 }]), 75.5, "corrected");
+  assert.equal(now([], []), 75.5, "deleted");
+  assert.equal(balancesOf([{ id: "cash", ...start }], { today: "2026-11-02", transactions: [{ ...lunch, dateISO: "2026-11-01" }], transfers: [] }).get("cash"), 63.5, "moved to a later day");
 });
 
 test("the total takes off what is owed on cards", () => {
@@ -44,17 +50,33 @@ test("the total takes off what is owed on cards", () => {
 
 test("the wallet of a new record: the category's last one, else the one used last, else the first", () => {
   const wallets = [{ id: "cash" }, { id: "tng" }, { id: "visa" }];
-  const of = (categoryId, transactions) => [walletOfCategory(categoryId, wallets, transactions), likelyWallet(categoryId, wallets, transactions)];
-  assert.deepEqual(of("c1", []), [undefined, "cash"]);
-  assert.deepEqual(of("c1", [spent(undefined, 5)]), [undefined, "cash"], "records from before there were wallets");
-  assert.deepEqual(of("c1", [spent("visa", 5, today, { categoryId: "c2" }), spent("tng", 5), spent("cash", 5)]), ["tng", "tng"]);
-  assert.deepEqual(of("c3", [spent("visa", 5, today, { categoryId: "c2" }), spent("tng", 5)]), [undefined, "visa"]);
-  assert.deepEqual(of("c1", [spent("deleted", 5), spent("tng", 5)]), ["tng", "tng"]);
-  assert.deepEqual(of("c1", [spent("", 5), spent("tng", 5)]), ["", ""], "none, picked by hand");
+  const of = (categoryId, transactions) => likelyWallet(categoryId, wallets, transactions);
+  assert.equal(of("c1", []), "cash");
+  assert.equal(of("c1", [spent(undefined, 5)]), "cash", "records from before there were wallets");
+  assert.equal(of("c1", [spent("visa", 5, today, { categoryId: "c2" }), spent("tng", 5), spent("cash", 5)]), "tng");
+  assert.equal(of("c3", [spent("visa", 5, today, { categoryId: "c2" }), spent("tng", 5)]), "visa");
+  assert.equal(of("c1", [spent("deleted", 5), spent("tng", 5)]), "tng");
+  assert.equal(of("c1", [spent("", 5), spent("tng", 5)]), "", "none, picked by hand");
   assert.equal(likelyWallet("c1", [], [spent("tng", 5)]), undefined, "no wallets");
   const imported = { bankKey: "k1" };
-  assert.deepEqual(of("c1", [spent("visa", 5, today, imported), spent("tng", 5)]), ["tng", "tng"], "what was typed says more than a bank's statement");
-  assert.deepEqual(of("c1", [spent("visa", 5, today, imported), spent("tng", 5, today, { categoryId: "c2" })]), ["visa", "visa"], "if anything was");
+  assert.equal(of("c1", [spent("visa", 5, today, imported), spent("tng", 5)]), "tng", "what was typed says more than a bank's statement");
+  assert.equal(of("c1", [spent("visa", 5, today, imported), spent("tng", 5, today, { categoryId: "c2" })]), "visa", "if anything was");
+});
+
+test("the wallet of a rule or a subscription: the one picked for it, never another one", () => {
+  const wallets = [{ id: "cash" }, { id: "tng" }];
+  const of = (item, transactions = []) => walletOfMaker({ id: "r1", categoryId: "c1", ...item }, wallets, transactions);
+  assert.equal(of({ walletId: "tng" }), "tng");
+  assert.equal(of({ walletId: "" }), "", "none, picked by hand");
+  assert.equal(of({ walletId: "deleted" }), "", "its wallet was deleted: in none");
+  // from before there were wallets
+  assert.equal(of({}, [spent("tng", 30)]), undefined, "another record of its category says nothing");
+  const own = (walletId, more) => spent(walletId, 900, today, { id: "rec_r1_2026-10", recurringRuleId: "r1", ...more });
+  assert.equal(of({}, [spent("tng", 30), own("cash"), own("tng", { id: "rec_r1_2026-09" })]), "cash", "its own last record was put into one");
+  assert.equal(of({}, [own(undefined), own("cash", { id: "rec_r1_2026-09" })]), "cash");
+  assert.equal(of({}, [own("deleted")]), "");
+  assert.equal(of({}, [spent("tng", 55, today, { id: "sub_r1_2026-10-31" })]), "tng", "a subscription's payment");
+  assert.equal(of({}, [spent("tng", 55, today, { id: "sub_r12_2026-10-31" })]), undefined, "another's");
 });
 
 test("what moved through a wallet, the latest first, with transfers seen from its side", () => {
@@ -73,11 +95,13 @@ test("a new transfer: like the last one, else out of the bank", () => {
   const wallets = [wallet("cash", "cash"), wallet("bank", "bank"), wallet("visa", "card"), wallet("tng", "ewallet")];
   const ends = (known, transfers = []) => { const { from, to } = likelyEnds(known, wallets, transfers); return `${from} > ${to}`; };
   assert.equal(ends({}), "bank > cash");
-  assert.equal(ends({ to: "tng" }), "bank > tng");
-  assert.equal(ends({ to: "bank" }), "cash > bank");
-  assert.equal(ends({ from: "bank" }), "bank > cash");
-  assert.equal(ends({ from: "cash" }), "cash > visa");
-  assert.equal(ends({ from: "tng", to: "visa" }), "tng > visa");
+  assert.equal(ends({ to: ["tng"] }), "bank > tng");
+  assert.equal(ends({ to: ["bank"] }), "cash > bank");
+  assert.equal(ends({ from: ["bank"] }), "bank > cash");
+  assert.equal(ends({ from: ["cash"] }), "cash > visa");
+  assert.equal(ends({ from: ["tng"], to: ["visa"] }), "tng > visa");
+  assert.equal(ends({ from: ["tng", "cash"], to: ["tng"] }), "cash > tng", "never the same at both ends");
+  assert.equal(ends({ from: ["tng"], to: ["tng"] }), "undefined > tng");
   assert.equal(ends({ of: "tng" }), "bank > tng");
   assert.equal(ends({ of: "bank" }), "bank > cash");
 
@@ -86,6 +110,16 @@ test("a new transfer: like the last one, else out of the bank", () => {
   assert.equal(ends({}, transfers), "cash > tng");
   assert.equal(ends({ of: "bank" }, transfers), "bank > visa");
   assert.equal(ends({ of: "tng" }, transfers), "cash > tng");
-  assert.equal(ends({ to: "visa" }, transfers), "bank > visa");
-  assert.equal(ends({ from: "bank", to: "tng" }, transfers), "bank > tng");
+  assert.equal(ends({ to: ["visa"] }, transfers), "bank > visa");
+  assert.equal(ends({ from: ["bank"], to: ["tng"] }, transfers), "bank > tng");
+  assert.equal(ends({ from: ["bank", "cash"], to: ["tng"] }, transfers), "cash > tng", "as the last time, if that fits");
+  assert.equal(ends({ to: ["tng"] }, [moved("tng", "tng"), ...transfers]), "cash > tng", "one that went nowhere says nothing");
+});
+
+test("what was moved in a time", () => {
+  const transfers = [moved("bank", "tng", 50.1), moved("bank", "tng", 0.2, "2026-10-01"), moved("bank", "tng", 9, "2026-09-30"), moved("tng", "bank", 5), moved("cash", "tng", 7)];
+  const period = { from: "2026-10-01", to: "2026-10-31" };
+  assert.deepEqual(movedIn({ to: ["tng"], period }, transfers), { sum: 57.3, count: 3 });
+  assert.deepEqual(movedIn({ from: ["bank"], to: ["tng", "cash"], period }, transfers), { sum: 50.3, count: 2 });
+  assert.deepEqual(movedIn({ from: ["visa"], period }, transfers), { sum: 0, count: 0 });
 });

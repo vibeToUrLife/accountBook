@@ -8,6 +8,7 @@
 // has a fixed id, written inside a transaction that first checks the server, so
 // two tabs or devices never record the same month twice.
 import { t, setText } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { fillBox } from "../../utils.js?v=14";
 import { cleaned } from "../clean.js?v=1";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -99,7 +100,7 @@ export function createRecurring(ctx) {
   let retryAfter = 0; // after a failed run (usually offline), wait before trying again
 
   // The records tell which months were already recorded by hand.
-  const loaded = () => ctx.arrived("recurring") && ctx.arrived("transactions");
+  const loaded = () => ["recurring", "transactions", "wallets"].every(ctx.arrived);
 
   function renderRecurringRules() {
     const container = document.getElementById("recurringContainer");
@@ -108,20 +109,21 @@ export function createRecurring(ctx) {
     ctx.recurringWallet.fill();
 
     if (ctx.recurringRules.length === 0) {
-      container.innerHTML = `<div class="muted small">${ctx.noneText("recurring", t("No recurring rules yet."))}</div>`;
+      fillBox(container, `<div class="muted small">${ctx.noneText("recurring", t("No recurring rules yet."))}</div>`);
       return;
     }
 
-    container.innerHTML = ctx.recurringRules.map((r) => {
+    fillBox(container, ctx.recurringRules.map((r) => {
       const typeLabel = r.type === "expense" ? t("Expense") : t("Revenue");
       return `<div class="recurring-card">
         <div class="recurring-info">
           <div class="recurring-name">${escapeHtml(categoryLabel(r))} — ${escapeHtml(r.note || "")}</div>
-          <div class="recurring-detail">${[typeLabel, money(r.amount), t("Day {day} each month", { day: clamp(parseInt(r.dayOfMonth, 10) || 1, 1, 31) }), escapeHtml(ctx.walletName(r))].filter(Boolean).join(" · ")}</div>
+          <div class="recurring-detail">${[typeLabel, money(r.amount), t("Day {day} each month", { day: clamp(parseInt(r.dayOfMonth, 10) || 1, 1, 31) })].join(" · ")}</div>
+          ${ctx.walletSelect("recurring", r)}
         </div>
         <button class="btn btn-danger btn-small" type="button" data-action="delete-recurring" data-id="${escapeHtml(r.id)}">${t("Delete")}</button>
       </div>`;
-    }).join("");
+    }).join(""));
   }
 
   function addRecurringRule() {
