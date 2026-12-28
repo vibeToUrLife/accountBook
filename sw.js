@@ -22,8 +22,9 @@ const PRECACHE = [
   "./js/google-signin.js?v=1",
   "./js/totals.js?v=4",
   "./js/choice.js?v=1",
+  "./js/clean.js?v=1",
   "./js/wallets.js?v=1",
-  "./js/follow-records.js?v=1",
+  "./js/follow-records.js?v=2",
   "./js/statement-file.js?v=1",
   "./js/statement.js?v=1",
   "./js/statement-records.js?v=1",
@@ -50,6 +51,7 @@ const PRECACHE = [
   "./js/features/receipts.js?v=15",
   "./js/features/recurring.js?v=13",
   "./js/features/reminders.js?v=1",
+  "./js/features/sharing.js?v=1",
   "./js/features/subscriptions.js?v=13",
   "./js/features/targets.js?v=13",
   "./js/features/templates.js?v=14",
@@ -178,12 +180,13 @@ self.addEventListener("push", (e) => {
 // Tapping a notification opens the app, or brings it to the front; a reminder says on which page.
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const view = /[?&]view=(\w+)/.exec(e.notification.data?.navigate)?.[1];
+  const of = (name) => new RegExp(`[?&]${name}=([\\w-]+)`).exec(e.notification.data?.navigate)?.[1];
+  const [view, book] = [of("view"), of("book")]; // which page, and of which book if one uses several
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       const open = windows.find((w) => "focus" in w);
-      if (!open) return self.clients.openWindow(view ? `./?view=${view}` : "./");
-      open.postMessage({ view });
+      if (!open) return self.clients.openWindow(view ? `./?view=${view}${book ? `&book=${book}` : ""}` : "./");
+      open.postMessage({ view, book });
       return open.focus();
     })
   );

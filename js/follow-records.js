@@ -26,7 +26,7 @@ const DAY = 24 * HOUR;
 export function completeUntil(docs, now) {
   let last = 0;
   for (const d of docs) {
-    for (const field of ["createdAt", "updatedAt"]) last = Math.max(last, d.get(field)?.toMillis?.() ?? 0);
+    for (const at of [d.get("createdAt"), d.get("updatedAt")]) if (typeof at?.toMillis === "function") last = Math.max(last, at.toMillis());
   }
   return Math.floor((Math.min(last, now) - HOUR) / DAY) * DAY;
 }

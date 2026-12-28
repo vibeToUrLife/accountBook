@@ -56,12 +56,14 @@ export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAA
 /**
  * Open the app signed in as users/u1 on a 393×852 phone in UTC+8 (or `zone`) at a fixed
  * time. `seed` = [[path, data]] documents; `stale` = what listeners see for a
- * collection (an out-of-date cache); `init` runs before the app (e.g. to start
- * offline); `block` aborts matching URLs (e.g. "/app.js").
+ * collection (an out-of-date cache); `local` = what the device has stored; `keep`: that
+ * and what the app wrote are still there when the page is loaded again, instead of the
+ * beginning once more; `init` runs before the app (e.g. to start offline); `block` aborts
+ * matching URLs (e.g. "/app.js").
  */
 export async function openApp(browser, base, {
   seed = [], stale = null, now = "2026-10-31T10:00:00+08:00", lang = "en", theme = "light",
-  local = {}, block = [], init = null, width = 393, zone = "Asia/Kuala_Lumpur", waitSignedIn = true, path: at = "", routes = [],
+  local = {}, keep = false, block = [], init = null, width = 393, zone = "Asia/Kuala_Lumpur", waitSignedIn = true, path: at = "", routes = [],
 } = {}) {
   const ctx = await browser.newContext({
     viewport: { width, height: 852 }, timezoneId: zone, serviceWorkers: "block",
@@ -84,16 +86,19 @@ export async function openApp(browser, base, {
   });
   // Extra [pattern, handler] routes, which take precedence over the one above.
   for (const [pattern, handler] of routes) await ctx.route(pattern, handler);
-  await ctx.addInitScript(({ seed, stale, lang, theme, local }) => {
+  await ctx.addInitScript(({ seed, stale, lang, theme, local, keep }) => {
     window.__SEED = seed;
+    window.__KEEP = keep;
     if (stale) window.__STALE = stale;
     try {
       localStorage.setItem("accountBook.lang", lang);
       localStorage.setItem("accountBook.theme", theme);
       localStorage.setItem("accountBook.helpTipDismissed", "1");
+      if (keep && sessionStorage.getItem("__again")) return;
+      sessionStorage.setItem("__again", "1");
       for (const [k, v] of Object.entries(local)) localStorage.setItem(k, v);
     } catch {}
-  }, { seed, stale, lang, theme, local });
+  }, { seed, stale, lang, theme, local, keep });
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   const errors = [];

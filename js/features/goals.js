@@ -62,7 +62,7 @@ export function createGoals(ctx) {
       draft = null;
       renderSavingsGoals();
     }
-    const input = document.querySelector(`.goal-contrib-form[data-goal-id="${goalId}"] input[name="amount"]`);
+    const input = document.querySelector(`.goal-contrib-form[data-goal-id="${CSS.escape(goalId)}"] input[name="amount"]`);
     if (input) input.focus();
   }
 

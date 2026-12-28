@@ -54,9 +54,9 @@ export function createDebts(ctx) {
         <div class="debt-actions">
           ${settled
             ? `<span class="debt-settled-tag">${icon("check", "icon-sm")} ${t("Settled")}</span>
-               <button class="btn btn-secondary btn-small" type="button" data-action="reopen-debt" data-id="${d.id}">${t("Mark unpaid")}</button>`
-            : `<button class="btn btn-secondary btn-small" type="button" data-action="settle-debt" data-id="${d.id}">${t("Mark paid")}</button>`}
-          <button class="btn btn-danger btn-small" type="button" data-action="delete-debt" data-id="${d.id}">${t("Delete")}</button>
+               <button class="btn btn-secondary btn-small" type="button" data-action="reopen-debt" data-id="${escapeHtml(d.id)}">${t("Mark unpaid")}</button>`
+            : `<button class="btn btn-secondary btn-small" type="button" data-action="settle-debt" data-id="${escapeHtml(d.id)}">${t("Mark paid")}</button>`}
+          <button class="btn btn-danger btn-small" type="button" data-action="delete-debt" data-id="${escapeHtml(d.id)}">${t("Delete")}</button>
         </div>
       </div>`;
     }).join("");

@@ -8,6 +8,7 @@
 // has a fixed id, written inside a transaction that first checks the server, so
 // two tabs or devices never record the same month twice.
 import { t, setText } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { cleaned } from "../clean.js?v=1";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -176,7 +177,7 @@ export function createRecurring(ctx) {
     return runTransaction(async (tr) => {
       const ruleSnap = await tr.get(ruleRef);
       if (!ruleSnap.exists()) return [];
-      const rule = { id: localRule.id, ...ruleSnap.data() };
+      const rule = cleaned("recurring", localRule.id, ruleSnap.data());
       const due = dueOccurrences(rule, today);
       if (!due.length) return [];
       const owed = due.filter((o) => !alreadyRecorded(rule, o, ctx.transactions, ctx.recurringRules));

@@ -10,28 +10,32 @@ const NO_WALLET = "-"; // in the filter
 export function createRecordsPage(ctx, { recordList }) {
   const { money, escapeHtml, todayISO, categoryLabel, setAppError, saveFile } = ctx;
   const search = document.getElementById("searchInput");
-  const filters = document.getElementById("filterForm"); // from, to, type, category, wallet, min, max, tag
+  const filters = document.getElementById("filterForm"); // from, to, type, category, wallet, person, min, max, tag
   const filterBtn = document.getElementById("filterBtn");
   const list = recordList(document.getElementById("recordList"));
   const field = (name) => filters.elements[name];
 
   /** The filters that are set, in words. */
   function activeFilters() {
-    const { from, to, type, category, wallet, min, max, tag } = Object.fromEntries(new FormData(filters));
+    const { from, to, type, category, wallet, person, min, max, tag } = Object.fromEntries(new FormData(filters));
     return [
       (from || to) && `${from || "…"} → ${to || "…"}`,
       type && (type === "expense" ? t("Expense") : t("Revenue")),
       category && ctx.categories.find((c) => c.id === category)?.name,
       wallet && (wallet === NO_WALLET ? t("No wallet") : ctx.walletName({ walletId: wallet })),
+      person && ctx.people().find((p) => p.id === person)?.name,
       min && `≥ ${min}`,
       max && `≤ ${max}`,
       tag.trim() && `#${tag.trim()}`,
     ].filter(Boolean);
   }
 
+  /** Whose record it is, by id: nobody's if the app added it by itself. */
+  const addedBy = (tx) => (tx.recurringRuleId ? "" : tx.by || ctx.uid);
+
   /** The records the page lists, newest first: also what goes into the CSV file. */
   function listed() {
-    const { from, to, type, category, wallet, min, max, tag } = Object.fromEntries(new FormData(filters));
+    const { from, to, type, category, wallet, person, min, max, tag } = Object.fromEntries(new FormData(filters));
     const inWallet = (tx) => (wallet === NO_WALLET ? !ctx.walletName(tx) : tx.walletId === wallet);
     const term = searchable(search.value);
     const tagTerm = searchable(tag);
@@ -40,7 +44,7 @@ export function createRecordsPage(ctx, { recordList }) {
     const day = (tx) => tx.dateISO || "";
     return ctx.transactions.filter((tx) =>
       (!from || day(tx) >= from) && (!to || day(tx) <= to) &&
-      (!type || tx.type === type) && (!category || tx.categoryId === category) && (!wallet || inWallet(tx)) &&
+      (!type || tx.type === type) && (!category || tx.categoryId === category) && (!wallet || inWallet(tx)) && (!person || addedBy(tx) === person) &&
       tx.amount >= least && tx.amount <= most &&
       (!tagTerm || [tx.tags].flat().some((x) => searchable(x).includes(tagTerm))) &&
       (!term || [tx.note, categoryLabel(tx), tx.tags].flat().some((text) => searchable(text).includes(term)) || amountMatches(tx.amount, term, ctx.currencySymbol))
@@ -72,7 +76,7 @@ export function createRecordsPage(ctx, { recordList }) {
     });
   }
 
-  /** The categories and wallets to filter by. What is chosen stays, unless it was deleted. */
+  /** The categories, wallets and people to filter by. What is chosen stays, unless it was deleted. */
   function fillLists() {
     const fill = (name, options) => {
       const chosen = field(name).value;
@@ -82,6 +86,9 @@ export function createRecordsPage(ctx, { recordList }) {
     fill("category", ctx.categories.map((c) => new Option(c.name, c.id)));
     document.getElementById("walletFilter").hidden = !ctx.wallets.length;
     fill("wallet", ctx.wallets.length ? [...ctx.wallets.map((w) => new Option(w.name, w.id)), new Option(t("No wallet"), NO_WALLET)] : []);
+    const people = ctx.people();
+    document.getElementById("personFilter").hidden = !people.length;
+    fill("person", people.map((p) => new Option(p.name, p.id)));
   }
 
   const showFilters = (shown) => {
@@ -104,8 +111,10 @@ export function createRecordsPage(ctx, { recordList }) {
     setAppError(problem);
     if (problem) return;
     const wallets = ctx.wallets.length > 0;
+    const shared = ctx.people().length > 0 || records.some((tx) => tx.by);
+    const nameOf = (tx) => ctx.addedBy(tx) || (addedBy(tx) === ctx.me ? t("Me") : "");
     const csv = [
-      [t("Date"), t("Category"), t("Type"), t("Amount"), t("Note"), t("Tags"), ...(wallets ? [t("Wallet")] : [])].join(","),
+      [t("Date"), t("Category"), t("Type"), t("Amount"), t("Note"), t("Tags"), ...(wallets ? [t("Wallet")] : []), ...(shared ? [t("Added by")] : [])].join(","),
       ...records.map((tx) => [
         csvCell(tx.dateISO),
         csvCell(categoryLabel(tx)),
@@ -114,6 +123,7 @@ export function createRecordsPage(ctx, { recordList }) {
         csvCell(tx.note),
         csvCell(Array.isArray(tx.tags) ? tx.tags.join(", ") : ""),
         ...(wallets ? [csvCell(ctx.walletName(tx))] : []),
+        ...(shared ? [csvCell(nameOf(tx))] : []),
       ].join(",")),
     ].join("\n");
     saveFile(`account-book-${todayISO()}.csv`, "text/csv", "\uFEFF" + csv);

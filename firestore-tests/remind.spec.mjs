@@ -53,8 +53,8 @@ test("only what is due between two days is read", async () => {
 test("a day's reminders, from the phones in the database to the note that they were told", async () => {
   const phone = (uid, book, extra = {}) => ({ uid, book, endpoint: "https://web.push.apple.com/x", p256dh: "k", auth: "s", lang: "zh", zone: "Asia/Kuala_Lumpur", days: 1, ...extra });
   await seed({
-    "devices/ann": phone("ann", "ann"), "devices/ben": phone("ben", "ann"), "devices/old": phone("ann", "ann"),
-    "users/ann/members/ben": { name: "Ben" }, "users/ann/settings/preferences": { currencySymbol: "RM" },
+    "devices/ann": phone("ann", "ann"), "devices/ben": phone("ben", "ben"), "devices/old": phone("ann", "ann"),
+    "users/ann/members/ben": { name: "Ben" }, "users/ben/books/ann": { name: "Ann" }, "users/ann/settings/preferences": { currencySymbol: "RM" },
     "users/ann/subscriptions/s": { name: "Netflix", amount: 54.9, nextRenewal: "2026-11-03", status: "active" },
     "users/ann/debts/d": { person: "Ali", amount: 200, dueDate: "2026-11-02", direction: "i_owe", status: "outstanding" },
   });

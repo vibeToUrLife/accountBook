@@ -151,11 +151,14 @@ test("a tap on a notification opens the app, or brings it to the front, on the r
   await worker.tap({ navigate: "https://accbook.vercel.app/?view=debts" });
   await worker.tap(null); // a budget alert
   assert.deepEqual(worker.done, ["open ./?view=debts", "open ./"]);
-  windows.push({ focus: async () => worker.done.push("focus"), postMessage: (message) => worker.done.push(message.view) });
+  await worker.tap({ navigate: "https://accbook.vercel.app/?view=debts&book=aB3_-x" });
+  assert.equal(worker.done.pop(), "open ./?view=debts&book=aB3_-x");
+  windows.push({ focus: async () => worker.done.push("focus"), postMessage: ({ view, book }) => worker.done.push(book ? `${view} of ${book}` : view) });
   worker.done.length = 0;
   await worker.tap({ navigate: "https://accbook.vercel.app/?view=debts" });
   await worker.tap(undefined);
-  assert.deepEqual(worker.done, ["debts", "focus", undefined, "focus"]);
+  await worker.tap({ navigate: "https://accbook.vercel.app/?view=debts&book=ann" });
+  assert.deepEqual(worker.done, ["debts", "focus", undefined, "focus", "debts of ann", "focus"]);
 });
 
 test("the app's own pages and files are still served by the service worker", () => {

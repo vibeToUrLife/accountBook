@@ -38,6 +38,7 @@ import {
   snapshotEqual,
   orderBy,
   query,
+  where,
   startAfter,
   Timestamp,
   serverTimestamp,
@@ -319,6 +320,9 @@ export function userCollections(uid) {
     wallets: collection(userDoc, "wallets"),
     transfers: collection(userDoc, "transfers"),
     deleted: collection(userDoc, "deleted"), // notes of what was deleted, see deletion() in app.js
+    members: collection(userDoc, "members"), // the others who use this account's book, see js/features/sharing.js
+    books: collection(userDoc, "books"), // the others' books that this account uses
+    invites: collection(db, "invites"), // everybody's invitations: who knows the code of one can read it
     devices: collection(db, "devices"), // everybody's phones that want reminders; only one's own can be read
   };
 }
@@ -339,6 +343,7 @@ export function firestoreApi() {
     snapshotEqual,
     orderBy,
     query,
+    where,
     startAfter,
     Timestamp,
     serverTimestamp,

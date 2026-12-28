@@ -12,11 +12,14 @@
 //  window.__REFUSE = "code" → the server refuses every write with this error code.
 //  window.__SENT_TWICE = true → the answer to each write is lost and it is sent again,
 //                   which the rules refuse for a new item: isSentAgain() in firestore.rules.
+//  window.__ANSWER_LOST = true → a transaction goes through, but the app hears that it didn't.
 //  window.__STOPPED = true → every write throws: how Firebase is once the device's
 //                   storage failed under it.
 //  window.__LISTEN_ERRORS = { path: "code" } → listening to that path fails.
+//  window.__DENIED = [path, ...] → the rules let this account read nothing there, nor below it.
 //  window.__TOTALS_ERROR = "code" → counting and adding up on the server fails.
 //  window.__HELD = [path, ...] → nothing arrives for these until window.__arrive().
+//  window.__KEEP = true → what was written is still there when the page is loaded again.
 //  window.__cache → the kind of local cache the app asked for.
 //  window.__COPY  = { collectionPath: [[id, data], ...] }  what the device has of a collection
 //                   from the last time; without it, what the server has.
@@ -87,7 +90,11 @@ function merged(current, data, merge) {
   for (const [k, v] of Object.entries(data)) put(out, k, v, merge);
   return out;
 }
-for (const [path, data] of window.__SEED || []) store.set(path, norm(data));
+const kept = window.__KEEP && sessionStorage.getItem("__store");
+for (const [path, data] of kept ? JSON.parse(kept) : window.__SEED || []) store.set(path, norm(data));
+// Times as the seed has them.
+const seedOf = (v) => (v instanceof Timestamp ? { __ts: v.toMillis() } : Array.isArray(v) ? v.map(seedOf) : isPlain(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, seedOf(x)])) : v);
+const keepAll = () => { if (window.__KEEP) sessionStorage.setItem("__store", JSON.stringify([...store].map(([path, data]) => [path, seedOf(data)]))); };
 
 function mkref(path) {
   const parts = path.split("/").filter(Boolean);
@@ -95,6 +102,7 @@ function mkref(path) {
 }
 let scheduled = false;
 function notify() {
+  keepAll();
   if (scheduled) return;
   scheduled = true;
   setTimeout(() => { scheduled = false; for (const l of [...listeners]) l(); }, 0);
@@ -133,7 +141,9 @@ export function doc(parent, ...segs) {
 export function query(col, ...cons) { return { ...col, cons }; }
 export function orderBy(field, dir = "asc") { return { field, dir }; }
 export function startAfter(after) { return { after }; }
+export function where(field, op, value) { return { where: field, value }; }
 
+const denied = (path) => !!window.__DENIED?.some((place) => `${path}/`.startsWith(`${place}/`));
 const onDevice = (path) => !(window.__OFFLINE && window.__NO_COPY) || window.__writes.some(([, written]) => written === path);
 function snapOf(path, data) {
   const r = mkref(path);
@@ -147,6 +157,7 @@ function colSnap(q) {
     const pre = q.path + "/";
     rows = [...store].filter(([p]) => p.startsWith(pre) && !p.slice(pre.length).includes("/") && onDevice(p));
   }
+  for (const { where, value } of (q.cons || []).filter((c) => c.where)) rows = rows.filter(([, d]) => d[where] === value);
   const ob = (q.cons || []).find((c) => c && c.field);
   if (ob) {
     // Like the server: a document without the field isn't in the results.
@@ -166,12 +177,13 @@ function colSnap(q) {
 export function onSnapshot(target, ...callbacks) {
   const { includeMetadataChanges = false } = typeof callbacks[0] === "function" ? {} : callbacks.shift();
   const [cb, onError] = callbacks;
-  const code = window.__LISTEN_ERRORS?.[target.path];
+  const code = window.__LISTEN_ERRORS?.[target.path] ?? (denied(target.path) && "permission-denied");
   if (code) { setTimeout(() => onError?.(failure(code)), 0); return () => {}; }
   let before = null; // the last event's documents, { id: data }
   let fromCache;
   const fire = () => {
     if (window.__HELD?.includes(target.path)) return;
+    if (denied(target.path)) { listeners.delete(fire); return onError?.(failure("permission-denied")); }
     const snap = target.kind === "doc" ? snapOf(target.path, onDevice(target.path) ? store.get(target.path) : undefined) : colSnap(target);
     const now = Object.fromEntries((snap.docs ?? (snap.exists() ? [snap] : [])).map((d) => [d.id, JSON.stringify(d.data())]));
     const changed = Object.keys({ ...before, ...now }).filter((id) => before?.[id] !== now[id]);
@@ -251,6 +263,7 @@ export async function getDocFromCache(r) {
 }
 export async function getDocFromServer(r) {
   if (window.__OFFLINE) throw failure("unavailable", "Failed to get document because the client is offline.");
+  if (denied(r.path)) throw failure("permission-denied");
   return snapOf(r.path, store.get(r.path));
 }
 export const snapshotEqual = (a, b) => same(a.data(), b.data());
@@ -281,7 +294,9 @@ export async function runTransaction(db, fn) {
   const tr = writer(ops);
   tr.get = async (r) => snapOf(r.path, store.get(r.path)); // the server's copy, never a stale one
   const result = await fn(tr);
+  if (window.__REFUSE) throw failure(window.__REFUSE);
   ops.forEach((op) => op());
   notify();
+  if (window.__ANSWER_LOST) throw failure("unavailable");
   return result;
 }
