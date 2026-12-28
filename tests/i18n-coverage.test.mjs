@@ -31,7 +31,7 @@ function literalKeys() {
 test("every literal t() key in the sources has a Chinese translation", () => {
   const keys = literalKeys();
   assert.ok(keys.size > 200, `expected a large key set, got ${keys.size}`);
-  assert.ok(keys.has("weekends") && keys.has("weekdays") && keys.has("Withdraw") && keys.has("Deposit"), "ternaries are read too");
+  assert.ok(keys.has("Enable Budget Alerts") && keys.has("Disable Budget Alerts") && keys.has("Withdraw") && keys.has("Deposit"), "ternaries are read too");
   assert.deepEqual([...keys].filter((key) => !has(key)), []);
 });
 

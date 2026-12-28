@@ -242,8 +242,7 @@ export function createStatistics(ctx, { recordRow, showRecords }) {
     const box = byId("statsHabit");
     box.hidden = unit === "week" || !weekdays || !weekends || weekdays === weekends;
     if (box.hidden) return;
-    const more = weekends > weekdays;
-    box.innerHTML = `${icon("bulb", "icon-sm")} <span>${t("You spend more on {days} — about {avg} per transaction vs {other}.", { days: `<strong>${more ? t("weekends") : t("weekdays")}</strong>`, avg: `<b>${money(Math.max(weekdays, weekends))}</b>`, other: money(Math.min(weekdays, weekends)) })}</span>`;
+    box.innerHTML = `${icon("bulb", "icon-sm")} <span>${t("On average you spend {weekdays} at a time on weekdays, and {weekends} at weekends.", { weekdays: `<b>${money(weekdays)}</b>`, weekends: `<b>${money(weekends)}</b>` })}</span>`;
   }
 
   // ── A day of the calendar ─────────────────────────────────────────────────
