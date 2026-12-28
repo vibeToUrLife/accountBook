@@ -168,7 +168,7 @@
     <link rel="stylesheet" href="./styles.css?v=26" />
     <!-- Start downloading the Firebase SDK right away; otherwise it is only found
          after app.js and firebase.js have been fetched and parsed. -->
-    <link rel="modulepreload" href="./firebase.js?v=11" />
+    <link rel="modulepreload" href="./firebase.js?v=12" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js" />
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js" />
@@ -277,6 +277,9 @@
       <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></symbol>
       <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
       <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+      <symbol id="i-cash" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
       <symbol id="i-card" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></symbol>
       <symbol id="i-tv" viewBox="0 0 24 24"><rect width="20" height="15" x="2" y="7" rx="2"/><polyline points="17 2 12 7 7 2"/></symbol>
       <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
@@ -374,6 +377,10 @@
         <button class="sidebar-item in-tabbar" data-view="stats" type="button">
           <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg></span>
           <span data-i18n>Statistics</span>
+        </button>
+        <button class="sidebar-item" data-view="wallets" type="button">
+          <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-wallet"></use></svg></span>
+          <span data-i18n>Wallets</span>
         </button>
         <button class="sidebar-item" data-view="goals" type="button">
           <span class="sidebar-icon"><svg class="icon" aria-hidden="true"><use href="#i-target"></use></svg></span>
@@ -506,6 +513,10 @@
             <fieldset id="txCategory" class="chips" aria-label="Category"></fieldset>
 
             <div class="form-rows">
+              <div id="txWalletRow" class="form-row" hidden>
+                <span data-i18n>Wallet</span>
+                <fieldset id="txWallet" class="chips" aria-label="Wallet"></fieldset>
+              </div>
               <label class="form-row">
                 <span data-i18n>Note</span>
                 <input id="txNote" type="text" placeholder="e.g., eat" maxlength="80" list="noteSuggestions" />
@@ -570,6 +581,7 @@
               </select>
             </label>
             <label class="field"><span data-i18n>Category</span><select name="category"></select></label>
+            <label id="walletFilter" class="field" hidden><span data-i18n>Wallet</span><select name="wallet"></select></label>
             <label class="field"><span data-i18n>Min amount</span><input name="min" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0" /></label>
             <label class="field"><span data-i18n>Max amount</span><input name="max" type="number" inputmode="decimal" min="0" step="0.01" placeholder="∞" /></label>
             <label class="field"><span data-i18n>Tag</span><input name="tag" type="text" placeholder="e.g., work" maxlength="40" /></label>
@@ -598,6 +610,17 @@
           </div>
           <div id="budgetSummary"></div>
           <div id="budgetList"></div>
+        </section>
+
+        <!-- VIEW: Wallets -->
+        <section class="card stack view-section" data-view="wallets" aria-label="Wallets">
+          <div class="view-head">
+            <h2 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-wallet"></use></svg>Wallets</h2>
+            <button type="button" class="icon-btn" data-open-view="help" data-help-topic="wallets" title="Open the guide for this section" aria-label="Open the guide for this section"><svg class="icon" aria-hidden="true"><use href="#i-help"></use></svg></button>
+            <button id="addWalletBtn" class="btn btn-secondary btn-small end" type="button"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-plus"></use></svg><span data-i18n>Add wallet</span></button>
+          </div>
+          <div id="walletSummary"></div>
+          <div id="walletList"></div>
         </section>
 
         <!-- VIEW: Statistics -->
@@ -667,6 +690,13 @@
           </div>
 
           <div id="dashMonth" class="panel"></div>
+          <div id="dashWalletsBox" class="panel" hidden>
+            <div class="panel-head">
+              <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-wallet"></use></svg>Wallets</h3>
+              <button id="dashWalletsTotal" type="button" class="link-btn" data-open-view="wallets" title="All wallets"></button>
+            </div>
+            <div id="dashWallets" class="wallet-tiles"></div>
+          </div>
           <div id="dashAlertsBox" class="panel panel-list" hidden>
             <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-warn"></use></svg>Budgets to watch</h3>
             <div id="dashBudgetAlerts"></div>
@@ -785,6 +815,10 @@
                   <input id="recurringDay" type="number" inputmode="numeric" min="1" max="31" placeholder="1" required />
                 </label>
               </div>
+              <div id="recurringWalletRow" class="field inline-sm" hidden>
+                <span data-i18n>Wallet</span>
+                <fieldset id="recurringWallet" class="chips" aria-label="Wallet"></fieldset>
+              </div>
               <button data-i18n id="recurringSubmitBtn" class="btn" type="submit">Save</button>
             </form>
           </details>
@@ -883,6 +917,10 @@
                   <span data-i18n>Next Renewal</span>
                   <input id="subRenewal" type="date" min="1900-01-01" max="2100-12-31" required />
                 </label>
+              </div>
+              <div id="subWalletRow" class="field inline-sm" hidden>
+                <span data-i18n>Wallet</span>
+                <fieldset id="subWallet" class="chips" aria-label="Wallet"></fieldset>
               </div>
               <button data-i18n id="subSubmitBtn" class="btn" type="submit">Save</button>
             </form>
@@ -990,7 +1028,7 @@
             <p data-i18n class="help-for">Everything you have recorded, newest first.</p>
             <ul class="help-steps">
               <li data-i18n>Type in the search box to find records by note, category, tag or amount, for example 12.50.</li>
-              <li data-i18n-html>Tap <strong>Filter</strong> to narrow by date, expense or revenue, category, amount or tag.</li>
+              <li data-i18n-html>Tap <strong>Filter</strong> to narrow by date, expense or revenue, category, wallet, amount or tag.</li>
               <li data-i18n>Tap a record to change it, look at its photos or delete it (you get a few seconds to undo).</li>
               <li data-i18n-html><strong>Export</strong> saves the records currently shown as a CSV file, for Excel or Google Sheets.</li>
             </ul>
@@ -1007,6 +1045,17 @@
             </ul>
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="budget">Open Budget</button>
           </article>
+          <article class="help-card" id="help-wallets">
+            <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-wallet"></use></svg>Wallets</h3>
+            <p data-i18n class="help-for">What is left in your cash, bank, card and e-wallet.</p>
+            <ul class="help-steps">
+              <li data-i18n-html>Tap <strong>Add wallet</strong> for each place your money is in, and type what is in it now. For a credit card, type what you owe.</li>
+              <li data-i18n>When you add a record, pick the wallet it was paid with. The one you used last for that category is picked for you.</li>
+              <li data-i18n-html>Taking out cash, topping up an e-wallet or paying a credit card is a <strong>Transfer</strong>: it changes what is in the two wallets, not your spending.</li>
+              <li data-i18n-html>Tap a wallet to see what moved through it. If its amount differs from what you really have, correct it under <strong>Edit wallet</strong>.</li>
+            </ul>
+            <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="wallets">Open Wallets</button>
+          </article>
           <article class="help-card" id="help-stats">
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-chart"></use></svg>Statistics</h3>
             <p data-i18n class="help-for">Where your money goes, for any week, month or year.</p>
@@ -1022,7 +1071,7 @@
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-home"></use></svg>Dashboard</h3>
             <p data-i18n class="help-for">Your month at a glance, on one screen.</p>
             <ul class="help-steps">
-              <li data-i18n>At the top: what you spent this month, what came in, and what is left of your budgets.</li>
+              <li data-i18n>At the top: what you spent this month, what came in, and what is left of your budgets. Below it, what is in your wallets.</li>
               <li data-i18n-html><strong>Budgets to watch</strong> are nearly used up, over, or heading there. Tap one to see its records.</li>
               <li data-i18n-html><strong>Upcoming</strong> lists what is due in the next 14 days: subscription renewals, debts, and recurring bills or income. Red means overdue. Tap a row to open it.</li>
             </ul>
@@ -1096,7 +1145,7 @@
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg>Handy things</h3>
             <ul class="help-steps">
               <li data-i18n-html><strong>Quick add:</strong> the <strong>+</strong> button (or the N key) opens Add Record. Press <strong>/</strong> to search records.</li>
-              <li data-i18n-html><strong>Assistant:</strong> the microphone button opens a chat. Type or speak to add records, for example "lunch 12, coffee 5 yesterday" or "今天吃鸡饭18块", or to ask, for example "how much on food last month". A date like 5/3 is read as day/month.</li>
+              <li data-i18n-html><strong>Assistant:</strong> the microphone button opens a chat. Type or speak to add records, for example "lunch 12, coffee 5 yesterday" or "今天吃鸡饭18块", or to ask, for example "how much on food last month". A date like 5/3 is read as day/month. With wallets, say which one you paid with ("kopi 3.50 TNG"), or ask "how much in TNG".</li>
               <li data-i18n-html><strong>Receipts:</strong> attach photos when adding a record. To see them later, tap the record, then <strong>Photos</strong>.</li>
               <li data-i18n-html><strong>Undo:</strong> after you save a record or delete something, an Undo button appears for a few seconds.</li>
               <li data-i18n-html><strong>Offline:</strong> an Offline badge appears in the header when there is no connection. Keep using the app; changes sync when you are back online.</li>
@@ -1111,7 +1160,7 @@
 
       <!-- A budget's records -->
       <div id="budgetRecordsModal" class="edit-modal-overlay" hidden>
-        <div class="edit-modal budget-records-modal" role="dialog" aria-modal="true" aria-labelledby="budgetRecordsTitle" aria-describedby="budgetRecordsMeta">
+        <div class="edit-modal records-modal" role="dialog" aria-modal="true" aria-labelledby="budgetRecordsTitle" aria-describedby="budgetRecordsMeta">
           <div class="edit-modal-header">
             <div>
               <h3 id="budgetRecordsTitle"></h3>
@@ -1129,6 +1178,82 @@
             </div>
             <div id="budgetRecordsList"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- A wallet: what is in it, and what moved through it -->
+      <div id="walletModal" class="edit-modal-overlay" hidden>
+        <div class="edit-modal records-modal" role="dialog" aria-modal="true" aria-labelledby="walletTitle" aria-describedby="walletMeta">
+          <div class="edit-modal-header">
+            <div>
+              <h3 id="walletTitle"></h3>
+              <div id="walletMeta" class="muted small"></div>
+            </div>
+            <button id="editWalletBtn" class="btn btn-secondary btn-small end" type="button"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-edit"></use></svg><span data-i18n>Edit wallet</span></button>
+            <button id="closeWalletModal" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
+          </div>
+          <div class="stack">
+            <div id="walletStanding" class="budget-total"></div>
+            <button id="walletTransferBtn" class="btn btn-secondary" type="button" data-action="transfer"><svg class="icon" aria-hidden="true"><use href="#i-swap"></use></svg><span data-i18n>Transfer between wallets</span></button>
+            <div id="walletRecords"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- A wallet: add, change or delete -->
+      <div id="walletFormModal" class="edit-modal-overlay" hidden>
+        <div class="edit-modal" role="dialog" aria-modal="true" aria-labelledby="walletFormTitle">
+          <div class="edit-modal-header">
+            <h3 id="walletFormTitle"></h3>
+            <button id="closeWalletForm" class="btn btn-secondary btn-small end" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
+          </div>
+          <form id="walletForm" class="stack" autocomplete="off">
+            <fieldset id="walletKind" class="chips" aria-label="Kind of wallet"></fieldset>
+            <div class="grid-2 two">
+              <label class="field">
+                <span data-i18n>Name</span>
+                <input id="walletName" type="text" maxlength="24" />
+              </label>
+              <label class="field">
+                <span id="walletAmountLabel"></span>
+                <input id="walletAmount" type="number" inputmode="decimal" placeholder="0.00" min="-999999999.99" max="999999999.99" step="0.01" />
+              </label>
+            </div>
+            <div data-i18n class="muted small">From now on, records and transfers change this amount. If it ever differs from what you really have, correct it here.</div>
+            <div id="walletError" class="form-error small" role="alert" hidden></div>
+            <div class="form-actions">
+              <button data-i18n id="walletSubmitBtn" class="btn" type="submit">Save</button>
+              <button data-i18n id="deleteWalletBtn" class="btn btn-danger" type="button" hidden>Delete</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- Money moved from one wallet to another -->
+      <div id="transferModal" class="edit-modal-overlay" hidden>
+        <div class="edit-modal" role="dialog" aria-modal="true" aria-labelledby="transferTitle">
+          <form id="transferForm" class="stack" autocomplete="off" novalidate>
+            <div class="edit-modal-header">
+              <h3 id="transferTitle"></h3>
+              <button id="closeTransfer" class="btn btn-secondary btn-small end" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
+            </div>
+            <label class="amount-field">
+              <span class="amount-symbol" data-currency aria-hidden="true"></span>
+              <input id="transferAmount" type="text" inputmode="numeric" placeholder="0.00" aria-label="Amount" required autocomplete="off" />
+            </label>
+            <div class="form-rows">
+              <div class="form-row"><span data-i18n>From</span><fieldset id="transferFrom" class="chips" aria-label="From"></fieldset></div>
+              <div class="form-row"><span data-i18n>To</span><fieldset id="transferTo" class="chips" aria-label="To"></fieldset></div>
+              <label class="form-row"><span data-i18n>Note</span><input id="transferNote" type="text" placeholder="optional" maxlength="80" /></label>
+              <label class="form-row"><span data-i18n>Date</span><input id="transferDate" type="date" min="1900-01-01" max="2100-12-31" required /></label>
+            </div>
+            <div data-i18n class="muted small">A transfer is neither spending nor income: taking out cash, topping up an e-wallet, paying a credit card.</div>
+            <div id="transferError" class="form-error small" role="alert" hidden></div>
+            <div class="form-actions">
+              <button data-i18n id="transferSubmitBtn" class="btn" type="submit">Save</button>
+              <button data-i18n id="deleteTransferBtn" class="btn btn-danger" type="button" hidden>Delete</button>
+            </div>
+          </form>
         </div>
       </div>
 
@@ -1199,6 +1324,7 @@
             </label>
             <fieldset id="editTxCategory" class="chips" aria-label="Category"></fieldset>
             <div class="form-rows">
+              <div id="editTxWalletRow" class="form-row" hidden><span data-i18n>Wallet</span><fieldset id="editTxWallet" class="chips" aria-label="Wallet"></fieldset></div>
               <label class="form-row"><span data-i18n>Note</span><input id="editTxNote" type="text" placeholder="e.g., eat" maxlength="80" /></label>
               <label class="form-row"><span data-i18n>Date</span><input id="editTxDate" type="date" min="1900-01-01" max="2100-12-31" required /></label>
               <label class="form-row"><span data-i18n>Tags</span><input id="editTxTags" type="text" placeholder="e.g., work, urgent" maxlength="80" /></label>

@@ -36,6 +36,7 @@ export function createSubscriptions(ctx) {
     const summary = document.getElementById("subSummary");
     if (!container) return;
     ctx.fillCategorySelect(document.getElementById("subCategory"));
+    ctx.subWallet.fill();
 
     const showCancelled = !!document.getElementById("subShowCancelled")?.checked;
     const active = ctx.subscriptions.filter((s) => s.status !== "cancelled");
@@ -78,7 +79,7 @@ export function createSubscriptions(ctx) {
       return `<div class="debt-card ${cancelled ? "settled" : ""}">
         <div class="debt-info">
           <div class="debt-name">${escapeHtml(s.name || "?")} <span class="debt-amount expense">${money(s.amount || 0)}</span> <span class="debt-dir">/ ${cycleLabel}</span></div>
-          <div class="debt-meta">${escapeHtml(categoryLabel(s))} <span class="debt-due ${dueClass}">${escapeHtml(dueText)}</span></div>
+          <div class="debt-meta">${escapeHtml([categoryLabel(s), ctx.walletName(s)].filter(Boolean).join(" · "))} <span class="debt-due ${dueClass}">${escapeHtml(dueText)}</span></div>
         </div>
         <div class="debt-actions">
           ${cancelled
@@ -109,12 +110,15 @@ export function createSubscriptions(ctx) {
     const category = ctx.categories.find((c) => c.id === categoryId);
     if (!name || amount == null || !category || !isRealDate(nextRenewal)) return;
 
+    const walletId = ctx.subWallet.value;
     addItem(userCollections(ctx.uid).subscriptions, {
       name, categoryId, categoryName: category.name, amount, cycle, nextRenewal,
+      ...(walletId === undefined ? {} : { walletId }),
       renewalDay: Number(nextRenewal.slice(8, 10)), // keeps Jan 31 → Feb 28 → Mar 31
       status: "active",
     });
 
+    ctx.subWallet.pick(undefined);
     nameInput.value = "";
     amountInput.value = "";
     if (renewalInput) renewalInput.value = "";
@@ -141,6 +145,7 @@ export function createSubscriptions(ctx) {
     // updates) rewrites the same record instead of adding another one.
     const { transactions: txCol } = userCollections(ctx.uid);
     const payment = doc(txCol, subscriptionPaymentId(subId, renewal));
+    const walletId = ctx.walletFor(sub);
     const writes = batch();
     writes.set(payment, {
       categoryId: sub.categoryId || "",
@@ -151,6 +156,7 @@ export function createSubscriptions(ctx) {
       noteLower: note.toLowerCase(),
       tags: [],
       dateISO: renewal, // the day it was charged, also when recorded days later
+      ...(walletId === undefined ? {} : { walletId }),
       createdAt: serverTimestamp(),
     });
     writes.update(subRef(subId), {

@@ -37,6 +37,40 @@ test("an unusable category id gets a new id and its records follow it", () => {
   assert.equal(out.subscriptions[0].data.categoryId, newId);
 });
 
+test("wallets and transfers come back, and records find their wallet", () => {
+  const out = parseBackup({
+    categories: [{ id: "c1", name: "Food" }],
+    wallets: [
+      { id: "cash", name: "Cash", kind: "cash", opening: 50.5, since: "2026-10-01" },
+      { id: "bad id/<x>", name: "Visa", kind: "card", opening: -320.25, since: "yesterday" },
+      { id: "odd", name: "Odd", kind: "<b>", opening: "Infinity" },
+      { id: "nameless", name: " " },
+    ],
+    transfers: [
+      { id: "m1", fromId: "cash", fromName: "Cash", toId: "bad id/<x>", toName: "Visa", amount: 20, dateISO: "2026-10-05", note: "pay" },
+      { id: "m2", fromId: "cash", toId: "cash", amount: 5 },
+      { id: "m3", fromId: "cash", toId: "", amount: 5 },
+      { id: "m4", fromId: "cash", toId: "tng", amount: 0 },
+    ],
+    transactions: [{ id: "a", categoryId: "c1", amount: 5, walletId: "bad id/<x>" }, { id: "b", categoryId: "c1", amount: 5, walletId: "" }, { id: "c", categoryId: "c1", amount: 5 }],
+    recurringRules: [{ id: "r1", categoryId: "c1", amount: 10, walletId: "cash" }],
+    subscriptions: [{ id: "s1", name: "Netflix", amount: 50, walletId: "cash" }],
+    templates: [{ id: "p1", categoryId: "c1", note: "kopi", walletId: "cash" }],
+  }, opts);
+  const visa = out.wallets[1].id;
+  assert.match(visa, /^new\d+$/);
+  assert.deepEqual(out.wallets.map((w) => w.data), [
+    { name: "Cash", kind: "cash", opening: 50.5, since: "2026-10-01" },
+    { name: "Visa", kind: "card", opening: -320.25, since: "" },
+    { name: "Odd", kind: "cash", opening: 0, since: "" },
+  ]);
+  assert.deepEqual(out.transfers.map((x) => [x.id, x.data]), [["m1", { fromId: "cash", fromName: "Cash", toId: visa, toName: "Visa", amount: 20, note: "pay", dateISO: "2026-10-05" }]]);
+  assert.deepEqual(out.transactions.map((x) => x.data.walletId), [visa, "", undefined]);
+  assert.ok(!("walletId" in out.transactions[2].data));
+  assert.deepEqual([out.recurringRules, out.subscriptions, out.templates].map(([x]) => x.data.walletId), ["cash", "cash", "cash"]);
+  assert.equal(out.skipped, 4);
+});
+
 test("amounts are validated: text numbers are converted, junk is skipped", () => {
   const out = parseBackup({
     categories: [{ id: "c1", name: "Food" }],

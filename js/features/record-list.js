@@ -47,12 +47,26 @@ export function createRecordList(ctx) {
     return date;
   }
 
+  const signed = (tx) => `<span class="rec-amount${tx.type === "expense" ? "" : " val-positive"}">${tx.type === "expense" ? "-" : "+"}${money(tx.amount)}</span>`;
+
+  /** A transfer, as the wallet whose list this is sees it (see movementsOf() in js/wallets.js). */
+  function transferRow({ id, type, amount, note, other }) {
+    const name = escapeHtml(ctx.walletName({ walletId: other.id }) || other.name || "");
+    return `<button type="button" class="rec" data-action="open-transfer" data-id="${escapeHtml(id)}">
+      ${icon("swap", "icon-sm")}
+      <span class="rec-text"><b>${type === "expense" ? t("To {wallet}", { wallet: name }) : t("From {wallet}", { wallet: name })}</b>${note ? ` <span class="rec-note">${escapeHtml(note)}</span>` : ""}</span>
+      <span class="rec-side">${signed({ type, amount })}</span>
+    </button>`;
+  }
+
   /**
    * One record as a line that opens it. `dated`: with its day, for a list that isn't grouped.
-   * `alike`: all of one category, so the note says more than the category's name.
+   * `alike`: all of one category, so the note says more than the category's name. `wallets`:
+   * whether to name the wallet it is in.
    */
-  function recordRow(tx, { dated = false, alike = false } = {}) {
-    const out = tx.type === "expense";
+  function recordRow(tx, { dated = false, alike = false, wallets = !dated } = {}) {
+    if (tx.transfer) return transferRow(tx);
+    const wallet = wallets && ctx.walletName(tx);
     const tags = Array.isArray(tx.tags) ? tx.tags : [];
     const photos = Number(tx.receiptCount) || 0;
     const note = escapeHtml(tx.note || "");
@@ -62,7 +76,7 @@ export function createRecordList(ctx) {
       ${alike ? "" : `<i class="cat-dot" style="background:${categoryColor(tx.categoryId)}"></i>`}
       <span class="rec-text">${text}${tags.map((tag) => ` <span class="tag-chip">${escapeHtml(tag)}</span>`).join("")}</span>
       ${photos ? `<span class="rec-photos" title="${t("Photos")}">${icon("paperclip", "icon-sm")}${photos > 1 ? photos : ""}</span>` : ""}
-      <span class="rec-side"><span class="rec-amount${out ? "" : " val-positive"}">${out ? "-" : "+"}${money(tx.amount)}</span>${dated ? `<span class="rec-date">${escapeHtml(dayName(tx.dateISO))}</span>` : ""}</span>
+      <span class="rec-side">${signed(tx)}${dated ? `<span class="rec-date">${escapeHtml(dayName(tx.dateISO))}</span>` : ""}${wallet ? `<span class="rec-date rec-wallet">${escapeHtml(wallet)}</span>` : ""}</span>
     </button>`;
   }
 

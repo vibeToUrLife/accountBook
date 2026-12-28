@@ -11,7 +11,7 @@ const authError = (page) => page.evaluate(() => { const el = document.getElement
 const appError = (page) => page.evaluate(() => { const el = document.getElementById("appError"); return el.hidden ? "" : document.getElementById("appErrorText").textContent; });
 const signedOut = (page) => page.evaluate(() => !document.getElementById("authCard").hidden && document.getElementById("appContent").hidden);
 const calls = (page) => page.evaluate(() => (window.__authCalls || []).join());
-const VIEWS = ["records", "budget", "stats", "dashboard", "goals", "targets", "debts", "subscriptions", "recurring", "settings", "record"];
+const VIEWS = ["records", "budget", "stats", "dashboard", "wallets", "goals", "targets", "debts", "subscriptions", "recurring", "settings", "record"];
 // On a phone signing out is in the menu.
 const signOut = async (page) => { await page.click("#menuBtn"); await page.click("#menuSignOutBtn"); };
 

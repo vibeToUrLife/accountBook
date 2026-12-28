@@ -104,6 +104,7 @@ export function createRecurring(ctx) {
     const container = document.getElementById("recurringContainer");
     if (!container) return;
     ctx.fillCategorySelect(document.getElementById("recurringCategory"));
+    ctx.recurringWallet.fill();
 
     if (ctx.recurringRules.length === 0) {
       container.innerHTML = `<div class="muted small">${ctx.noneText("recurring", t("No recurring rules yet."))}</div>`;
@@ -115,7 +116,7 @@ export function createRecurring(ctx) {
       return `<div class="recurring-card">
         <div class="recurring-info">
           <div class="recurring-name">${escapeHtml(categoryLabel(r))} — ${escapeHtml(r.note || "")}</div>
-          <div class="recurring-detail">${typeLabel} · ${money(r.amount)} · ${t("Day {day} each month", { day: clamp(parseInt(r.dayOfMonth, 10) || 1, 1, 31) })}</div>
+          <div class="recurring-detail">${[typeLabel, money(r.amount), t("Day {day} each month", { day: clamp(parseInt(r.dayOfMonth, 10) || 1, 1, 31) }), escapeHtml(ctx.walletName(r))].filter(Boolean).join(" · ")}</div>
         </div>
         <button class="btn btn-danger btn-small" type="button" data-action="delete-recurring" data-id="${escapeHtml(r.id)}">${t("Delete")}</button>
       </div>`;
@@ -141,9 +142,12 @@ export function createRecurring(ctx) {
 
     // startISO: a rule only owes days from today on (a day-5 rule added on the
     // 20th first records next month's 5th; one added on its own day records today).
+    const walletId = ctx.recurringWallet.value;
     addItem(userCollections(ctx.uid).recurring, {
       categoryId: category.id, categoryName: category.name, type, amount, note, dayOfMonth, startISO: todayISO(),
+      ...(walletId === undefined ? {} : { walletId }),
     });
+    ctx.recurringWallet.pick(undefined);
 
     amountInput.value = "";
     if (noteInput) noteInput.value = "";
@@ -181,6 +185,7 @@ export function createRecurring(ctx) {
       for (const ref of refs) snaps.push(await tr.get(ref)); // every read before any write
       const category = ctx.categories.find((c) => c.id === rule.categoryId);
       const note = rule.note || "";
+      const walletId = ctx.walletFor(rule);
       const created = [];
       owed.forEach((o, i) => {
         if (snaps[i].exists()) return;
@@ -193,6 +198,7 @@ export function createRecurring(ctx) {
           noteLower: note.toLowerCase(),
           tags: [],
           dateISO: o.dateISO,
+          ...(walletId === undefined ? {} : { walletId }),
           recurringRuleId: rule.id,
           createdAt: serverTimestamp(),
         });

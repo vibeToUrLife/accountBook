@@ -3,7 +3,7 @@
 import { appTests, view, addForm, pick, openRecord, settle, U, ts, cat, PNG } from "./lib.mjs";
 
 const app = appTests();
-const VIEWS = ["record", "records", "budget", "stats", "dashboard", "goals", "targets", "debts", "subscriptions", "recurring", "settings", "help"];
+const VIEWS = ["record", "records", "budget", "stats", "dashboard", "wallets", "goals", "targets", "debts", "subscriptions", "recurring", "settings", "help"];
 const at = { createdAt: ts("2026-09-01T00:00:00Z") };
 /** Opens what is folded away on the page: forms to add something, tags and photos, the filters. */
 const unfold = (page) => page.evaluate(() => { for (const box of document.querySelectorAll(".view-section.active details")) box.open = true; document.getElementById("filterForm").hidden = false; });
@@ -25,7 +25,10 @@ const LONG = [
   [U + "recurring/r1", { categoryId: "c1", categoryName: WORD, type: "expense", amount: 123456.78, note: LINK, dayOfMonth: 28, startISO: "2026-11-01", ...at }],
   [U + "templates/p1", { label: LINK.slice(0, 40), categoryId: "c1", categoryName: WORD, type: "expense", amount: 123456.78, note: LINK, ...at }],
   [U + "debts/d1", { person: WORD, direction: "owed_to_me", amount: 1234567.89, note: LINK, dueDate: "2026-10-01", dateISO: "2026-09-01", status: "outstanding", ...at }],
-  [U + "subscriptions/s1", { name: WORD, amount: 123456.78, cycle: "month", nextRenewal: "2026-11-02", categoryId: "c1", categoryName: WORD, status: "active", ...at }],
+  [U + "subscriptions/s1", { name: WORD, amount: 123456.78, cycle: "month", nextRenewal: "2026-11-02", categoryId: "c1", categoryName: WORD, status: "active", walletId: "w1", ...at }],
+  [U + "wallets/w1", { name: "WWWWWWWWWWWWWWWWWWWWWWWW", kind: "bank", opening: 99999999.99, since: "2026-10-01", ...at }], [U + "wallets/w2", { name: "CIMB Visa Signature Card", kind: "card", opening: -1234567.89, since: "2026-10-01", ...at }],
+  tx(1234.5, "2026-10-31", { walletId: "w1", note: LINK }), tx(12.5, "2026-10-31", { walletId: "w2" }),
+  [U + "transfers/m1", { fromId: "w1", fromName: "WWWWWWWWWWWWWWWWWWWWWWWW", toId: "w2", toName: "CIMB Visa Signature Card", amount: 1234567.89, dateISO: "2026-10-30", note: LINK, ...at }],
 ];
 
 // What reaches past the edge of a `width` wide screen, or can be scrolled sideways inside it.
@@ -59,6 +62,9 @@ async function everythingFits(page, check, { width }) {
   await dialog("a goal's history", "goals", '[data-action="toggle-history"]');
   await dialog("adding money to a goal", "goals", '[data-action="open-contribute"]');
   await dialog("editing a target", "targets", '[data-action="edit-target"]');
+  await dialog("a wallet", "wallets", "#walletList .rec");
+  await dialog("the form of a wallet", "wallets", "#walletList .rec", "#editWalletBtn");
+  await dialog("a transfer", "wallets", "#walletList .rec", '#walletRecords [data-action="open-transfer"]');
 }
 const fits = (width, lang) => [{ width, lang, seed: LONG }, (page, check) => everythingFits(page, check, { width })];
 
@@ -147,7 +153,7 @@ app("on a phone: the pages used most are in the bar at the bottom, the others in
   }
   await page.click("#menuBtn"); await settle(page, 400);
   const others = await page.$$eval(".sidebar-item", (all) => all.filter((item) => item.checkVisibility()).map((item) => item.dataset.view));
-  check("the menu has the rest", others.join() === "goals,targets,recurring,debts,subscriptions,settings,help", others.join());
+  check("the menu has the rest", others.join() === "wallets,goals,targets,recurring,debts,subscriptions,settings,help", others.join());
   check("and who is signed in", /me@example\.com|Signed in/.test(await page.textContent("#sidebarAccount")), await page.textContent("#sidebarAccount"));
   await page.click('.sidebar-item[data-view="debts"]'); await settle(page, 400);
   check("a page of the menu", (await at()) === "debts" && !(await page.$('.tab[aria-current="page"]')), await at());

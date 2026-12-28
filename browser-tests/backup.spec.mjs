@@ -14,12 +14,16 @@ const EVERYTHING = [
   [U + "transactions/rec_r1_2026-10", { categoryId: "c1", categoryName: "Food", type: "revenue", amount: 1200, note: "", noteLower: "", tags: [], dateISO: "2026-10-05", recurringRuleId: "r1", ...at("2026-10-05T04:00:00Z") }],
   [U + "savingsGoals/g1", { name: "Trip", target: 3000, deadline: "2027-06-30", contributions: [{ id: "k1", amount: 200, kind: "deposit", dateISO: "2026-09-01", note: "", createdAtISO: "2026-09-01T04:00:00.000Z" }], ...at("2026-09-01T00:00:00Z") }],
   [U + "targets/l1", { text: "Marathon", age: 35, done: true, ...at("2026-09-02T00:00:00Z") }],
-  [U + "recurring/r1", { categoryId: "c1", categoryName: "Food", type: "revenue", amount: 1200, note: "", dayOfMonth: 5, startISO: "2026-08-15", lastPostedMonth: "2026-10", ...at("2026-08-15T00:00:00Z") }],
+  [U + "recurring/r1", { categoryId: "c1", categoryName: "Food", type: "revenue", amount: 1200, note: "", dayOfMonth: 5, startISO: "2026-08-15", lastPostedMonth: "2026-10", walletId: "w1", ...at("2026-08-15T00:00:00Z") }],
   [U + "debts/d1", { person: "Ali", direction: "i_owe", amount: 50, note: "dinner", dateISO: "2026-10-02", dueDate: "2026-11-30", status: "outstanding", ...at("2026-10-02T00:00:00Z") }],
-  [U + "subscriptions/s1", { name: "Netflix", categoryId: "c1", categoryName: "Food", amount: 54.9, cycle: "month", nextRenewal: "2026-11-30", renewalDay: 31, lastPaidISO: "2026-10-31", status: "active", ...at("2026-08-31T00:00:00Z") }],
-  [U + "templates/p1", { label: "Coffee", categoryId: "c1", categoryName: "Food", type: "expense", amount: 8, note: "coffee", ...at("2026-09-03T00:00:00Z") }],
+  [U + "subscriptions/s1", { name: "Netflix", categoryId: "c1", categoryName: "Food", amount: 54.9, cycle: "month", nextRenewal: "2026-11-30", renewalDay: 31, lastPaidISO: "2026-10-31", status: "active", walletId: "w2", ...at("2026-08-31T00:00:00Z") }],
+  [U + "templates/p1", { label: "Coffee", categoryId: "c1", categoryName: "Food", type: "expense", amount: 8, note: "coffee", walletId: "w1", ...at("2026-09-03T00:00:00Z") }],
+  [U + "transactions/t2", { categoryId: "c1", categoryName: "Food", type: "expense", amount: 7.5, note: "Tea", noteLower: "tea", tags: [], dateISO: "2026-10-03", walletId: "w1", ...at("2026-10-03T04:00:00Z") }],
+  [U + "wallets/w1", { name: "Cash", kind: "cash", opening: 50.25, since: "2026-10-01", ...at("2026-10-01T00:00:00Z") }],
+  [U + "wallets/w2", { name: "Visa", kind: "card", opening: -320.5, since: "2026-10-01", ...at("2026-10-01T01:00:00Z") }],
+  [U + "transfers/m1", { fromId: "w1", fromName: "Cash", toId: "w2", toName: "Visa", amount: 20, note: "bill", dateISO: "2026-10-04", ...at("2026-10-04T04:00:00Z") }],
 ];
-const COLLECTIONS = ["settings", "categories", "transactions", "savingsGoals", "targets", "recurring", "debts", "subscriptions", "templates"];
+const COLLECTIONS = ["settings", "categories", "transactions", "savingsGoals", "targets", "recurring", "debts", "subscriptions", "templates", "wallets", "transfers"];
 const all = async (page) => Object.fromEntries(await Promise.all(COLLECTIONS.map(async (c) => [c, await docs(page, `${U}${c}/`)])));
 
 const download = async (page, button) => {
@@ -134,7 +138,7 @@ app("home-screen app on an iPhone: files go to the share sheet, not to a downloa
   await page.click("#exportCsvBtn");
   await settle(page);
   const [json, csv] = await page.evaluate(() => window.__shared);
-  check("the backup", json[0] === "accountbook-backup-2026-10-31.json" && json[1] === "application/json" && JSON.parse(json[2]).transactions.length === 2, json.join(" "));
+  check("the backup", json[0] === "accountbook-backup-2026-10-31.json" && json[1] === "application/json" && JSON.parse(json[2]).transactions.length === 3, json.join(" "));
   check("the CSV file", csv[0] === "account-book-2026-10-31.csv" && csv[1] === "text/csv" && csv[2].includes("Lunch"), csv.join(" "));
   check("closing the sheet is not an error", downloads === 0, `${downloads} downloads`);
   await page.evaluate(() => { window.__shareFails = "NotAllowedError"; });
