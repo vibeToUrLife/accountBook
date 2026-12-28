@@ -520,15 +520,23 @@ function addItem(list, data) {
 }
 
 /**
- * Saves many new items, [{ list, data }], and returns their references. A few at a time: the
- * rules look up each new id among the deleted ones, and may do so 20 times for one batch.
+ * Saves many new items, [{ list, data }], the oldest first, and returns their references.
+ *
+ * Each batch is refused as a whole when it is sent again, as one new item is. Only its last
+ * item sees to that, by having the server's time as `createdAt`: the rules look up an item
+ * that does, and may look up 20 for one batch.
  */
 function addItems(items) {
   const refs = items.map(({ list }) => doc(list));
-  for (let i = 0; i < items.length; i += 10) {
+  const now = Date.now();
+  for (let i = 0; i < items.length; i += 100) {
     const writes = batch();
-    items.slice(i, i + 10).forEach(({ data }, j) => writes.set(refs[i + j], { ...data, createdAt: serverTimestamp() }));
-    saveInBackground(writes.commit(), refs[i]); // all of a batch arrive, or none
+    const end = Math.min(i + 100, items.length) - 1;
+    for (let j = i; j <= end; j++) {
+      const times = j === end ? { createdAt: serverTimestamp() } : { createdAt: new Date(now - (items.length - j) * 1000), updatedAt: serverTimestamp() };
+      writes.set(refs[j], { ...items[j].data, ...times });
+    }
+    saveInBackground(writes.commit(), refs[end]);
   }
   return refs;
 }
@@ -1306,9 +1314,9 @@ function updateNoteSuggestions() {
   if (!els.noteSuggestions) return;
   const seen = new Set();
   const opts = [];
-  // Most recent transactions first, take unique notes (max 50)
+  // Most recent transactions first, take unique notes (max 50). Nobody types what banks write.
   for (const tx of transactions) {
-    const n = (tx.note || "").trim();
+    const n = tx.bankKey ? "" : (tx.note || "").trim();
     if (!n || seen.has(n.toLowerCase())) continue;
     seen.add(n.toLowerCase());
     opts.push(n);

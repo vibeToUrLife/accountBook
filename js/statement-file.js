@@ -15,7 +15,7 @@ const fail = (code, cause) => Object.assign(new Error(code, { cause }), { code }
  * What is in the file: { rows } with the texts of a table, or { pages } with those of a PDF, each
  * piece as { text, x, y, width, size }. `askPassword(again)` resolves to the password of a locked
  * PDF (`again`: the last one wasn't right) or to null to give up; then this returns null.
- * `onPage(n, of)` is called before each page.
+ * `onPage(n, of)` is called before each page; an error from it stops the reading.
  *
  * Throws an error with a `code`: "old-excel" and "picture" can't be read here, "no-text" is a PDF
  * of pictures, "no-reader" means pdf.js couldn't be loaded, "broken" is anything else.

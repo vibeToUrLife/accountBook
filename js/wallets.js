@@ -37,20 +37,23 @@ export function totalOf(wallets, balances) {
   return { total, owed, have: roundMoney(total + owed) };
 }
 
+/** The latest record that `fits`. One that was typed counts before those from a bank's statement: they say less about the next one that is typed. */
+const latest = (transactions, fits) => transactions.find((tx) => !tx.bankKey && fits(tx)) ?? transactions.find(fits);
+
 /**
  * The wallet that the latest record of a category went to: its id, "" if none was picked, or
  * undefined if nothing tells. `transactions` has the last added first.
  */
 export function walletOfCategory(categoryId, wallets, transactions) {
   const ids = new Set(["", ...wallets.map((w) => w.id)]);
-  return transactions.find((tx) => tx.categoryId === categoryId && ids.has(tx.walletId))?.walletId;
+  return latest(transactions, (tx) => tx.categoryId === categoryId && ids.has(tx.walletId))?.walletId;
 }
 
 /** The wallet a new record most likely goes to: the category's, else the one used last, else the first. */
 export function likelyWallet(categoryId, wallets, transactions) {
   const ids = new Set(wallets.map((w) => w.id));
   return walletOfCategory(categoryId, wallets, transactions)
-    ?? transactions.find((tx) => ids.has(tx.walletId))?.walletId
+    ?? latest(transactions, (tx) => ids.has(tx.walletId))?.walletId
     ?? wallets[0]?.id;
 }
 

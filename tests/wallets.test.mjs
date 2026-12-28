@@ -52,6 +52,9 @@ test("the wallet of a new record: the category's last one, else the one used las
   assert.deepEqual(of("c1", [spent("deleted", 5), spent("tng", 5)]), ["tng", "tng"]);
   assert.deepEqual(of("c1", [spent("", 5), spent("tng", 5)]), ["", ""], "none, picked by hand");
   assert.equal(likelyWallet("c1", [], [spent("tng", 5)]), undefined, "no wallets");
+  const imported = { bankKey: "k1" };
+  assert.deepEqual(of("c1", [spent("visa", 5, today, imported), spent("tng", 5)]), ["tng", "tng"], "what was typed says more than a bank's statement");
+  assert.deepEqual(of("c1", [spent("visa", 5, today, imported), spent("tng", 5, today, { categoryId: "c2" })]), ["visa", "visa"], "if anything was");
 });
 
 test("what moved through a wallet, the latest first, with transfers seen from its side", () => {

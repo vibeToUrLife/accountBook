@@ -71,6 +71,17 @@ test("wallets and transfers come back, and records find their wallet", () => {
   assert.equal(out.skipped, 4);
 });
 
+test("what came from a bank's statement is still known after a restore, so it isn't added again", () => {
+  const out = parseBackup({
+    categories: [{ id: "c1", name: "Food" }],
+    transactions: [{ id: "a", categoryId: "c1", amount: 5, bankKey: "2gosa7pa2gv" }, { id: "b", categoryId: "c1", amount: 5, bankKey: "<b>" }, { id: "c", categoryId: "c1", amount: 5, bankKey: 7 }, { id: "d", categoryId: "c1", amount: 5 }],
+    transfers: [{ id: "m", fromId: "bank", toId: "cash", amount: 5, bankKey: "1abc" }],
+  }, opts);
+  assert.deepEqual(out.transactions.map((x) => x.data.bankKey), ["2gosa7pa2gv", undefined, undefined, undefined]);
+  assert.ok(!("bankKey" in out.transactions[3].data));
+  assert.equal(out.transfers[0].data.bankKey, "1abc");
+});
+
 test("amounts are validated: text numbers are converted, junk is skipped", () => {
   const out = parseBackup({
     categories: [{ id: "c1", name: "Food" }],
