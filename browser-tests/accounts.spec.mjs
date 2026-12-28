@@ -155,12 +155,14 @@ const OUT = { init: "window.__SIGNED_OUT = true;", waitSignedIn: false, seed: [R
 const formShown = (page) => page.waitForFunction(() => !document.getElementById("authCard").hidden);
 const fail = (page, ...codes) => page.evaluate((c) => { window.__AUTH_ERRORS = c; }, codes);
 
-app("Enter (Go on a phone's keyboard) signs in; it never creates an account", OUT, async (page, check) => {
+app("Enter (Go on a phone's keyboard) signs in; it never creates an account", { ...OUT, width: 1280 }, async (page, check) => {
   await formShown(page);
+  check("no menu before that", await page.isHidden("#menuBtn") && await page.isHidden(".sidebar"));
   await page.fill("#authEmail", "bob@example.com"); await page.press("#authEmail", "Enter"); await settle(page, 100);
   check("without a password: asks for it", /enter email and password/.test(await authError(page)) && (await calls(page)) === "", await authError(page));
   await page.fill("#authPassword", "secret-1"); await page.press("#authPassword", "Enter"); await settle(page, 500);
   check("signed in", (await calls(page)) === "sign in:bob@example.com" && !(await signedOut(page)), await calls(page));
+  check("then there is one", await page.isVisible("#menuBtn") && await page.isVisible(".sidebar"));
 });
 
 app("why signing in failed is said in Chinese, never in Firebase's words", { ...OUT, lang: "zh" }, async (page, check) => {

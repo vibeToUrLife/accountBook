@@ -433,7 +433,10 @@ h1 .icon { width: 22px; height: 22px; color: var(--accent); }
   }
   body.sidebar-collapsed { padding-left: 0; }
   body.sidebar-collapsed .sidebar { visibility: hidden; transform: translateX(-100%); }
+  body:has(#authCard:not([hidden])) { padding-left: 0; }
 }
+/* Before one has signed in there is no page to go to. */
+body:has(#authCard:not([hidden])) :is(#menuBtn, .sidebar, .sidebar-overlay) { display: none !important; }
 
 /* A page: its title, then what is on it in panels. On wide screens it keeps to the middle. */
 main.container { padding-top: 14px; }
