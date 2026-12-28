@@ -134,7 +134,7 @@ test("a number that counts, names or tells the time is not the amount", () => {
     "两块鸡 15": [15, "两块鸡"],
     "和朋友一块吃饭 50": [50, "和朋友一块吃饭"],
     "lunch 15 for 2": [15, "lunch for 2"],
-    "3 for 10 socks": [10, "3 for socks"],
+    "3 for 10 socks": [10, "3 socks"],
     "3-4 pax 60": [60, "3-4 pax"],
     "7-11 snacks 8": [8, "7-11 snacks"],
     "99 speedmart 25": [25, "99 speedmart"],
@@ -187,6 +187,7 @@ test("a number that counts, names or tells the time is not the amount", () => {
     "分期 3/12 手机 250": [250, "分期 3/12 手机"],
     "laptop for 2050": [2050, "laptop"],
     "rent 2026": [2026, "rent"],
+    "insurance 2026 1500": [1500, "insurance 2026"],
   }, (message) => { const { amount, note } = only(message); return [amount, note]; });
 });
 
@@ -215,6 +216,16 @@ test("how many of a dish is not its price", () => {
     "2 chicken rice, 17": [17, "2 chicken rice"],
     "2 burgers, coffee 15": [15, "2 burgers, coffee"],
     "2 nasi lemak, 3 teh, total 15": [15, "2 nasi lemak, 3 teh"],
+    // "for" with the price, or with how many ate
+    "bought 2 kopi for 5": [5, "bought 2 kopi"],
+    "got 3 roti for 4.50": [4.5, "got 3 roti"],
+    "10 eggs for 5": [5, "10 eggs"],
+    "2 kopi and roti for 8": [8, "2 kopi and roti"],
+    "ordered 4 burger for 32 for dinner": [32, "ordered 4 burger for dinner"],
+    "bought cake for 30 from lotus": [30, "bought cake from lotus"],
+    "bought dinner for 4, rm60": [60, "bought dinner for 4"],
+    "bought cake for 2, 30": [30, "bought cake for 2"],
+    "bought tickets for 4 60": [60, "bought tickets for 4"],
   }, (message) => { const { amount, note } = only(message); return [amount, note]; });
   each({
     "kopi 2 roti 3": [[2, "kopi"], [3, "roti"]],
@@ -222,6 +233,10 @@ test("how many of a dish is not its price", () => {
     "lunch 4 coffee 2 parking 20": [[4, "lunch"], [2, "coffee"], [20, "parking"]],
     "lunch 2 chicken rice 17 dinner 20": [[17, "lunch 2 chicken rice"], [20, "dinner"]],
     "12 lunch, 5 drinks": [[12, "lunch"], [5, "drinks"]],
+    "16 parking and lunch 12": [[16, "parking"], [12, "lunch"]],
+    "15 lunch and dinner 20": [[15, "lunch"], [20, "dinner"]],
+    "16 lunch and bought shoes for 104": [[16, "lunch"], [104, "bought shoes"]],
+    "bought 1 cake for 30, 2 kopi for 6": [[30, "bought 1 cake"], [6, "2 kopi"]],
   }, (message) => records(message).map(({ amount, note }) => [amount, note]));
 });
 
@@ -254,6 +269,23 @@ test("several things in one message are several records", () => {
     "zus 12.90 tealive 10.90": [[12.9, "zus"], [10.9, "tealive"]],
     "lunch 15 sst 1": [[15, "lunch"], [1, "sst"]],
     "2份早餐 一份8块 一份10块": [[8, "2份早餐 一份"], [10, "一份"]],
+    // Some before their things and some after them, with and without a currency
+    "bought skincare for 108, detergent rm90": [[108, "bought skincare"], [90, "detergent"]],
+    "add doctor 68\nbought dentist for 97": [[68, "doctor"], [97, "bought dentist"]],
+    "29.44 房租 和 RM529 机票": [[29.44, "房租"], [529, "机票"]],
+    "6.16 鞋子，还有房租 66块": [[6.16, "鞋子"], [66, "房租"]],
+    "20 剪发，还有房租 RM 5285.41": [[20, "剪发"], [5285.41, "房租"]],
+    "花了12吃午餐和咖啡5块": [[12, "吃午餐"], [5, "咖啡"]],
+    "vet for 86 ringgit + 92 donation": [[86, "vet"], [92, "donation"]],
+    "lunch 12+3 coffee": [[12, "lunch"], [3, "coffee"]],
+    "看演唱会 RM267。捐款 2,027": [[267, "看演唱会"], [2027, "捐款"]], // no year
+    // Each begins as if it were the only one
+    "add lunch 12, add coffee 5": [[12, "lunch"], [5, "coffee"]],
+    "帮我记午餐12，记一笔网费87块": [[12, "午餐"], [87, "网费"]],
+    // What belongs to a number ends with the line, the comma or the date
+    "6412块1, 利息433块": [[6412.1, ""], [433, "利息"]],
+    "房租23块2，晚餐8块": [[23.2, "房租"], [8, "晚餐"]],
+    "for 8588 ringgit\n89.94 milk powder": [[8588, ""], [89.94, "milk powder"]],
   }, (message) => records(message).map(({ amount, note }) => [amount, note]));
 });
 
@@ -284,6 +316,10 @@ test("one thing stays one record", () => {
     "H&M 80": [80, "H&M"],
     "买了面包，牛奶，一共15": [15, "买了面包，牛奶"],
     "18块5杯": [18, "5杯"],
+    "lunch 12+3": [15, "lunch"],
+    "lunch 12+3 tax": [15, "lunch tax"],
+    "花了1块买面包": [1, "买面包"],
+    "添加剂 12": [12, "添加剂"],
   }, (message) => { const { amount, note } = only(message); return [amount, note]; });
 });
 
@@ -360,6 +396,24 @@ test("dates: relative, with the day first, and in words", () => {
     "5号房贷 1500": ["2026-10-05"],
     "5号店租 1500": ["2026-10-05"],
     "gift 100 3/12": ["2026-12-03"],
+    "lunch 12 yesterday night": ["2026-10-30"],
+    "3天前面包 8块": ["2026-10-28"],
+    "帮我记一下周三午餐12": ["2026-10-28"],
+    "下周三 订金 12": ["2026-11-04"],
+    "5号桌子 65块": ["2026-10-05"],
+    // Between a day and an amount
+    "oct 5 lunch 12": ["2026-10-05"],
+    "lunch oct 5 rm87": ["2026-10-05"],
+    "lunch oct 5 12": ["2026-10-05"],
+    "on october 2 1006 rent": ["2026-10-02"],
+    "rent oct 5 2025.50": ["2026-10-05"],
+    "insurance rm8 oct 5": ["2026-10-05"],
+    "insurance 9540rm 5 oct": ["2026-10-05"],
+    "insurance 9540rm 3 days ago": ["2026-10-28"],
+    "rent 5 oct 2025 800": ["2025-10-05"],
+    "电话费 RM6816 9月30日": ["2026-09-30"],
+    "房租 2000 9月30日": ["2026-09-30"],
+    "2025 9月30日 房租 2000": ["2025-09-30"],
     // Not dates
     "24/7 gym 100": ["2026-10-31"],
     "laptop instalment 3/12 250": ["2026-10-31"],
@@ -371,7 +425,11 @@ test("dates: relative, with the day first, and in words", () => {
     "TGI Fridays 80": ["2026-10-31"],
     "3日2夜 旅行 500": ["2026-10-31"],
     "15日本餐": ["2026-10-31"],
+    "5号桌 65块": ["2026-10-31"],
+    "cake dec 25.50": ["2026-10-31"],
+    "eggs 5.29. vet RM 2089.25. 6,970 gift": ["2026-10-31", "2026-10-31", "2026-10-31"],
   }, dates());
+  assert.deepEqual([parse("rent 5 oct 2025").kind, parse("rent 5 oct 2025").why], ["unclear", "amount"]); // a day, and no amount
 });
 
 test("a date counts for what it stands with, and for all when it says so", () => {
@@ -424,6 +482,12 @@ test("categories: Chinese and English words find either kind of name", () => {
     "petrol 50": "Petrol & Toll", "加油 50": "Petrol & Toll", "loan 800": "Car Loan", "lunch 12": "Eating Out", "买菜 45": "Groceries",
     "movie 30": "🎬 Movies", "dog food 60": "Pets / 宠物", "宠物 60": "Pets / 宠物",
   }, categoryOf({ categories: categories("Eating Out", "Car Loan", "Groceries", "🎬 Movies", "Petrol & Toll", "Pets / 宠物") }));
+});
+
+test("categories: food for a cat isn't for Food if there is a category for pets", () => {
+  each({ "cat food 60": "Pets", "cat food for the cat 60": "Pets", "food 60": "Food", "猫粮 60": "Pets" }, categoryOf({ categories: categories("Food", "Pets") }));
+  each({ "cat food 60": "Food" }, categoryOf({ categories: categories("Food", "Transport") }));
+  each({ "milk powder 60": "Milk", "milk 6": "Milk" }, categoryOf({ categories: categories("Food", "Milk", "Family") }));
 });
 
 test("categories: a name inside another word doesn't count", () => {
