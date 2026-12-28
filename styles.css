@@ -718,6 +718,43 @@ input:focus, select:focus, textarea:focus {
 .wallet-tile b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .wallet-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
+.wallet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wallet-actions .btn { flex: 1; }
+
+/* ============================================================
+   BANK STATEMENT: what is in the file, before it is added
+   ============================================================ */
+.import-wait { padding: 40px 0; text-align: center; }
+#importBody > .callout + .btn { justify-self: start; }
+.import-sums { justify-content: space-between; flex-wrap: wrap; gap: 0 16px; font-size: 14px; }
+.import-sums > span { color: var(--muted); font-weight: 400; }
+.import-sums b { color: var(--text); font-variant-numeric: tabular-nums; }
+.import-sums .val-positive { color: var(--success); }
+.import-check, .import-check > label { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; line-height: 1.4; }
+.import-check[hidden] { display: none; }
+.import-check > .icon { flex: none; margin-top: 1px; color: var(--warning); }
+.import-check.good > .icon { color: var(--success); }
+.import-check > label { cursor: pointer; }
+.import-group { display: grid; gap: 8px; }
+.import-group > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 4px; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.import-group > summary::marker { content: ""; }
+.import-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; column-gap: 8px; padding: 8px 14px 8px 6px; border-top: 1px solid var(--border); font-size: 14.5px; }
+.import-tick { grid-row: 1 / 3; align-self: stretch; display: grid; place-items: center; margin: -8px 0; cursor: pointer; }
+.import-tick input { width: 20px; height: 20px; }
+.import-row > .rec-text { font-weight: 600; }
+.import-row > .rec-amount { max-width: 100%; }
+.import-swap { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border: 1px dashed var(--border-strong); border-radius: 16px; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.import-what { grid-column: 2 / 4; display: flex; align-items: center; gap: 10px; min-height: 40px; min-width: 0; }
+.import-what > .rec-date:first-child { flex: none; min-width: 44px; }
+.import-what select { flex: 0 1 230px; min-width: 0; margin-left: auto; min-height: 36px; padding: 5px 10px; font-size: 14px; }
+.import-what select:has(option[value=""]:checked) { border-color: var(--warning); color: var(--muted); }
+.import-row:not(.on) > :not(.import-tick), .import-row:not(.on) .rec-amount { opacity: 0.6; }
+.import-row.missing { background: var(--warning-bg); }
+/* What it is recorded as takes the place of the category, until it is ticked. */
+.import-there { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.import-row.on .import-there, .import-row:not(.on) .import-there + select { display: none; }
+.import-foot { position: sticky; bottom: -22px; z-index: 2; display: grid; gap: 6px; margin: 0 -22px -22px; padding: 10px 22px 22px; border-top: 1px solid var(--border); background: var(--surface); }
+
 /* ============================================================
    DASHBOARD
    ============================================================ */
@@ -1321,6 +1358,8 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
   .receipt-scan-body .edit-modal, #receiptModal .edit-modal { width: 100%; max-width: 100%; }
 
   .records-modal { max-width: 100%; min-height: 60vh; }
+  .import-foot { bottom: calc(-16px - env(safe-area-inset-bottom, 0px)); margin: 0 -16px calc(-16px - env(safe-area-inset-bottom, 0px)); padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .import-what select, #importRest { font-size: 16px; } /* no zoom, see below */
 
   .goal-card { padding: 14px 12px; }
   .goal-card-header { flex-direction: column; align-items: flex-start; gap: 2px; }

@@ -294,12 +294,15 @@ const ctx = {
   showConfirmToast,
   saveInBackground,
   addItem,
+  addItems,
   deletion,
   deleteWithUndo,
   saveFile,
+  recordOf,
   saveTransaction,
   openEditModal,
   showFormError,
+  showMessage,
   categoryLabel,
   categoryColor,
   walletName: ({ walletId }) => walletsPage.nameOf(walletId),
@@ -387,7 +390,7 @@ function setAuthStatus(text) {
 // One at a time, for five seconds. While a form is open the toast would lie over its
 // buttons, so it hides with its clock stopped, and comes back when the form closes.
 const UNDO_MS = 5000;
-const FORM_DIALOGS = ["editTxModal", "categoryModal", "walletFormModal", "transferModal", "receiptModal", "receiptViewerModal"];
+const FORM_DIALOGS = ["editTxModal", "categoryModal", "walletFormModal", "transferModal", "importModal", "receiptModal", "receiptViewerModal"];
 let undoToast = null; // { message, onUndo, onExpire, left, since, timer }
 const undoQueue = []; // toasts the app raised by itself, waiting for their turn
 
@@ -514,6 +517,20 @@ function addItem(list, data) {
   const ref = doc(list);
   saveInBackground(setDoc(ref, { ...data, createdAt: serverTimestamp() }), ref);
   return ref;
+}
+
+/**
+ * Saves many new items, [{ list, data }], and returns their references. A few at a time: the
+ * rules look up each new id among the deleted ones, and may do so 20 times for one batch.
+ */
+function addItems(items) {
+  const refs = items.map(({ list }) => doc(list));
+  for (let i = 0; i < items.length; i += 10) {
+    const writes = batch();
+    items.slice(i, i + 10).forEach(({ data }, j) => writes.set(refs[i + j], { ...data, createdAt: serverTimestamp() }));
+    saveInBackground(writes.commit(), refs[i]); // all of a batch arrive, or none
+  }
+  return refs;
 }
 
 /** Whether the server has had this item: it is there, or was deleted since. */
@@ -736,6 +753,7 @@ function renderAll() {
     drawPage();
     budgets.renderWindows();
     walletsPage.renderWindows();
+    statementImport?.changed();
     statistics.renderDay();
     renderPhotoCount();
     updateNoteSuggestions();
@@ -1042,6 +1060,22 @@ function photosOnTheirWay(added) {
   photosAdded = Promise.all([photosAdded, added]);
 }
 
+/** A record as it is saved. Without wallets there is no `walletId`; "" is in none of them. */
+function recordOf({ categoryId, type, amount, note = "", tags = [], dateISO, walletId }) {
+  return {
+    categoryId,
+    categoryName: categories.find((c) => c.id === categoryId)?.name || "",
+    type,
+    amount,
+    note,
+    noteLower: note.toLowerCase(),
+    tags,
+    dateISO,
+    ...(walletId === undefined ? {} : { walletId }),
+    receiptCount: 0, // goes up with each photo
+  };
+}
+
 /**
  * Write a new record (and its photos, see receipts.takePending) without waiting for the
  * server. Offline, the write is queued and the app shows the record from its local copy
@@ -1050,19 +1084,8 @@ function photosOnTheirWay(added) {
  * Returns the new record's document reference.
  */
 function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateISO, walletId = walletsPage.likely(categoryId), photos = [], toast = true }) {
-  const categoryName = categories.find((c) => c.id === categoryId)?.name || "";
-  const ref = addItem(userCollections(uid).transactions, {
-    categoryId,
-    categoryName,
-    type,
-    amount,
-    note,
-    noteLower: note.toLowerCase(),
-    tags,
-    dateISO,
-    ...(walletId === undefined ? {} : { walletId }), // "": in none, though there are some
-    receiptCount: 0, // goes up with each photo
-  });
+  const record = recordOf({ categoryId, type, amount, note, tags, dateISO, walletId });
+  const ref = addItem(userCollections(uid).transactions, record);
 
   // Photos still being made smaller follow when they are ready.
   let undone = false;
@@ -1077,7 +1100,7 @@ function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateI
   walletsPage.used(categoryId, walletId);
   if (toast) {
     showUndoToast({
-      message: t("Saved {amount} · {category}", { amount: money(amount), category: [categoryName, walletsPage.nameOf(walletId)].filter(Boolean).join(" · ") }),
+      message: t("Saved {amount} · {category}", { amount: money(amount), category: [record.categoryName, walletsPage.nameOf(walletId)].filter(Boolean).join(" · ") }),
       onUndo: () => {
         undone = true;
         saveInBackground(deletion(...photoRefs, ref).commit());
@@ -1741,6 +1764,25 @@ async function importDataFromJson(file) {
   Promise.all(commits).catch((err) => fail(() => t("Not everything in the backup was saved. {message} You can import the file again: nothing is added twice.", { message: friendlyDbError(err) })));
 }
 
+// ─── Bank statements ───
+let statementImport = null; // js/features/import.js: most launches do without it
+
+/** Shows what is in the statement of a bank, to add it. `walletId`: the wallet it is for, if known. */
+async function importStatement(file, walletId) {
+  setAppError();
+  try {
+    statementImport ??= (await import("./js/features/import.js?v=1")).createImport(ctx, { newCategory: (added) => budgets.openForm(null, added) });
+  } catch (err) {
+    console.error("The import couldn't be loaded:", err);
+    return setAppError(() => t("Couldn't load this part of the app. Check your connection and try again."));
+  }
+  statementImport.open(file, walletId);
+}
+
+function leaveImport() {
+  return statementImport?.leave();
+}
+
 /**
  * An amount field typed like a bank app's: "1001" shows 10.01, "15.5" shows 15.50 (see
  * addAmountKey). `_bankPrefill(amount)` fills it from a stored amount.
@@ -1925,6 +1967,7 @@ function wireEvents() {
     ["walletModal", walletsPage.closeWindow, "closeWalletModal"],
     ["walletFormModal", walletsPage.closeForm, "closeWalletForm"],
     ["transferModal", walletsPage.closeTransfer, "closeTransfer"],
+    ["importModal", leaveImport, "closeImportModal"],
   ]) {
     document.getElementById(button).addEventListener("click", close);
     document.getElementById(id).addEventListener("click", (e) => { if (e.target.id === id) close(); });
@@ -2225,6 +2268,13 @@ function wireEvents() {
   if (exportJsonBtn) {
     exportJsonBtn.addEventListener("click", exportDataAsJson);
   }
+  // In Settings, in a wallet's window and in the import's own (another file).
+  document.addEventListener("change", ({ target }) => {
+    if (!target.matches("[data-statement]") || !target.files.length) return;
+    const [file] = target.files;
+    target.value = ""; // so that the same file can be picked again
+    importStatement(file, target.closest("#walletModal") ? walletsPage.openId : "");
+  });
   const importJsonInput = document.getElementById("importJsonInput");
   if (importJsonInput) {
     importJsonInput.addEventListener("change", (e) => {
@@ -2281,6 +2331,7 @@ const DIALOGS = [ // what lies on top first
   ["categoryModal", budgets.closeForm],
   ["transferModal", walletsPage.closeTransfer],
   ["walletFormModal", walletsPage.closeForm],
+  ["importModal", leaveImport],
   ["receiptModal", closeReceiptModal],
   ["dayDetailModal", statistics.closeDay],
   ["budgetRecordsModal", budgets.closeRecords],
@@ -2293,6 +2344,7 @@ function closeTopmost() {
   const [id, close] = dialogOnTop() ?? [];
   if (id) {
     close();
+    if (!document.getElementById(id).hidden) return; // it asks first
     if (focusBefore[id]?.isConnected) focusBefore[id].focus({ preventScroll: true });
     delete focusBefore[id];
   } else if (!els.assistantPanel.hidden) assistant.toggle(false);

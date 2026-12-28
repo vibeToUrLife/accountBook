@@ -344,5 +344,5 @@ export function createWallets(ctx, { recordList }) {
     move.remove.addEventListener("click", () => { if (moving) deleteTransfer(moving); });
   }
 
-  return { nameOf, walletFor, likely, used, left, createPicker, render, renderTiles, renderWindows, addTransfer, openTransfer, closeWindow, closeForm, closeTransfer, wire };
+  return { get openId() { return openId; }, nameOf, walletFor, likely, used, left, createPicker, render, renderTiles, renderWindows, addTransfer, openTransfer, closeWindow, closeForm, closeTransfer, wire };
 }

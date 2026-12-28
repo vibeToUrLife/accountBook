@@ -34,7 +34,7 @@ const GROUPS = {
       "toothpaste, 牙膏, 牙刷",
       "shampoo, 洗发水, 沐浴露",
     ],
-    places: "supermarket, 超市, market, pasar, 巴刹, 菜市场, 菜市, aeon, lotus, 莲花, tesco, giant, mydin, speedmart, econsave, jaya grocer, village grocer, 便利店",
+    places: "supermarket, 超市, market, pasar, 巴刹, 菜市场, 菜市, aeon, lotus, 莲花, tesco, giant, mydin, speedmart, econsave, jaya grocer, village grocer, 便利店, 7 eleven, kk mart, kk super mart, family mart, hero market, nsk, cold storage, lulu, eco shop",
     verbs: "",
   },
   food: {
@@ -102,7 +102,7 @@ const GROUPS = {
       "买菜",
       ...FRESH,
     ],
-    places: "餐厅, 餐馆, 饭店, cafe, kopitiam, 茶餐室, 食堂, canteen, mamak",
+    places: "餐厅, 餐馆, 饭店, cafe, kopitiam, 茶餐室, 食堂, canteen, mamak, restoran, bistro, food court, medan selera, kedai makan, warung, old town, secret recipe, subway, domino, marrybrown, nando, kenny rogers, a&w, baskin robbins, dunkin, gong cha, mixue, luckin, llaollao, haidilao, kyochon, papparich, shopee food",
     verbs: "eat, ate, 吃, 喝",
   },
   transport: {
@@ -123,7 +123,7 @@ const GROUPS = {
       "uber",
       "买车",
     ],
-    places: "petrol station, petronas, petron, caltex, shell, 油站, 加油站, 车站",
+    places: "petrol station, petronas, petron, caltex, shell, 油站, 加油站, 车站, bhp, bhpetrol, setel, rapid kl, prasarana, klia ekspres, plus malaysia, plusmiles, indrive, easybook, redbus, gocar, socar",
     verbs: "",
   },
   shopping: {
@@ -142,7 +142,7 @@ const GROUPS = {
       "laptop, computer, 电脑",
       "tv, television, 电视",
     ],
-    places: "mall, 商场, 百货, 百货公司",
+    places: "mall, 商场, 百货, 百货公司, zalora, shein, temu.com, tiktok shop, aliexpress, carousell, uniqlo, padini, cotton on, mr diy, ikea, daiso, decathlon, parkson, sogo, isetan, harvey norman, senheng",
     verbs: "buy, bought, 买",
   },
   entertainment: {
@@ -171,7 +171,7 @@ const GROUPS = {
       "icloud",
       "subscription, 订阅",
     ],
-    places: "",
+    places: "tenaga nasional, indah water, celcomdigi, time dotcom, time internet, tune talk, jompay, apple.com, google one, google storage, microsoft, openai, chatgpt, canva, adobe, hotstar, disney plus, iqiyi, viu",
     verbs: "phone",
   },
   housing: {
@@ -192,7 +192,7 @@ const GROUPS = {
       "loan, 贷款",
       "installment, 分期",
     ],
-    places: "",
+    places: "ptptn, hire purchase",
     verbs: "",
   },
   health: {
@@ -205,7 +205,7 @@ const GROUPS = {
       "vitamin, supplement, 维他命, 保健品",
       "gym, fitness, yoga, 健身, 瑜伽",
     ],
-    places: "hospital, 医院, clinic, 诊所, pharmacy, 药房, 药店",
+    places: "hospital, 医院, clinic, klinik, 诊所, pharmacy, farmasi, 药房, 药店, watsons, guardian, alpro, optical, optometrist, owndays",
     verbs: "",
   },
   education: {
@@ -218,7 +218,7 @@ const GROUPS = {
       "stationery, 文具",
       "exam, 考试",
     ],
-    places: "school, 学校, kindergarten, 幼儿园, university, college, 大学",
+    places: "school, 学校, kindergarten, 幼儿园, university, college, 大学, kumon, udemy, coursera, bookstore, bookshop",
     verbs: "class",
   },
   travel: {
@@ -228,19 +228,19 @@ const GROUPS = {
       "hotel, airbnb, agoda, 酒店, 住宿, 民宿",
       "tour, 旅行团",
     ],
-    places: "airport, 机场",
+    places: "airport, 机场, malaysia airlines, batik air, firefly, trip.com, booking.com, klook, traveloka, expedia",
     verbs: "",
   },
   insurance: {
     names: "insurance, takaful, 保险",
     things: ["insurance, takaful, 保险, 保费"],
-    places: "",
+    places: "prudential, great eastern, allianz, aia, etiqa, zurich, tokio marine, generali, manulife",
     verbs: "",
   },
   tax: {
     names: "tax, 税, 税务",
     things: ["income tax, 所得税", "tax, cukai, 税"],
-    places: "",
+    places: "lhdn, hasil dalam negeri",
     verbs: "",
   },
   beauty: {
@@ -275,19 +275,19 @@ const GROUPS = {
   },
   gifts: {
     names: "gift, 礼物, 人情, 送礼, 红包",
-    things: ["gift, present, 礼物", "ang pao, angpow, ang pow, 红包", "donation, 捐款"],
+    things: ["gift, present, 礼物", "ang pao, angpow, ang pow, 红包", "donation, derma, sedekah, zakat, 捐款"],
     places: "",
     verbs: "",
   },
   income: {
     names: "salary, income, wage, paycheck, 工资, 薪水, 薪资, 薪金, 收入, 月薪",
     things: [
-      "salary, wage, paycheck, 工资, 薪水, 薪资, 薪金, 月薪, 出粮",
+      "salary, wage, paycheck, payroll, gaji, 工资, 薪水, 薪资, 薪金, 月薪, 出粮",
       "bonus, 奖金, 花红",
       "dividend, 股息, 分红",
       "commission, 佣金",
       "freelance, part time, side job, 兼职, 副业",
-      "interest, 利息",
+      "interest, hibah, 利息",
       "pension, 退休金, 养老金",
     ],
     places: "",
@@ -428,6 +428,18 @@ export function categoryOfGroup(categories, group) {
     if (fit > bestFit) { best = c; bestFit = fit; }
   }
   return best;
+}
+
+/** The category for what `words` are about: for the word that says most, else the next that says as much. */
+export function categoryAbout(words, categories) {
+  const level = Math.max(0, ...words.map((w) => w.level));
+  for (let left = words.filter((w) => w.level === level); left.length;) {
+    const main = mainWord(left);
+    const category = categoryOfGroup(categories, main.group);
+    if (category) return category;
+    left = left.filter((w) => w !== main);
+  }
+  return null;
 }
 
 /** The category whose own name is in `text` (lower case): the longest such name, or null. */
