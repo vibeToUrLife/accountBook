@@ -46,7 +46,8 @@ export function createTemplates(ctx) {
     const type = els.txType.value === "revenue" ? "revenue" : "expense";
     const amount = parsePositiveAmount(els.txAmount.value) || 0;
     const note = normalizeText(els.txNote.value);
-    if (ctx.templates.some((x) => x.categoryId === category.id && x.type === type && (x.amount || 0) === amount && (x.note || "") === note)) {
+    const walletId = ctx.txWallet.value;
+    if (ctx.templates.some((x) => x.categoryId === category.id && x.type === type && (x.amount || 0) === amount && (x.note || "") === note && x.walletId === walletId)) {
       return showFormError(() => tr("You already have this template."));
     }
     showFormError();
@@ -58,6 +59,7 @@ export function createTemplates(ctx) {
       type,
       amount,
       note,
+      ...(walletId === undefined ? {} : { walletId }),
     });
     showUndoToast({ message: tr("Template saved."), onUndo: () => saveInBackground(deletion(ref).commit()) });
   }
@@ -71,9 +73,10 @@ export function createTemplates(ctx) {
     const hasCategory = ctx.categories.some((c) => c.id === t.categoryId);
     const dateISO = isRealDate(els.txDate.value) ? els.txDate.value : todayISO();
     const type = t.type === "revenue" ? "revenue" : "expense";
+    const walletId = ctx.walletName(t) || t.walletId === "" ? t.walletId : undefined; // undefined: the usual one
     if (hasCategory && t.amount > 0) {
       if (tappedTwice(id)) return;
-      ctx.saveTransaction({ categoryId: t.categoryId, type, amount: t.amount, note: t.note || "", dateISO });
+      ctx.saveTransaction({ categoryId: t.categoryId, type, amount: t.amount, note: t.note || "", dateISO, walletId });
       return;
     }
     // Its category was deleted: ask, rather than record it under whatever was selected.
@@ -83,6 +86,7 @@ export function createTemplates(ctx) {
     els.txAmount._bankPrefill(t.amount || 0);
     els.txNote.value = t.note || "";
     els.txDate.value = dateISO;
+    ctx.txWallet.pick(walletId);
     ctx.checkForm();
     (hasCategory ? els.txAmount : els.txCategory).focus();
   }

@@ -3,6 +3,7 @@
 // the caller says what day it is, so all of it is unit tested (tests/assistant.test.mjs).
 import { addDays, dateFromISO, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=13";
 import { HAN, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=2";
+import { asksWhatIsLeft, isAboutWallet, movedBetween, paidWith, walletsIn } from "./assistant-wallets.js?v=1";
 
 const MAX_AMOUNT = 999_999_999.99; // what an amount field takes
 
@@ -31,6 +32,8 @@ function withoutListNumbers(text) {
 const overlaps = (a, b) => a.start < b.end && b.start < a.end;
 const within = (a, b) => a.start >= b.start && a.end <= b.end;
 const span = (m) => ({ start: m.index, end: m.index + m[0].length });
+/** `s` with spaces for what is in the ranges. */
+const without = (s, ranges) => ranges.reduce((r, { start, end }) => r.slice(0, start) + " ".repeat(end - start) + r.slice(end), s);
 
 // ── Numbers ─────────────────────────────────────────────────────────────────
 
@@ -720,7 +723,37 @@ function splitAmounts(s, part, dates, words, isAbout) {
   return separate ? pieces : whole(total?.amount);
 }
 
-function readRecords(text, s, { today, categories, transactions, lastCategoryId }) {
+/**
+ * The wallet each record was paid with, as { ids, said }. A wallet's name counts at the end of
+ * what is said for a record ("kopi 3.50 tng"), at its beginning, and with a "by" or 用
+ * anywhere. Before or after everything else it counts for every record that names none.
+ * `said`: what stands for it in the message and so doesn't belong in a note. (A name alone
+ * does if there is nothing else: "grab 15".)
+ */
+function walletsOf(s, records, named, words) {
+  const ids = records.map(() => undefined);
+  const said = [];
+  let all;
+  for (const name of named) {
+    const follows = (r) => r.amount.end <= name.start && !s.slice(r.amount.end, name.start).trim(); // "12 tng coffee 5"
+    const record = records.find(follows) ?? records.find((r) => within(name, r));
+    if (!record) continue;
+    const by = paidWith(s, name);
+    const nothing = (start, end) => !words({ start, end }, [record.amount]);
+    const last = nothing(name.end, record.end);
+    const first = name.level > 2 && nothing(record.start, name.start) && !isAboutWallet(s, name);
+    if (!by && (name.level < 2 || !(last || first || follows(record)))) continue;
+
+    ids[records.indexOf(record)] = name.id;
+    const { start, end } = by ?? name;
+    if (by || last || /^\s*:/.test(s.slice(end))) said.push({ start, end, by: !!by });
+    if (!s.slice(end).replace(EDGES, "")) all = name.id;
+    else if (!s.slice(0, start).replace(EDGES, "")) all ??= name.id;
+  }
+  return { ids: ids.map((id) => id ?? all), said };
+}
+
+function readRecords(text, s, { today, categories, transactions, lastCategoryId, named }) {
   const isAbout = (words) => {
     const lower = normalize(words);
     return knownWords(lower).some((w) => w.level > 1) || !!categoryNamedIn(lower, categories);
@@ -731,7 +764,8 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId 
   const ago = year && Number(today.slice(0, 4)) - year.year;
   if (year && (Math.abs(ago) <= 1 || (year.report && ago > 0 && ago < 15))) others.push(year);
   let dates = findDates(s, today);
-  const amountsBeside = () => findAmounts(s, { taken: [...dates, ...others], today, isKnown: isAbout });
+  const unnamed = without(s, named); // the number in "Visa 1234" is no amount
+  const amountsBeside = () => findAmounts(unnamed, { taken: [...dates, ...others], today, isKnown: isAbout });
   let amounts = amountsBeside();
   if (!amounts.length && dates.some((d) => d.unsure)) { // "电费 10月 12"
     dates = dates.filter((d) => !d.unsure);
@@ -743,6 +777,7 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId 
 
   const words = (range, taken) => noteFrom(text, range, taken, dates);
   const records = splitRecords(s, amounts, dates, words, isAbout);
+  const wallets = walletsOf(s, records, named, words);
 
   // A date counts for the record it stands in and those after it, until the next one. At
   // the very end of the message it counts for all.
@@ -751,7 +786,8 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId 
   let listed = null; // "收到 Alice 50，Bob 30"
   const items = records.map((record, i) => {
     date = dates.find((d) => within(d, record))?.iso ?? date;
-    let note = noteFrom(text, record, [record.amount], dates.filter((d) => d.iso === date));
+    const noteWithout = (said) => noteFrom(text, record, [record.amount], [...dates.filter((d) => d.iso === date), ...said]);
+    let note = noteWithout(wallets.said) || noteWithout(wallets.said.filter((r) => r.by));
     if (i > 0 && note[0] === "加" && !isAbout(note.slice(0, 2)) && isAbout(note.slice(1))) note = note.slice(1); // 加油50加停车3
 
     const said = s.slice(record.start, record.end);
@@ -759,9 +795,21 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId 
     if (type) listed = /收到|收入[:：]|received/.test(said) ? type : null;
     type ??= (!isAbout(note) && listed) || "expense";
     const category = categoryFor(note, type, { categories, transactions, lastCategoryId });
-    return { type, amount: record.amount.value, dateISO: date, note: note.slice(0, 80).trim(), categoryId: category.id, guessed: category.guessed };
+    return {
+      type, amount: record.amount.value, dateISO: date, note: note.slice(0, 80).trim(), categoryId: category.id, guessed: category.guessed,
+      ...(wallets.ids[i] && { walletId: wallets.ids[i] }),
+    };
   });
   return { kind: "records", items };
+}
+
+/** "转 50 到 TNG", "reload tng 50", "withdraw 200": { kind, amount, dateISO, from, to }, or null. */
+function readTransfer(s, { today, wallets, named }) {
+  const dates = findDates(s, today);
+  const amounts = findAmounts(without(s, named), { taken: dates, today, isKnown: () => true });
+  if (amounts.length !== 1 || dates.length > 1 || dates[0]?.bad) return null;
+  const ends = movedBetween(s, named, without(s, [...dates, ...amounts, ...named]), wallets);
+  return ends && { kind: "transfer", amount: amounts[0].value, dateISO: dates[0]?.iso ?? today, ...ends };
 }
 
 // ── Questions ───────────────────────────────────────────────────────────────
@@ -945,14 +993,20 @@ function withoutFiller(s) {
   });
 }
 
-function readQuestion(text, s, { today, categories, transactions }) {
+function readQuestion(text, s, { today, categories, transactions, wallets, named }) {
   const { unknown, bad, at, ...period } = findPeriod(s, today);
   if (unknown) return { kind: "unclear", why: "period", text: unknown };
   if (bad) return { kind: "unclear", why: "date", text: text.slice(bad.start, bad.end) };
-  const rest = at.reduce((r, { start, end }) => r.slice(0, start) + " ".repeat(end - start) + r.slice(end), s);
+  const asked = named.filter((n) => n.level > 1 || paidWith(s, n));
+  const walletIds = [...new Set(asked.map((n) => n.id))];
+  const rest = without(s, [...at, ...asked.map((n) => paidWith(s, n) ?? n)]);
   const subject = withoutFiller(rest);
   const income = INCOME_ASKED.test(rest) && !SPENDING_ASKED.test(rest);
-  const question = { kind: "question", period, income, about: null };
+  if (wallets.length && !income) {
+    const nothingElse = !at.length && !withoutFiller(rest.replace(/(^|[^a-z])(?:owed?|now|wallets?)(?![a-z])|钱包|里面?|还/g, "$1 ")).trim();
+    if (asksWhatIsLeft(without(s, asked), { named: asked.length > 0, nothingElse })) return { kind: "balance", walletIds };
+  }
+  const question = { kind: "question", period, income, about: null, ...(walletIds.length && { walletIds }) };
   const inCategory = (...list) => ({ ...question, about: { categoryIds: list.map((c) => c.id), name: list.map((c) => c.name).join(" + ") } });
   const searching = (word, thing, category) => ({ ...question, about: { word, thing, categoryIds: category ? [category.id] : [], name: category?.name ?? null } });
   const typed = (w) => text.slice(w.at, w.at + w.length);
@@ -961,15 +1015,15 @@ function readQuestion(text, s, { today, categories, transactions }) {
   if (several.size > 1) return inCategory(...several); // food and transport
 
   const things = (words) => words.filter((w) => w.level > 1 && !INCOME_ASKED.test(w.word));
-  const named = categoryNamedIn(rest, categories) || categoryNamedIn(subject, categories);
+  const inName = categoryNamedIn(rest, categories) || categoryNamedIn(subject, categories);
   // "收入" asks for all of it, even with a category of that name.
-  if (named && !INCOME_ASKED.test(named.category.name.toLowerCase())) {
+  if (inName && !INCOME_ASKED.test(inName.category.name.toLowerCase())) {
     // "phone bill" and "birthday food" say more than the names of Bills and Food.
-    const more = things(knownWords(rest)).find((w) => w.at <= named.at && w.at + w.length >= named.at + named.length && w.length > named.length);
-    if (more) return searching(typed(more), more.thing, named.category);
+    const more = things(knownWords(rest)).find((w) => w.at <= inName.at && w.at + w.length >= inName.at + inName.length && w.length > inName.length);
+    if (more) return searching(typed(more), more.thing, inName.category);
     const phrase = subject.trim().replace(/\s+/g, " ");
-    const isNote = phrase.length > named.length && transactions.some((tx) => normalize(String(tx.note || "")).includes(phrase));
-    return isNote ? searching(phrase, null, named.category) : inCategory(named.category);
+    const isNote = phrase.length > inName.length && transactions.some((tx) => normalize(String(tx.note || "")).includes(phrase));
+    return isNote ? searching(phrase, null, inName.category) : inCategory(inName.category);
   }
 
   let words = things(knownWords(rest));
@@ -993,9 +1047,9 @@ function readQuestion(text, s, { today, categories, transactions }) {
  * `all`, the same sums for everything in that time). When no note has the word, the answer
  * is the whole category it belongs to, with the word as `unsaid`.
  */
-export function answerQuestion({ period, income, about }, { transactions, nameOf = (tx) => tx.categoryName || "" }) {
+export function answerQuestion({ period, income, about, walletIds }, { transactions, nameOf = (tx) => tx.categoryName || "" }) {
   const inPeriod = transactions.filter((tx) =>
-    period.from <= tx.dateISO && tx.dateISO <= period.to && (!income || tx.type === "revenue"));
+    period.from <= tx.dateISO && tx.dateISO <= period.to && (!income || tx.type === "revenue") && (!walletIds || walletIds.includes(tx.walletId)));
   const sum = (list) => {
     const of = (type) => roundMoney(list.reduce((total, tx) => total + (tx.type === type ? tx.amount : 0), 0));
     const [expense, revenue] = [of("expense"), of("revenue")];
@@ -1018,19 +1072,27 @@ export function answerQuestion({ period, income, about }, { transactions, nameOf
 
 /**
  * Reads a chat message. `today` is a date (YYYY-MM-DD), `transactions` the records there
- * are, newest first. Returns one of:
- * - { kind: "records", items: [{ type, amount, dateISO, note, categoryId, guessed }] }
- *   (`guessed`: nothing in the message says which category; null when there are none)
- * - { kind: "question", period: { unit, from, to }, income, about }, for answerQuestion
+ * are, newest first, and `wallets` the user's. Returns one of:
+ * - { kind: "records", items: [{ type, amount, dateISO, note, categoryId, guessed, walletId }] }
+ *   (`guessed`: nothing in the message says which category; null when there are none.
+ *   `walletId` only if a wallet is named)
+ * - { kind: "transfer", amount, dateISO, from, to }: between two wallets, given by their
+ *   ids; one is undefined if the message doesn't name it
+ * - { kind: "question", period: { unit, from, to }, income, about, walletIds }, for
+ *   answerQuestion (`walletIds` only if it is about certain wallets)
+ * - { kind: "balance", walletIds }: how much is left in them, or in all if there are none
  * - { kind: "unclear", why: "amount" | "date" | "period", text }: nothing to do
  */
-export function parseMessage(message, { today, categories = [], transactions = [], lastCategoryId = null }) {
+export function parseMessage(message, { today, categories = [], transactions = [], wallets = [], lastCategoryId = null }) {
   const text = withoutListNumbers(String(message ?? "").trim().slice(0, 1000));
   const s = normalize(text);
-  if (ASKS.test(s)) return readQuestion(text, s, { today, categories, transactions });
-  const records = readRecords(text, s, { today, categories, transactions, lastCategoryId });
-  if (records.why !== "amount") return records;
+  const own = wallets.map(({ id, kind, name }) => ({ id, kind, name: normalize(String(name || "")).trim() }));
+  const context = { today, categories, transactions, lastCategoryId, wallets: own, named: walletsIn(s, own) };
+  if (ASKS.test(s)) return readQuestion(text, s, context);
+  const read = (own.length > 1 && readTransfer(s, context)) || readRecords(text, s, context);
+  if (read.why !== "amount") return read;
   const period = findPeriod(s, today);
-  const asks = MAY_ASK.test(s) || period.unknown || (period.at?.length && period.unit !== "day");
-  return asks ? readQuestion(text, s, { today, categories, transactions }) : records;
+  const asks = MAY_ASK.test(s) || period.unknown || (period.at?.length && period.unit !== "day")
+    || (own.length && (/余额|结余|剩|钱包|wallet/.test(s) || (context.named.length && !without(s, context.named).replace(EDGES, "")))); // "tng"
+  return asks ? readQuestion(text, s, context) : read;
 }

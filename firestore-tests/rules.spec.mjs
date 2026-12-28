@@ -134,6 +134,7 @@ test("a new item sent again doesn't undo a change, or bring back what was delete
     transactions: record(),
     categories: { name: "Food", budget: 0, createdAt: serverTimestamp() },
     savingsGoals: { name: "Japan", target: 3000, contributions: [], createdAt: serverTimestamp() },
+    transfers: { fromId: "w1", toId: "w2", amount: 50, dateISO: "2026-10-01", createdAt: serverTimestamp() },
   })) {
     const ref = doc(collection(db, `users/alice/${list}`));
     await assertSucceeds(setDoc(ref, item));
@@ -229,7 +230,7 @@ test("receipt photos must be JPEGs, as the app makes them", async () => {
 
 test("the other collections work for their owner", async () => {
   const db = as("alice");
-  for (const name of ["categories", "savingsGoals", "targets", "recurring", "templates", "debts", "subscriptions"]) {
+  for (const name of ["categories", "savingsGoals", "targets", "recurring", "templates", "debts", "subscriptions", "wallets", "transfers"]) {
     await assertSucceeds(setDoc(doc(db, `users/alice/${name}/x1`), { name: "test", amount: 1 }));
     await assertSucceeds(getDocs(collection(db, `users/alice/${name}`)));
     await assertSucceeds(deleteDoc(doc(db, `users/alice/${name}/x1`)));

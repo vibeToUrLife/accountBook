@@ -316,6 +316,8 @@ export function userCollections(uid) {
     templates: collection(userDoc, "templates"),
     debts: collection(userDoc, "debts"),
     subscriptions: collection(userDoc, "subscriptions"),
+    wallets: collection(userDoc, "wallets"),
+    transfers: collection(userDoc, "transfers"),
     deleted: collection(userDoc, "deleted"), // notes of what was deleted, see deletion() in app.js
   };
 }

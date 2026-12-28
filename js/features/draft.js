@@ -41,6 +41,7 @@ export function createDraft(ctx, receipts) {
       amount,
       note,
       tags,
+      walletId: ctx.txWallet.byHand,
       // Not picked: it moves on with the days, as in the form (see fillDefaultDates).
       dateISO: els.txDate.value === todayISO() ? null : els.txDate.value,
     }));
@@ -73,6 +74,7 @@ export function createDraft(ctx, receipts) {
     els.txNote.value = draft.note || "";
     els.txTags.value = draft.tags || "";
     if (isRealDate(draft.dateISO)) els.txDate.value = draft.dateISO;
+    ctx.txWallet.pick(draft.walletId);
     receipts.putBack(photosKept);
     if (draft.tags) els.txMore.open = true;
     ctx.checkForm();

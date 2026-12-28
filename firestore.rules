@@ -82,7 +82,8 @@ service cloud.firestore {
       match /{collection}/{docId} {
         function isListed() {
           return isOwner(userId)
-            && collection in ['categories', 'savingsGoals', 'targets', 'recurring', 'templates', 'debts', 'subscriptions'];
+            && collection in ['categories', 'savingsGoals', 'targets', 'recurring', 'templates', 'debts', 'subscriptions',
+              'wallets', 'transfers'];
         }
         allow read, delete: if isListed();
         allow create, update: if isListed() && !isSentAgain(userId, docId);

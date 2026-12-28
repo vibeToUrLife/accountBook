@@ -5,21 +5,24 @@ import { csvCell, debounce, roundMoney, searchable } from "../../utils.js?v=13";
 import { sumUp } from "../totals.js?v=4";
 import { amountMatches } from "./record-list.js?v=1";
 
+const NO_WALLET = "-"; // in the filter
+
 export function createRecordsPage(ctx, { recordList }) {
   const { money, escapeHtml, todayISO, categoryLabel, setAppError, saveFile } = ctx;
   const search = document.getElementById("searchInput");
-  const filters = document.getElementById("filterForm"); // from, to, type, category, min, max, tag
+  const filters = document.getElementById("filterForm"); // from, to, type, category, wallet, min, max, tag
   const filterBtn = document.getElementById("filterBtn");
   const list = recordList(document.getElementById("recordList"));
   const field = (name) => filters.elements[name];
 
   /** The filters that are set, in words. */
   function activeFilters() {
-    const { from, to, type, category, min, max, tag } = Object.fromEntries(new FormData(filters));
+    const { from, to, type, category, wallet, min, max, tag } = Object.fromEntries(new FormData(filters));
     return [
       (from || to) && `${from || "…"} → ${to || "…"}`,
       type && (type === "expense" ? t("Expense") : t("Revenue")),
       category && ctx.categories.find((c) => c.id === category)?.name,
+      wallet && (wallet === NO_WALLET ? t("No wallet") : ctx.walletName({ walletId: wallet })),
       min && `≥ ${min}`,
       max && `≤ ${max}`,
       tag.trim() && `#${tag.trim()}`,
@@ -28,7 +31,8 @@ export function createRecordsPage(ctx, { recordList }) {
 
   /** The records the page lists, newest first: also what goes into the CSV file. */
   function listed() {
-    const { from, to, type, category, min, max, tag } = Object.fromEntries(new FormData(filters));
+    const { from, to, type, category, wallet, min, max, tag } = Object.fromEntries(new FormData(filters));
+    const inWallet = (tx) => (wallet === NO_WALLET ? !ctx.walletName(tx) : tx.walletId === wallet);
     const term = searchable(search.value);
     const tagTerm = searchable(tag);
     const least = min === "" ? -Infinity : Number(min);
@@ -36,7 +40,7 @@ export function createRecordsPage(ctx, { recordList }) {
     const day = (tx) => tx.dateISO || "";
     return ctx.transactions.filter((tx) =>
       (!from || day(tx) >= from) && (!to || day(tx) <= to) &&
-      (!type || tx.type === type) && (!category || tx.categoryId === category) &&
+      (!type || tx.type === type) && (!category || tx.categoryId === category) && (!wallet || inWallet(tx)) &&
       tx.amount >= least && tx.amount <= most &&
       (!tagTerm || [tx.tags].flat().some((x) => searchable(x).includes(tagTerm))) &&
       (!term || [tx.note, categoryLabel(tx), tx.tags].flat().some((text) => searchable(text).includes(term)) || amountMatches(tx.amount, term, ctx.currencySymbol))
@@ -68,11 +72,16 @@ export function createRecordsPage(ctx, { recordList }) {
     });
   }
 
-  /** The categories to filter by. The one chosen stays, unless it was deleted. */
-  function fillCategories() {
-    const chosen = field("category").value;
-    field("category").replaceChildren(new Option(t("All"), ""), ...ctx.categories.map((c) => new Option(c.name, c.id)));
-    if (ctx.categories.some((c) => c.id === chosen)) field("category").value = chosen;
+  /** The categories and wallets to filter by. What is chosen stays, unless it was deleted. */
+  function fillLists() {
+    const fill = (name, options) => {
+      const chosen = field(name).value;
+      field(name).replaceChildren(new Option(t("All"), ""), ...options);
+      if (options.some((o) => o.value === chosen)) field(name).value = chosen;
+    };
+    fill("category", ctx.categories.map((c) => new Option(c.name, c.id)));
+    document.getElementById("walletFilter").hidden = !ctx.wallets.length;
+    fill("wallet", ctx.wallets.length ? [...ctx.wallets.map((w) => new Option(w.name, w.id)), new Option(t("No wallet"), NO_WALLET)] : []);
   }
 
   const showFilters = (shown) => {
@@ -94,8 +103,9 @@ export function createRecordsPage(ctx, { recordList }) {
     const problem = !ctx.arrived("transactions") ? ctx.stillLoading : records.length === 0 ? () => t("No records to export.") : undefined;
     setAppError(problem);
     if (problem) return;
+    const wallets = ctx.wallets.length > 0;
     const csv = [
-      [t("Date"), t("Category"), t("Type"), t("Amount"), t("Note"), t("Tags")].join(","),
+      [t("Date"), t("Category"), t("Type"), t("Amount"), t("Note"), t("Tags"), ...(wallets ? [t("Wallet")] : [])].join(","),
       ...records.map((tx) => [
         csvCell(tx.dateISO),
         csvCell(categoryLabel(tx)),
@@ -103,6 +113,7 @@ export function createRecordsPage(ctx, { recordList }) {
         roundMoney(tx.amount).toFixed(2),
         csvCell(tx.note),
         csvCell(Array.isArray(tx.tags) ? tx.tags.join(", ") : ""),
+        ...(wallets ? [csvCell(ctx.walletName(tx))] : []),
       ].join(",")),
     ].join("\n");
     saveFile(`account-book-${todayISO()}.csv`, "text/csv", "\uFEFF" + csv);
@@ -120,5 +131,5 @@ export function createRecordsPage(ctx, { recordList }) {
     document.getElementById("exportCsvBtn").addEventListener("click", exportCsv);
   }
 
-  return { render, fillCategories, ask, wire };
+  return { render, fillLists, ask, wire };
 }
