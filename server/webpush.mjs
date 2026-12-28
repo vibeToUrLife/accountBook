@@ -56,7 +56,7 @@ export function encrypt(text, { p256dh, auth }, { salt = randomBytes(16), privat
   return Buffer.concat([salt, Buffer.from([0, 0, 16, 0, ours.length]), ours, cipher.update(text), cipher.update(Buffer.from([2])), cipher.final(), cipher.getAuthTag()]);
 }
 
-const SERVICES = ["push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com"];
+const SERVICES = ["push.apple.com", "fcm.googleapis.com", "jmt17.google.com", "push.services.mozilla.com", "notify.windows.com"]; // jmt17: Chrome's test versions
 
 /** Whether an address is one of the push services that browsers use: nothing is sent anywhere else. */
 export function isPushService(endpoint) {
@@ -80,7 +80,7 @@ export async function push(phone, message, { keys, subject, fetch = globalThis.f
         Authorization: vapidHeader(phone.endpoint, keys, subject),
         "Content-Encoding": "aes128gcm",
         "Content-Type": "application/octet-stream",
-        TTL: String(12 * 60 * 60), // for a phone that is off: tomorrow there is another one
+        TTL: String(24 * 60 * 60), // for a phone that is off: each thing is only said once
         Urgency: "high",
       },
       body: encrypt(text, phone),

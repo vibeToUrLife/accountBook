@@ -1,6 +1,6 @@
 // The switch for reminders of what is due (js/features/reminders.js) and what a phone makes of
 // them (sw.js). What the server sends, and when, is tested in ../tests and ../firestore-tests.
-import { appTests, view, pick, picked, docs, settle, signInAs, reopen, U, ts, cat } from "./lib.mjs";
+import { appTests, view, pick, picked, docs, settle, signInAs, reopen, resume, U, ts, cat } from "./lib.mjs";
 
 const app = appTests();
 const KEY = Buffer.alloc(65, 7).toString("base64url"), OTHER_KEY = Buffer.alloc(65, 9).toString("base64url");
@@ -15,11 +15,12 @@ function server(answers = {}) {
   const handler = async (route) => {
     const request = route.request();
     asked.push(request.method() === "POST" ? request.postDataJSON() : request.method());
+    asked.for = new URL(request.url()).searchParams.get("project") ?? asked.for;
     const answer = request.method() === "POST" ? answers.post?.(asked.length) ?? { sent: true } : answers.get ?? { key: KEY };
     if (answer === "offline") return route.abort();
     await route.fulfill({ status: answer.error ? 503 : 200, json: answer });
   };
-  return { asked, routes: [["**/api/push", handler]] };
+  return { asked, answers, routes: [["**/api/push*", handler]] };
 }
 
 /**
@@ -63,12 +64,16 @@ app("not offered as long as the server isn't set up", { seed, init: phone(), rou
   check("nor a link to it", (await links(page)) === "false,false,false", await links(page));
 });
 
-app("a key on the server that can't be read is reported in the settings", { seed, init: phone(), routes: server({ get: { error: "unreadable" } }).routes }, async (page, check) => {
-  await looked(page);
-  await view(page, "settings");
-  check("it says what is wrong", /FIREBASE_SERVICE_ACCOUNT/.test(await text(page, "#remindersStatus")));
-  check("and there is nothing to tap", await page.isHidden("#remindersBtn") && await page.isHidden("#remindersTestBtn"));
-});
+for (const [error, says] of [["unreadable", /FIREBASE_SERVICE_ACCOUNT/], ["refused", /Cloud Datastore User/], ["project", /accountbook-6e296/]]) {
+  const { asked, routes } = server({ get: { error } });
+  app(`a server that isn't set up right is reported in the settings: ${error}`, { seed, init: phone(), routes }, async (page, check) => {
+    await looked(page);
+    check("the server knows which project it is for", asked.for === "accountbook-6e296", asked.for);
+    await view(page, "settings");
+    check("it says what is wrong", says.test(await text(page, "#remindersStatus")), await text(page, "#remindersStatus"));
+    check("and there is nothing to tap", await page.isHidden("#remindersBtn") && await page.isHidden("#remindersTestBtn"));
+  });
+}
 
 {
   const { asked, routes } = server();
@@ -92,18 +97,18 @@ app("a key on the server that can't be read is reported in the settings", { seed
     const [id, device] = devices[0] ?? [];
     check("the server knows the phone", devices.length === 1 && /^[0-9a-f]{32}$/.test(id), JSON.stringify(devices));
     const { updatedAt, ...rest } = device;
-    check("where, and what about", JSON.stringify(rest) === JSON.stringify({ uid: "u1", book: "u1", endpoint: "https://web.push.apple.com/s1", p256dh: "p-s1", auth: "a-s1", lang: "en", zone: "Asia/Kuala_Lumpur", days: 3 }), JSON.stringify(rest));
+    check("where, and what about", JSON.stringify(rest) === JSON.stringify({ uid: "u1", book: "u1", endpoint: "https://web.push.apple.com/s1", p256dh: "p-s1", auth: "a-s1", lang: "en", zone: "Asia/Kuala_Lumpur", days: 3, since: "2026-10-31" }), JSON.stringify(rest));
     check("a first message is sent there", JSON.stringify(asked.at(-1)) === JSON.stringify({ endpoint: "https://web.push.apple.com/s1", p256dh: "p-s1", auth: "a-s1", lang: "en" }), JSON.stringify(asked));
     check("and the setting says so", /^Sent\./.test(await text(page, "#remindersStatus")) && (await text(page, "#remindersBtn")) === "Turn off");
     check("the links to it are gone", (await links(page)) === "false,false,false");
 
-    await page.evaluate((id) => window.__otherDevice(`devices/${id}`, { told: "2026-10-31" }), id); // the server was here
+    await page.evaluate((id) => window.__otherDevice(`devices/${id}`, { told: "abc!" }), id); // the server was here
     await pick(page, "#reminderDays", "0");
     check("another choice counts at once", (await docs(page, "devices/"))[id].days === 0);
     check("then it says when they come", (await text(page, "#remindersStatus")) === "On. They come between 9:00 AM and 10:00 AM.", await text(page, "#remindersStatus"));
     await page.click("#langToggleBtn");
     const now = (await docs(page, "devices/"))[id];
-    check("another language, too", now.lang === "zh" && now.told === "2026-10-31", JSON.stringify(now));
+    check("another language, too", now.lang === "zh" && now.told === "abc!", JSON.stringify(now));
     check("and here", (await text(page, "#remindersStatus")) === "已开启，每天 9:00–10:00 之间通知。", await text(page, "#remindersStatus"));
     const writes = await page.evaluate(() => window.__writes.length);
     await pick(page, "#reminderDays", "0");
@@ -120,8 +125,10 @@ app("a key on the server that can't be read is reported in the settings", { seed
   });
 }
 
-const ON = { uid: "u1", id: "dev1", key: KEY, checkedAt: Date.parse("2026-10-31T01:00:00Z"), sent: { book: "u1", endpoint: "https://web.push.apple.com/s1", p256dh: "p-s1", auth: "a-s1", lang: "en", zone: "Asia/Kuala_Lumpur", days: 1 } };
-const DEVICE = ["devices/dev1", { uid: "u1", ...ON.sent, updatedAt: ts("2026-10-20T00:00:00Z"), told: "2026-10-30" }];
+// The clock starts at 02:00 UTC on 31 October: the reminders of that morning have just gone out.
+const TODAY = Date.parse("2026-10-31T02:00:00Z");
+const ON = { uid: "u1", id: "dev1", key: KEY, checkedAt: TODAY, sent: { book: "u1", endpoint: "https://web.push.apple.com/s1", p256dh: "p-s1", auth: "a-s1", lang: "en", zone: "Asia/Kuala_Lumpur", days: 1, since: "2026-10-20" } };
+const DEVICE = ["devices/dev1", { uid: "u1", ...ON.sent, updatedAt: ts("2026-10-20T00:00:00Z"), told: "abc!" }];
 const YESTERDAY = Date.parse("2026-10-30T01:00:00Z");
 const local = (mine = {}, key = KEY, at = Date.parse("2026-10-31T01:00:00Z")) => ({ "accountBook.reminders": JSON.stringify({ ...ON, ...mine }), "accountBook.pushServer": JSON.stringify({ key, at }) });
 const on = { permission: "granted", address: "https://web.push.apple.com/s1", n: 1 };
@@ -143,7 +150,7 @@ relaunch("the next launch: nothing to do, nothing asked", {}, async (page, check
 relaunch("the browser gave the phone another address: the server hears of it", { state: { address: "https://web.push.apple.com/zz" } }, async (page, check) => {
   const all = await docs(page, "devices/");
   check("the same phone, elsewhere", Object.keys(all).join() === "dev1" && all.dev1.endpoint.endsWith("/zz") && all.dev1.auth === "a-zz", JSON.stringify(all));
-  check("what it was told is still known", all.dev1.told === "2026-10-30");
+  check("what it was told is still known", all.dev1.told === "abc!");
 });
 
 relaunch("the browser lost the address: it gets another one", { state: { address: null } }, async (page, check) => {
@@ -161,7 +168,68 @@ relaunch("the server has another key: the phone gets an address for that one", {
 relaunch("the server gave the phone up: it gets another address", { mine: { checkedAt: YESTERDAY - 1 }, docs: [] }, async (page, check) => {
   const all = await docs(page, "devices/");
   check("and is back in the list", all.dev1?.endpoint.endsWith("/s2") && all.dev1.uid === "u1" && all.dev1.days === 1, JSON.stringify(all));
+  check("with the day since when it wants to hear of things: what it missed is made up for", all.dev1.since === "2026-10-20");
   check("which isn't looked at again today", (await kept(page)).checkedAt === Date.parse("2026-10-31T02:00:00Z"), JSON.stringify(await kept(page)));
+});
+
+// On an iPhone the app is rarely started anew: it comes back from the background.
+/** The app comes back `hours` later. */
+async function comeBack(page, hours) {
+  await page.clock.setFixedTime(new Date(TODAY + hours * 3600000));
+  await resume(page);
+  await settle(page, 200);
+}
+
+relaunch("the app comes back after a morning on which the server gave the phone up", {}, async (page, check, { asked }) => {
+  await page.evaluate(() => window.__otherDevice("devices/dev1", null));
+  await comeBack(page, 20);
+  check("the same day it isn't looked at", !Object.keys(await docs(page, "devices/")).length && (await pushState(page)).gone.length === 0);
+  await comeBack(page, 25);
+  const { dev1 } = await docs(page, "devices/");
+  check("the next day it gets another address", dev1?.endpoint.endsWith("/s2") && dev1.since === "2026-10-20", JSON.stringify(dev1));
+  check("and the server is asked for its key once a day", asked.join() === "GET", asked.join());
+});
+
+relaunch("the app comes back, and the browser has another address for the phone", {}, async (page, check) => {
+  await page.evaluate(() => { window.__push.address = "https://web.push.apple.com/zz"; });
+  await resume(page); await settle(page, 200);
+  check("not looked at each time the app is opened", (await docs(page, "devices/")).dev1.endpoint.endsWith("/s1"));
+  await comeBack(page, 0.1);
+  check("but a little later: the server hears of it", (await docs(page, "devices/")).dev1.endpoint.endsWith("/zz"));
+});
+
+{
+  const answers = { get: "offline" };
+  const { routes } = server(answers);
+  app("no connection at launch: they are offered as soon as the app comes back with one", { seed, init: phone(), routes }, async (page, check) => {
+    await looked(page);
+    await view(page, "settings");
+    check("not yet", await page.isHidden("#remindersPanel"));
+    answers.get = { key: KEY };
+    await comeBack(page, 0.1);
+    check("now", await page.isVisible("#remindersPanel") && (await text(page, "#remindersBtn")) === "Turn on reminders");
+  });
+}
+
+for (const [error, says] of [["missing", /can't send any at the moment/], ["refused", /Cloud Datastore User/], ["unreadable", /has to be the whole content/]]) {
+  relaunch(`they are on, but the server can't send any: ${error}`, { at: YESTERDAY - 1, answers: { get: { error } } }, async (page, check) => {
+    await view(page, "settings");
+    check("it doesn't say that they come", says.test(await text(page, "#remindersStatus")), await text(page, "#remindersStatus"));
+    check("they can be switched off", await page.isVisible("#remindersBtn") && (await text(page, "#remindersBtn")) === "Turn off");
+    check("the phone keeps its address for when it works again", (await pushState(page)).gone.length === 0 && (await docs(page, "devices/")).dev1.endpoint.endsWith("/s1"));
+  });
+}
+
+relaunch("blocked in the phone's settings after a test", {}, async (page, check) => {
+  await view(page, "settings");
+  await page.click("#remindersTestBtn"); await settle(page, 200);
+  check("the test was sent", /^Sent\./.test(await text(page, "#remindersStatus")));
+  await page.evaluate(() => { window.__push.permission = "denied"; });
+  await resume(page);
+  check("that is said, not that something was sent", /^Permission denied\./.test(await text(page, "#remindersStatus")), await text(page, "#remindersStatus"));
+  await page.evaluate(() => { window.__push.permission = "granted"; });
+  await resume(page);
+  check("and allowed again, they are on", (await text(page, "#remindersStatus")).startsWith("On."), await text(page, "#remindersStatus"));
 });
 
 relaunch("switched off while the app is looking after the address", { state: { held: true }, mine: { checkedAt: YESTERDAY - 1 } }, async (page, check) => {
@@ -237,7 +305,7 @@ const trying = (name, { state, answers, says, off = true, before }) => {
 trying("refused by the user", { state: { answer: "denied" }, says: /^Permission denied\./ });
 trying("the question was closed without an answer", { state: { answer: "default" }, says: /^$/ });
 trying("the browser has no service for messages", { state: { fails: true }, says: /^That didn't work\./ });
-trying("no connection", { says: /^That didn't work\./, before: (page) => page.route("**/api/push", (route) => route.abort()) });
+trying("no connection", { says: /^That didn't work\./, before: (page) => page.route("**/api/push*", (route) => route.abort()) });
 trying("the first message can't be sent", { answers: { post: () => ({ error: "503" }) }, says: /^The message couldn't be sent\./, off: false });
 
 const IPHONE = `${phone()} Object.defineProperty(navigator, "userAgent", { get: () => "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1" }); delete window.PushManager;`;

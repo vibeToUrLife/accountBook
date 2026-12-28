@@ -3,7 +3,7 @@
 // for messages that this phone's browser gave it, the language, the time zone, and how early
 // to remind.
 import { t, getLang, locale } from "../i18n.js?v=13";
-import { readSetting, saveSetting } from "../../utils.js?v=14";
+import { readSetting, saveSetting, todayISO } from "../../utils.js?v=14";
 import { asChoice } from "../choice.js?v=1";
 import { isIosHomeScreenApp, randomId } from "../google-signin.js?v=1";
 
@@ -11,6 +11,12 @@ const MINE_KEY = "accountBook.reminders"; // while they are on: { uid, id, key, 
 const SERVER_KEY = "accountBook.pushServer"; // what the server said last: { key, error, at }
 const DAY = 24 * 60 * 60 * 1000;
 const RUN_HOUR = 1; // UTC; they go out during this hour, see `crons` in vercel.json
+
+/** When the last ones had gone out. */
+function lastRun(now = Date.now()) {
+  const end = new Date(now).setUTCHours(RUN_HOUR + 1, 0, 0, 0);
+  return end > now ? end - DAY : end;
+}
 
 const SUPPORTED = "PushManager" in window && "Notification" in window && "serviceWorker" in navigator;
 // An iPad says it is a Mac.
@@ -33,7 +39,8 @@ export function createReminders(ctx) {
   let server = read(SERVER_KEY) ?? {};
   let mine = null;
   let busy = false; // with what a button is for
-  let looking = null; // the look at launch, while it may change something
+  let looking = null; // the look after the address, while it may change something
+  let lookedAt = Infinity; // when the last look began; from the first one on, at launch
   let news = null; // what came of the last tap: a function that gives the text
   const isOn = () => mine && allowed("granted");
 
@@ -45,7 +52,7 @@ export function createReminders(ctx) {
 
   /** Whether the server is set up, and the key that this phone has to know it by. */
   async function askServer() {
-    const response = await fetch("/api/push");
+    const response = await fetch(`/api/push?project=${encodeURIComponent(ctx.projectId)}`);
     const { key, error } = await response.json().catch(() => ({})); // without the server part, a page
     server = { key, error, at: Date.now() };
     saveSetting(SERVER_KEY, JSON.stringify(server));
@@ -72,7 +79,8 @@ export function createReminders(ctx) {
   async function register(fresh) {
     const { endpoint, keys: { p256dh, auth } } = (await address(fresh || mine.key !== server.key)).toJSON();
     keep({ key: server.key });
-    tell({ book: ctx.me, endpoint, p256dh, auth, lang: getLang(), zone: zone(), days: Number(days.value) });
+    // `since`: what fell due while the server couldn't reach this phone is made up for.
+    tell({ book: ctx.me, endpoint, p256dh, auth, lang: getLang(), zone: zone(), days: Number(days.value), since: mine.sent?.since ?? todayISO() });
   }
 
   /** Gives the address up, so that nothing arrives any more. The server then forgets the phone, too. */
@@ -132,19 +140,28 @@ export function createReminders(ctx) {
     render();
   }
 
+  /** What keeps the server from sending any. */
+  function serverText() {
+    if (server.error === "unreadable") return t("The key on the server can't be read: FIREBASE_SERVICE_ACCOUNT has to be the whole content of the JSON file.");
+    if (server.error === "project") return t("The key on the server is from another Google Cloud project. It has to be from {project}.", { project: ctx.projectId });
+    if (server.error === "refused") return t("The server can't read the database. In the Google Cloud console, its service account needs the role Cloud Datastore User.");
+    return server.error === "missing" && mine ? t("The server can't send any at the moment: FIREBASE_SERVICE_ACCOUNT isn't set.") : "";
+  }
+
   function stateText() {
     if (!SUPPORTED) {
       if (!IS_IOS) return t("Notifications not supported on this device.");
       return isIosHomeScreenApp() ? t("This needs iOS 16.4 or newer.") : t("On an iPhone, add the app to the home screen and open it from there.");
     }
     if (allowed("denied")) return IS_IOS ? t("Notifications are blocked. Allow them in the iPhone's Settings → Notifications → this app.") : t("Permission denied. Enable notifications in your browser settings.");
-    if (!isOn()) return server.error === "unreadable" ? t("The key on the server can't be read: FIREBASE_SERVICE_ACCOUNT has to be the whole content of the JSON file.") : "";
+    if (!isOn() || serverText()) return serverText();
     const hour = (n) => new Date(new Date().setUTCHours(n, 0)).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
     return t("On. They come between {from} and {to}.", { from: hour(RUN_HOUR), to: hour(RUN_HOUR + 1) });
   }
 
   function render() {
-    panel.hidden = !mine && !server.key && server.error !== "unreadable"; // nobody has set the server up
+    if (allowed("denied")) news = null; // since the last tap
+    panel.hidden = !mine && !server.key && !serverText(); // nobody has set the server up
     if (mine) days.value = String(mine.sent?.days ?? days.value);
     days.hidden = !SUPPORTED;
     button.textContent = isOn() ? t("Turn off") : t("Turn on reminders");
@@ -160,30 +177,38 @@ export function createReminders(ctx) {
   }
 
   /**
-   * At launch. The browser can give a phone another address without a word, and once a day it
-   * is time to see whether the server still has this phone: it forgets one it can't reach.
+   * At launch, and when the app comes back: on an iPhone it is rarely started anew. The
+   * browser can give a phone another address without a word, and once reminders have gone out
+   * it is time to see whether the server still has this phone: it forgets one it can't reach.
    */
   async function look() {
-    if (!mine) await forget(); // an address left over from another account
-    await wait(3000); // the launch comes first
+    lookedAt = Date.now();
     if (!server.key || Date.now() - server.at > DAY) await askServer();
-    if (!isOn() || !server.key || busy) return;
+    if (!isOn() || !server.key || busy || looking) return;
     looking = checkIn().catch(() => {}); // offline: the next time
     await looking;
     looking = null;
   }
 
   async function checkIn() {
-    const daily = Date.now() - mine.checkedAt > DAY;
-    await register(daily && !(await getDocFromServer(device())).exists());
-    if (daily) keep({ checkedAt: Date.now() });
+    const due = mine.checkedAt < lastRun();
+    await register(due && !(await getDocFromServer(device())).exists());
+    if (due) keep({ checkedAt: Date.now() });
   }
 
-  function start() {
+  async function start() {
     mine = read(MINE_KEY);
     if (mine?.uid !== ctx.me) mine = null;
     render();
+    if (!mine) await forget().catch(() => {}); // an address left over from another account
+    await wait(3000); // the launch comes first
     look().catch(() => {}).then(render);
+  }
+
+  /** The app is on the screen again. */
+  function resumed() {
+    render();
+    if (Date.now() - lookedAt > 60 * 1000) look().catch(() => {}).then(render);
   }
 
   function wire() {
@@ -200,6 +225,7 @@ export function createReminders(ctx) {
     start,
     wire,
     render,
+    resumed,
     /** Another language: also for the reminders. */
     languageChanged() {
       if (mine) tell({ lang: getLang() });
