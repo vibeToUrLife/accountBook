@@ -214,29 +214,41 @@ function takeAmounts(cells, size, columns) {
   return amounts;
 }
 
+/** Where the texts in a column start, if at least two of its lines agree on that. */
+function startOf(column, lines) {
+  const times = new Map();
+  for (const { x1 } of lines.flatMap(({ cells }) => cells)) if (x1 > column.x1 - 20 && x1 < column.x2) times.set(Math.round(x1), (times.get(Math.round(x1)) ?? 0) + 1);
+  const [start, n] = [...times].reduce((a, b) => (b[1] > a[1] ? b : a), [null, 1]);
+  return n > 1 ? start : null;
+}
+
 /**
  * Where the texts of two columns nearly touch, they look like one cell. So one that stands under
- * the names of both is cut between them, where there is more than a `space`.
+ * the names of both is cut between them, where there is more than a `space`. If they even come in
+ * one piece, it is only known about where its words are: it is cut where the column starts.
  */
-function cutCells(cells, columns, space) {
+function cutCells({ cells, size }, columns, { space, starts }) {
   return cells.flatMap((cell) => {
     const under = columns.filter((column) => distance(column, cell) === 0);
     const parts = [];
     let { words } = cell;
     for (let i = 1; i < under.length; i++) {
-      const gaps = words.slice(1).map((word, n) => ({ n: n + 1, word, gap: word.x1 - words[n].x2 })).filter(({ n, word }) => !word.glued && word.x1 > under[i - 1].x2 && words[n - 1].x2 < under[i].x2);
-      const widest = gaps.reduce((a, b) => (!a || b.gap > a.gap ? b : a), null);
-      if (!widest || widest.gap < space * 1.4) continue;
-      parts.push(words.slice(0, widest.n));
-      words = words.slice(widest.n);
+      const start = starts.get(under[i]);
+      const between = words.slice(1).map((word, n) => ({ n: n + 1, word, gap: word.x1 - words[n].x2, off: start == null ? Infinity : Math.abs(word.x1 - start) }));
+      const widest = between.filter(({ n, word }) => !word.glued && word.x1 > under[i - 1].x2 && words[n - 1].x2 < under[i].x2).reduce((a, b) => (!a || b.gap > a.gap ? b : a), null);
+      const closest = between.filter(({ word }) => word.glued).reduce((a, b) => (!a || b.off < a.off ? b : a), null);
+      const cut = widest && widest.gap >= space * 1.4 ? widest : closest?.off < size ? closest : null;
+      if (!cut) continue;
+      parts.push(words.slice(0, cut.n));
+      words = words.slice(cut.n);
     }
     return [...parts, words].map((list) => cellOf({ words: list }));
   });
 }
 
 /** A line of a table taken apart: with its `dates`, its `amounts`, and the `cells` that are left. */
-function takeApart(line, columns, { short, space }) {
-  const cells = columns ? cutCells(line.cells, columns, space) : line.cells.map((cell) => ({ ...cell }));
+function takeApart(line, columns, { short, space, starts }) {
+  const cells = columns ? cutCells(line, columns, { space, starts }) : line.cells.map((cell) => ({ ...cell }));
   const dates = takeDates(cells, columns, short);
   const amounts = takeAmounts(cells, line.size, columns);
   // Something else where the date should be: better no date than the one of the line above.
@@ -488,10 +500,11 @@ export function stepsOfPages(pages, { today, isCard }) {
   tables.forEach((table, t) => {
     // What stands above all tables, or in one that isn't of transactions.
     if (named && !ofMoves(table)) return void above[t + 1]?.push(...table.names, ...table.lines);
+    const starts = new Map(table.columns?.map((column) => [column, startOf(column, table.lines)]));
     const byPage = new Map();
     for (const line of table.lines) byPage.set(line.page, [...(byPage.get(line.page) ?? []), line]);
     for (const [page, list] of byPage) {
-      const taken = list.map((line) => takeApart(line, table.columns, how));
+      const taken = list.map((line) => takeApart(line, table.columns, { ...how, starts }));
       const next = tables[t + 1]?.names[0];
       if (next?.page === page && page !== table.names[0]?.page && !taken.some((line) => line.dates.length && line.amounts.length)) above[t + 1].push(...list);
       else parts.push({ table: t, page, columns: table.columns, lines: taken });
