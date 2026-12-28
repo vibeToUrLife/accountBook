@@ -1,7 +1,7 @@
 // The wallets in a chat message: what a record was paid with ("kopi 3.50 tng"), money moved
 // from one to another ("转 50 到 TNG") and which one a question is about. Pure functions for
 // js/assistant-parser.js, which hands over the text and the names in small letters.
-import { HAN, findWord } from "./assistant-words.js?v=2";
+import { HAN, findWord } from "./assistant-words.js?v=3";
 
 // What people call the one wallet they have of a kind. The `weak` words mean other things
 // too ("birthday card 10"), so they need a "by" or a 用 beside them.

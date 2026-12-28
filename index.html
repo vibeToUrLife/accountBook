@@ -970,6 +970,12 @@
           </div>
 
           <div class="panel stack-compact">
+            <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-landmark"></use></svg>Bank Statement</h3>
+            <div data-i18n class="muted small">Add what is in the statement of a bank, a card or an e-wallet: PDF, CSV or Excel. You see all of it first, and what you recorded already is left out. The file stays on this device.</div>
+            <label class="btn btn-secondary file-btn"><svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg><span data-i18n>Import statement</span><input class="sr-only" type="file" data-statement accept=".pdf,.csv,.txt,.xlsx,.xls,application/pdf,text/csv,text/comma-separated-values,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
+          </div>
+
+          <div class="panel stack-compact">
             <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-box"></use></svg>Data Backup</h3>
             <div data-i18n class="muted small">Export your data as JSON, or import a backup file. Receipt photos aren't in the file.</div>
             <div class="row wrap" style="gap:8px">
@@ -1053,6 +1059,7 @@
               <li data-i18n>When you add a record, pick the wallet it was paid with. The one you used last for that category is picked for you.</li>
               <li data-i18n-html>Taking out cash, topping up an e-wallet or paying a credit card is a <strong>Transfer</strong>: it changes what is in the two wallets, not your spending.</li>
               <li data-i18n-html>Tap a wallet to see what moved through it. If its amount differs from what you really have, correct it under <strong>Edit wallet</strong>.</li>
+              <li data-i18n-html><strong>Import statement</strong> adds what is in the bank's statement, and shows whether the wallet then has the same amount as the bank says.</li>
             </ul>
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="wallets">Open Wallets</button>
           </article>
@@ -1134,6 +1141,7 @@
             <ul class="help-steps">
               <li data-i18n>Set the currency symbol shown in front of amounts.</li>
               <li data-i18n-html>Turn on <strong>Budget Alerts</strong> to get a notification at 80% of a budget and when you go over.</li>
+              <li data-i18n-html><strong>Bank Statement:</strong> download the statement or the transaction history from your bank, card or e-wallet (PDF, CSV or Excel), then choose the file here. Check the categories, take the tick away from what you don't want, and add the rest with one tap.</li>
               <li data-i18n>Manage your Quick Templates.</li>
               <li data-i18n-html><strong>Export JSON</strong> saves a backup of everything except receipt photos; <strong>Import JSON</strong> restores one. <strong>Generate PDF</strong> makes a monthly report.</li>
             </ul>
@@ -1194,7 +1202,10 @@
           </div>
           <div class="stack">
             <div id="walletStanding" class="budget-total"></div>
-            <button id="walletTransferBtn" class="btn btn-secondary" type="button" data-action="transfer"><svg class="icon" aria-hidden="true"><use href="#i-swap"></use></svg><span data-i18n>Transfer between wallets</span></button>
+            <div class="wallet-actions">
+              <button id="walletTransferBtn" class="btn btn-secondary" type="button" data-action="transfer"><svg class="icon" aria-hidden="true"><use href="#i-swap"></use></svg><span data-i18n>Transfer</span></button>
+              <label class="btn btn-secondary file-btn"><svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg><span data-i18n>Import statement</span><input class="sr-only" type="file" data-statement accept=".pdf,.csv,.txt,.xlsx,.xls,application/pdf,text/csv,text/comma-separated-values,text/plain,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
+            </div>
             <div id="walletRecords"></div>
           </div>
         </div>
@@ -1254,6 +1265,20 @@
               <button data-i18n id="deleteTransferBtn" class="btn btn-danger" type="button" hidden>Delete</button>
             </div>
           </form>
+        </div>
+      </div>
+
+      <!-- A bank statement: what is in the file, before it is added (js/features/import.js) -->
+      <div id="importModal" class="edit-modal-overlay" hidden>
+        <div class="edit-modal records-modal" role="dialog" aria-modal="true" aria-labelledby="importTitle" aria-describedby="importMeta">
+          <div class="edit-modal-header">
+            <div>
+              <h3 data-i18n id="importTitle">Import statement</h3>
+              <div id="importMeta" class="muted small"></div>
+            </div>
+            <button id="closeImportModal" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
+          </div>
+          <div id="importBody" class="stack"></div>
         </div>
       </div>
 
