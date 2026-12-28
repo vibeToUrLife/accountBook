@@ -319,6 +319,7 @@ export function userCollections(uid) {
     wallets: collection(userDoc, "wallets"),
     transfers: collection(userDoc, "transfers"),
     deleted: collection(userDoc, "deleted"), // notes of what was deleted, see deletion() in app.js
+    devices: collection(db, "devices"), // everybody's phones that want reminders; only one's own can be read
   };
 }
 

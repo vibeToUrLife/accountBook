@@ -66,22 +66,33 @@ function makeCaches(site) {
   };
 }
 
-/** Runs sw.js; `release` renames its cache, as the next release does. */
-function startWorker(site, caches, { release = "" } = {}) {
-  const handlers = {};
+/**
+ * Runs sw.js; `release` renames its cache, as the next release does. `windows` are the app's
+ * that are open; `done` has the notifications shown and the windows opened.
+ */
+function startWorker(site, caches, { release = "", windows = [] } = {}) {
+  const handlers = {}, done = [];
   const source = SW.replace(/(const CACHE_NAME = ")([^"]+)"/, (m, pre, name) => `${pre}${name}${release}"`);
   vm.runInNewContext(source, {
-    self: { addEventListener: (type, fn) => (handlers[type] = fn), skipWaiting() {}, clients: { claim() {} } },
+    self: {
+      addEventListener: (type, fn) => (handlers[type] = fn), skipWaiting() {},
+      clients: { claim() {}, matchAll: async () => windows, openWindow: async (url) => void done.push(`open ${url}`) },
+      registration: { showNotification: async (title, options) => void done.push({ title, ...options }) },
+    },
     location: new URL(ORIGIN + "/sw.js"),
     caches, fetch: site.fetch, URL, Promise, Response,
     setTimeout: (fn, ms, ...args) => setTimeout(fn, ms / 20, ...args), // 800 ms → 40 ms
   });
-  const run = async (type) => {
+  const run = async (type, event = {}) => {
     let work;
-    handlers[type]({ waitUntil: (p) => (work = p) });
+    handlers[type]({ ...event, waitUntil: (p) => (work = p) });
     await work;
   };
   return {
+    done,
+    push: (text) => run("push", { data: text === undefined ? null : { json: () => JSON.parse(text) } }),
+    /** Taps a notification that carries this. */
+    tap: (data) => run("notificationclick", { notification: { data, close() {} } }),
     install: () => run("install"),
     activate: () => run("activate"),
     handler: handlers.fetch,
@@ -116,6 +127,35 @@ test("the sign-in return page and other /__/ paths go straight to the network", 
   assert.equal(answers(handler, "/__/auth/iframe?apiKey=x", "navigate"), false);
   assert.equal(answers(handler, "/__/auth/handler.js"), false);
   assert.equal(answers(handler, "/__/firebase/init.json"), false);
+});
+
+test("the server's functions are always asked themselves", () => {
+  const { handler } = startWorker(makeSite(), makeCaches(makeSite()));
+  assert.equal(answers(handler, "/api/push"), false);
+  assert.equal(answers(handler, "/apirate.js"), true);
+});
+
+test("a reminder from the server is shown; so is one that can't be read", async () => {
+  const worker = startWorker(makeSite(), makeCaches(makeSite()));
+  await worker.push(JSON.stringify({ web_push: 8030, notification: { title: "今天到期", body: "Netflix RM55.00", tag: "due", navigate: "https://accbook.vercel.app/?view=subscriptions" } }));
+  for (const odd of [undefined, "", "hello", "{}", "null", '{"notification":null}']) await worker.push(odd).catch((err) => assert.fail(`${odd}: ${err}`));
+  assert.equal(worker.done.length, 7);
+  const { title, body, tag, icon, data } = worker.done[0];
+  assert.deepEqual([title, body, tag, icon, data.navigate], ["今天到期", "Netflix RM55.00", "due", "./icons/icon-192.png", "https://accbook.vercel.app/?view=subscriptions"]);
+  assert.ok(worker.done.slice(1).every((n) => n.title === "Account Book"));
+});
+
+test("a tap on a notification opens the app, or brings it to the front, on the right page", async () => {
+  const windows = [];
+  const worker = startWorker(makeSite(), makeCaches(makeSite()), { windows });
+  await worker.tap({ navigate: "https://accbook.vercel.app/?view=debts" });
+  await worker.tap(null); // a budget alert
+  assert.deepEqual(worker.done, ["open ./?view=debts", "open ./"]);
+  windows.push({ focus: async () => worker.done.push("focus"), postMessage: (message) => worker.done.push(message.view) });
+  worker.done.length = 0;
+  await worker.tap({ navigate: "https://accbook.vercel.app/?view=debts" });
+  await worker.tap(undefined);
+  assert.deepEqual(worker.done, ["debts", "focus", undefined, "focus"]);
 });
 
 test("the app's own pages and files are still served by the service worker", () => {

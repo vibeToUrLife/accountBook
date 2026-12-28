@@ -49,6 +49,7 @@ const PRECACHE = [
   "./js/features/goals.js?v=14",
   "./js/features/receipts.js?v=15",
   "./js/features/recurring.js?v=13",
+  "./js/features/reminders.js?v=1",
   "./js/features/subscriptions.js?v=13",
   "./js/features/targets.js?v=13",
   "./js/features/templates.js?v=14",
@@ -89,10 +90,10 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return; // never touch writes (Firestore POST/PATCH)
   const url = new URL(e.request.url);
 
-  // /__/auth/handler, where Google sign-in comes back with its token: straight to the
-  // network, never cached. (Handled as a page load, it would be stored as the app
-  // shell, or answered with the shell when the network is slow.)
-  if (url.origin === location.origin && url.pathname.startsWith("/__/")) return;
+  // Straight to the network, never cached: the server's functions (api/), and
+  // /__/auth/handler, where Google sign-in comes back with its token. (Handled as a page
+  // load, that would be answered with the shell when the network is slow.)
+  if (url.origin === location.origin && /^\/(api|__)\//.test(url.pathname)) return;
 
   // Cross-origin: only cache known static CDN libraries/fonts.
   // Firebase API/Auth calls (googleapis.com, identitytoolkit, firestore) are left alone.
@@ -164,13 +165,26 @@ async function handleNavigation(request) {
   return (await cache.match(SHELL)) || network;
 }
 
-// Tapping a budget alert opens the app (or brings it to the front).
+// A reminder of what is due, from api/remind.mjs. One that can't be read is shown, too: Safari
+// takes back the permission of an app that gets a message and shows nothing. (From 18.4 on it
+// shows them by itself.)
+self.addEventListener("push", (e) => {
+  let message = null;
+  try { message = e.data.json().notification; } catch { /* not one of ours */ }
+  const { title = "Account Book", navigate, ...options } = message ?? {};
+  e.waitUntil(self.registration.showNotification(title, { icon: "./icons/icon-192.png", ...options, data: { navigate } }));
+});
+
+// Tapping a notification opens the app, or brings it to the front; a reminder says on which page.
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
+  const view = /[?&]view=(\w+)/.exec(e.notification.data?.navigate)?.[1];
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
       const open = windows.find((w) => "focus" in w);
-      return open ? open.focus() : self.clients.openWindow("./");
+      if (!open) return self.clients.openWindow(view ? `./?view=${view}` : "./");
+      open.postMessage({ view });
+      return open.focus();
     })
   );
 });

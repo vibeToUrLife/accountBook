@@ -43,6 +43,7 @@ import { createBudgets } from "./js/features/budgets.js?v=1";
 import { createWallets } from "./js/features/wallets.js?v=1";
 import { createStatistics } from "./js/features/statistics.js?v=1";
 import { createOverview } from "./js/features/overview.js?v=1";
+import { createReminders } from "./js/features/reminders.js?v=1";
 import { createDebts } from "./js/features/debts.js?v=13";
 import { createSubscriptions } from "./js/features/subscriptions.js?v=13";
 import { createGoals } from "./js/features/goals.js?v=14";
@@ -237,7 +238,8 @@ function initTheme() {
 }
 
 function money(n) {
-  return `${currencySymbol}${roundMoney(n).toFixed(2)}`;
+  const amount = roundMoney(n);
+  return `${amount < 0 ? "-" : ""}${currencySymbol}${Math.abs(amount).toFixed(2)}`;
 }
 
 /* Stable colour derived from a category id, so any number of user categories
@@ -335,6 +337,7 @@ const { queuePendingReceipts, removePendingAt, openReceiptViewer, closeReceiptVi
 const recurring = createRecurring(ctx);
 const { renderRecurringRules, addRecurringRule, deleteRecurringRule, runDueRecurring } = recurring;
 const { renderUpcoming } = createUpcoming(ctx);
+const reminders = createReminders(ctx);
 const { recordRow, recordList } = createRecordList(ctx);
 const recordsPage = createRecordsPage(ctx, { recordList });
 const budgets = createBudgets(ctx, { recordList });
@@ -704,8 +707,11 @@ const PAGES = {
   recurring: () => renderRecurringRules(),
   debts: () => renderDebts(),
   subscriptions: () => renderSubscriptions(),
+  settings: () => reminders.render(),
 };
 const drawPage = () => PAGES[document.body.dataset.view]?.();
+
+const isPage = (name) => [...document.querySelectorAll(".view-section")].some((section) => section.dataset.view === name);
 
 function openView(name) {
   for (const [id, close] of DIALOGS) if (!document.getElementById(id).hidden) close(); // they belong to the page they were opened from
@@ -895,6 +901,7 @@ function startListenersForUser(userId) {
     debts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderDebts();
     renderUpcoming();
+    reminders.render();
   });
 
   // Listen to subscriptions
@@ -902,6 +909,7 @@ function startListenersForUser(userId) {
     subscriptions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderSubscriptions();
     renderUpcoming();
+    reminders.render();
   });
 
   // Listen to recurring rules
@@ -972,6 +980,7 @@ function setSignedInUi(user) {
   setAuthError();
   startListenersForUser(uid);
   draft.start();
+  reminders.start();
   flushReceiptPurges();
 }
 
@@ -1858,6 +1867,8 @@ function wireEvents() {
     button.addEventListener("click", () => (button.dataset.view === "record" ? openAddRecord() : openView(button.dataset.view)));
   }
   els.quickAddBtn.addEventListener("click", openAddRecord);
+  // A reminder was tapped while the app is open (sw.js).
+  navigator.serviceWorker?.addEventListener("message", (e) => { if (isPage(e.data?.view) && !dialogOnTop()) openView(e.data.view); });
 
   // On a keyboard: N for a new record, / to search.
   document.addEventListener("keydown", (e) => {
@@ -1874,7 +1885,10 @@ function wireEvents() {
     }
   });
 
-  openView("record");
+  // Opened by a reminder: /?view=debts
+  const asked = new URLSearchParams(location.search).get("view");
+  if (asked) history.replaceState(null, "", location.pathname);
+  openView(isPage(asked) ? asked : "record");
 
   if (els.themeToggleBtn) {
     els.themeToggleBtn.addEventListener("click", () => {
@@ -1903,6 +1917,7 @@ function wireEvents() {
       ));
       if (leave) {
         draft.forget();
+        await reminders.leave();
         await signOutUser();
       }
     } catch (e) {
@@ -1934,6 +1949,7 @@ function wireEvents() {
     const row = e.target.closest("[data-action='open-record']");
     if (row) openEditModal(row.dataset.id);
   });
+  reminders.wire();
   recordsPage.wire();
   budgets.wire();
   walletsPage.wire();
@@ -2085,12 +2101,12 @@ function wireEvents() {
     const btn = e.target.closest("[data-open-view]");
     if (!btn) return;
     e.preventDefault();
-    const topic = btn.dataset.helpTopic;
+    const { helpTopic, scrollTo } = btn.dataset;
     openView(btn.dataset.openView);
-    if (topic) {
+    if (helpTopic || scrollTo) {
       // Land on the matching card once the view has switched.
       setTimeout(() => {
-        const target = document.getElementById(`help-${topic}`);
+        const target = document.getElementById(scrollTo ?? `help-${helpTopic}`);
         if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 200);
     }
@@ -2394,6 +2410,7 @@ function applyLanguage(lang) {
   applyTheme(document.documentElement.dataset.theme);
   budgets.renderHint();
   updateBudgetAlertsUi();
+  reminders.languageChanged();
   updateAutoCategorySuggestion();
   receipts.renderPending();
   if (uid) {
@@ -2469,6 +2486,7 @@ async function main() {
     if (document.visibilityState !== "visible") return;
     catchUpWithDay();
     updateBudgetAlertsUi(); // allowed or not in the phone's settings meanwhile
+    reminders.render();
     recurring.autoRun({ force: true });
   });
   everyMinute();
@@ -2505,6 +2523,7 @@ async function main() {
       return;
     }
     if (!user) {
+      reminders.signedOut();
       authUserLabel = "";
       setAuthStatus(t("Signed out"));
       els.authCard.hidden = false;
