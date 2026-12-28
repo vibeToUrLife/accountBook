@@ -133,6 +133,7 @@ const GROUPS = {
       "lazada",
       "taobao, 淘宝",
       "amazon, 亚马逊",
+      "apple store, 苹果店", // no fruit
       "clothes, clothing, shirt, dress, pants, 衣服, 裤子, 裙子",
       "shoe, 鞋, 鞋子",
       "bag, 包包, 手提包",

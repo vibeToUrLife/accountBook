@@ -47,7 +47,7 @@ const FIELDS = {
   categories: { name: text, budget: number, budgetPeriod: oneOf("month", "year", "lifetime"), monthlyBudgets: maybe(amounts) },
   transactions: {
     ...PAYMENT, type: oneOf("revenue", "expense"), note: text, tags, dateISO: date,
-    receiptCount: maybe(number), recurringRuleId: maybe(text), bankKey: maybe(text), by: maybe(text), byName: maybe(text),
+    receiptCount: maybe(number), recurringRuleId: maybe(text), bankKey: maybe(text), matchKey: maybe(text), by: maybe(text), byName: maybe(text),
   },
   recurring: { ...PAYMENT, type: oneOf("expense", "revenue"), note: text, dayOfMonth: number, startISO: maybe(date), lastPostedMonth: maybe(month) },
   templates: { ...PAYMENT, type: oneOf("expense", "revenue"), label: text, note: text },
@@ -59,7 +59,7 @@ const FIELDS = {
   savingsGoals: { name: text, target: number, deadline: date, contributions: deposits },
   targets: { text, age: number, done: yes },
   wallets: { name: text, kind: oneOf(...KINDS), opening: number, since: date },
-  transfers: { fromId: text, fromName: text, toId: text, toName: text, amount: number, note: text, dateISO: date, bankKey: maybe(text) },
+  transfers: { fromId: text, fromName: text, toId: text, toName: text, amount: number, note: text, dateISO: date, fromKey: maybe(text), toKey: maybe(text) },
   members: { name: text, code: text, joinedAt: time },
   books: { name: text, joinedAt: time },
 };

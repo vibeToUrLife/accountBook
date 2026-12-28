@@ -74,12 +74,13 @@ test("wallets and transfers come back, and records find their wallet", () => {
 test("what came from a bank's statement is still known after a restore, so it isn't added again", () => {
   const out = parseBackup({
     categories: [{ id: "c1", name: "Food" }],
-    transactions: [{ id: "a", categoryId: "c1", amount: 5, bankKey: "2gosa7pa2gv" }, { id: "b", categoryId: "c1", amount: 5, bankKey: "<b>" }, { id: "c", categoryId: "c1", amount: 5, bankKey: 7 }, { id: "d", categoryId: "c1", amount: 5 }],
-    transfers: [{ id: "m", fromId: "bank", toId: "cash", amount: 5, bankKey: "1abc" }],
+    transactions: [{ id: "a", categoryId: "c1", amount: 5, bankKey: "2610312gosa7pa2gv" }, { id: "b", categoryId: "c1", amount: 5, bankKey: "<b>" }, { id: "c", categoryId: "c1", amount: 5, bankKey: 7 }, { id: "d", categoryId: "c1", amount: 5, matchKey: "2610311abc" }],
+    transfers: [{ id: "m", fromId: "bank", toId: "cash", amount: 5, fromKey: "2610311abc", toKey: "<b>" }],
   }, opts);
-  assert.deepEqual(out.transactions.map((x) => x.data.bankKey), ["2gosa7pa2gv", undefined, undefined, undefined]);
+  assert.deepEqual(out.transactions.map((x) => x.data.bankKey), ["2610312gosa7pa2gv", undefined, undefined, undefined]);
+  assert.deepEqual(out.transactions.map((x) => x.data.matchKey), [undefined, undefined, undefined, "2610311abc"]);
   assert.ok(!("bankKey" in out.transactions[3].data));
-  assert.equal(out.transfers[0].data.bankKey, "1abc");
+  assert.deepEqual([out.transfers[0].data.fromKey, "toKey" in out.transfers[0].data], ["2610311abc", false]);
 });
 
 test("records keep who added them, whichever book of a family they go to", () => {

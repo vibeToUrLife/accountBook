@@ -11,7 +11,7 @@ const tx = (id, amount, dateISO, more = {}) => [`${U}transactions/${id}`, { cate
 
 // A bank's statement. "DUITNOW TO ALI" says nothing about what it was for.
 const NAMES = [120, [40, "Date"], [120, "Description"], [340, "Debit (RM)"], [420, "Credit (RM)"], [500, "Balance (RM)"]];
-const statement = (rows, before = 1000) => {
+const statement = (rows, before = 1000, account = "") => {
   let left = before;
   const lines = rows.map(([date, text, amount], i) => {
     left = Math.round((left + amount) * 100) / 100;
@@ -19,7 +19,7 @@ const statement = (rows, before = 1000) => {
     const money = (n) => `>${n.toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
     return [at, [40, date], [120, text], [amount < 0 ? 390 : 470, money(Math.abs(amount))], [560, money(left)]];
   });
-  return [[60, [40, "MAYBANK STATEMENT OF ACCOUNT"]], NAMES, ...lines];
+  return [[60, [40, "MAYBANK STATEMENT OF ACCOUNT"]], ...(account ? [[72, [40, `Account Number ${account}`]]] : []), NAMES, ...lines];
 };
 const OCTOBER = [["01/10/2026", "SALARY ACME", 3000], ["05/10/2026", "KFC KLCC", -12.5], ["06/10/2026", "PETRONAS SS2", -60], ["07/10/2026", "DUITNOW TO ALI", -35], ["09/10/2026", "DUITNOW TO ALI", -20], ["12/10/2026", "ATM WITHDRAWAL", -200], ["20/10/2026", "SHOPEE", -45.6]];
 const PDF = { name: "october.pdf", mimeType: "application/pdf", buffer: pdfOf([statement(OCTOBER)]) };
@@ -99,17 +99,19 @@ app("into a wallet: the balance fits the bank's, and money moved between wallets
   const records = await docs(page, U + "transactions/"), transfers = Object.values(await docs(page, U + "transfers/"));
   check("records in that wallet", Object.values(records).filter((d) => d.bankKey).every((d) => d.walletId === "bank") && (await saved(page)).length === 4, (await saved(page)).join());
   check("the two that were there as well", records.lunch.walletId === "bank" && records.fill.walletId === "bank" && !!records.fill.updatedAt && records.fill.amount === 60);
-  check("a transfer", transfers.map((d) => `${d.fromId} ${d.fromName} ${d.toId} ${d.toName} ${d.amount} ${d.dateISO} ${d.note} ${!!d.bankKey} ${!!d.createdAt}`).join() === "bank Maybank cash Cash 200 2026-10-12 ATM WITHDRAWAL true true", JSON.stringify(transfers));
+  check("and which rows they are is remembered", /^261005/.test(records.lunch.matchKey) && /^261006/.test(records.fill.matchKey) && !records.lunch.bankKey, JSON.stringify(records.lunch));
+  check("a transfer", transfers.map((d) => `${d.fromId} ${d.fromName} ${d.toId} ${d.toName} ${d.amount} ${d.dateISO} ${d.note} ${/^261012/.test(d.fromKey)} ${"toKey" in d} ${!!d.createdAt}`).join() === "bank Maybank cash Cash 200 2026-10-12 ATM WITHDRAWAL true false true", JSON.stringify(transfers));
   await page.click("#closeWalletModal"); await settle(page, 200);
   check("the wallets", (await text(page, "#walletList")).includes("Maybank Bank account RM3626.90") && (await text(page, "#walletList")).includes("Cash RM300.00"), await text(page, "#walletList"));
 
   await pickFile(page, PDF);
   check("Settings remembers the wallet", (await page.$eval("#importWallet", (el) => el.value)) === "bank");
-  check("nothing new in it", !(await rows(page, "open")).length && !(await rows(page, "ready")).length && await page.isDisabled("#importAddBtn"), (await text(page, "#importBody")).slice(0, 200));
-  await page.click("#closeImportModal");
+  check("nothing new in it", !(await rows(page, "open")).length && !(await rows(page, "ready")).length && (await text(page, "#importAddBtn")) === "Done", (await text(page, "#importBody")).slice(0, 200));
+  await add(page);
+  check("that is all", !(await isOpen(page)) && (await text(page, "#undoText")) === "Saved 5 records.", await text(page, "#undoText"));
   await page.click("#undoBtn"); await settle(page, 300);
   const after = await docs(page, U + "transactions/");
-  check("Undo puts everything back", !(await saved(page)).length && !Object.keys(await docs(page, U + "transfers/")).length && !("walletId" in after.lunch) && after.fill.walletId === "cash", JSON.stringify(after.lunch));
+  check("Undo puts everything back", !(await saved(page)).length && !Object.keys(await docs(page, U + "transfers/")).length && !("walletId" in after.lunch) && !("matchKey" in after.lunch) && after.fill.walletId === "cash", JSON.stringify(after.lunch));
 });
 
 app("a wallet that differs from the statement can be set to what the bank says", { seed: [RM, ...CATS, ...WALLETS.slice(0, 1), wallet("bank", "Maybank", "bank", 900), tx("later", 10, "2026-10-25", { walletId: "bank" })] }, async (page, check) => {
@@ -159,6 +161,10 @@ app("the same statement as CSV, Excel, a web page named .xls, and in Chinese", {
     CSV: csv("Account,1122\n\nDate,Description,Debit,Credit,Balance\n05/10/2026,KFC KLCC,12.50,,987.50\n06/10/2026,SALARY,,\"3,000.10\",3987.60\n"),
     Excel: { name: "statement.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: xlsxOf([["Account", 1122], [], ["Date", "Description", "Debit", "Credit", "Balance"], [day(5), "KFC KLCC", 12.5, "", 987.5], [day(6), "SALARY", "", 3000.1, 3987.6000000000004]]) },
     "a web page": { name: "statement.xls", mimeType: "application/vnd.ms-excel", buffer: Buffer.from("<html><body><table><tr><td colspan=5>Account 1122</td></tr><tr><th>Date</th><th>Description</th><th>Debit</th><th>Credit</th><th>Balance</th></tr><tr><td>05/10/2026</td><td>KFC&nbsp;KLCC</td><td>12.50</td><td></td><td>987.50</td></tr><tr><td>06/10/2026</td><td>SALARY</td><td></td><td>3,000.10</td><td>3,987.60</td></tr></table></body></html>") },
+    "an XML Spreadsheet": { name: "statement.xls", mimeType: "application/vnd.ms-excel", buffer: Buffer.from(`<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><ss:Workbook xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><ss:Worksheet ss:Name="Notes"><ss:Table>${"<ss:Row><ss:Cell><ss:Data ss:Type=\"String\">Read this first</ss:Data></ss:Cell></ss:Row>".repeat(9)}</ss:Table></ss:Worksheet><ss:Worksheet ss:Name="October"><ss:Table>
+      <ss:Row><ss:Cell ss:MergeAcross="1"><ss:Data ss:Type="String">Date</ss:Data></ss:Cell><ss:Cell><ss:Data ss:Type="String">Description</ss:Data></ss:Cell><ss:Cell><ss:Data ss:Type="String">Debit</ss:Data></ss:Cell><ss:Cell><ss:Data ss:Type="String">Credit</ss:Data></ss:Cell><ss:Cell><ss:Data ss:Type="String">Balance</ss:Data></ss:Cell></ss:Row>
+      <ss:Row><ss:Cell><ss:Data ss:Type="DateTime">2026-10-05T00:00:00.000</ss:Data></ss:Cell><ss:Cell ss:Index="3"><ss:Data ss:Type="String">KFC KLCC</ss:Data></ss:Cell><ss:Cell><ss:Data ss:Type="Number">12.5</ss:Data></ss:Cell><ss:Cell ss:Index="6"><ss:Data ss:Type="Number">987.5</ss:Data></ss:Cell></ss:Row>
+      <ss:Row><ss:Cell><ss:Data ss:Type="DateTime">2026-10-06T00:00:00.000</ss:Data></ss:Cell><ss:Cell ss:Index="3"><ss:Data ss:Type="String">SALARY</ss:Data></ss:Cell><ss:Cell ss:Index="5"><ss:Data ss:Type="Number">3000.1</ss:Data></ss:Cell><ss:Cell><ss:Data ss:Type="Number">3987.6</ss:Data></ss:Cell></ss:Row></ss:Table></ss:Worksheet></ss:Workbook>`) },
     // "日期,摘要,支出,收入,余额" in GB 18030
     Chinese: { name: "statement.csv", mimeType: "text/csv", buffer: Buffer.concat([Buffer.from("c8d5c6da2cd5aad2aa2cd6a7b3f62ccad5c8eb2cd3e0b6ee0a", "hex"), Buffer.from("2026-10-05,KFC KLCC,12.50,,987.50\n2026-10-06,SALARY,,3000.10,3987.60\n")]) },
   };
@@ -167,6 +173,24 @@ app("the same statement as CSV, Excel, a web page named .xls, and in Chinese", {
     check(name, (await rows(page, "ready")).join() === "✓ KFC KLCC -RM12.50 Oct 5 Food,✓ SALARY +RM3000.10 Oct 6 Salary" && (await text(page, ".import-check")).startsWith("Every amount fits"), (await text(page, "#importBody")).slice(0, 300));
     await page.click("#closeImportModal"); await settle(page, 100);
   }
+});
+
+app("a Chinese statement whose font isn't in the file; a day over several rows; an account in each sheet", { seed: [RM, ...CATS, ...WALLETS] }, async (page, check, { requests }) => {
+  await pickFile(page, { ...PDF, buffer: pdfOf([[[60, [40, "账户明细"]], [100, [40, "交易日期"], [120, "摘要"], [340, "支出"], [420, "收入"], [500, "余额"]], [114, [40, "2026-10-05"], [120, "肯德基"], [360, ">12.50"], [525, ">987.50"]], [128, [40, "2026-10-06"], [120, "工资"], [445, ">3,000.00"], [525, ">3,987.50"]]]]) });
+  check("the font's characters", (await rows(page, "ready")).join() === "✓ 肯德基 -RM12.50 Oct 5 Food,✓ 工资 +RM3000.00 Oct 6 Salary", (await text(page, "#importBody")).slice(0, 300));
+  check("from this site", requests.some((url) => /\/vendor\/cmaps\/[\w-]+\.bcmap$/.test(url)));
+  await page.click("#closeImportModal"); await settle(page, 100);
+
+  await pickFile(page, { name: "statement.xls", mimeType: "application/vnd.ms-excel", buffer: Buffer.from("<html><body><table><tr><th>Date</th><th>Description</th><th>Debit</th><th>Credit</th><th>Balance</th></tr><tr><td rowspan=2>05/10/2026</td><td>DUITNOW TRANSFER<br>KFC KLCC</td><td>12.50</td><td></td><td>987.50</td></tr><tr><td>PETRONAS</td><td>60.00</td><td></td><td>927.50</td></tr></table></body></html>") });
+  check("what goes over two rows is in both", (await rows(page, "ready")).join() === "✓ DUITNOW TRANSFER KFC KLCC -RM12.50 Oct 5 Food,✓ PETRONAS -RM60.00 Oct 5 Petrol", (await text(page, "#importBody")).slice(0, 300));
+  await page.click("#closeImportModal"); await settle(page, 100);
+
+  const day = (d) => new Date(Date.UTC(2026, 9, d));
+  const names = ["Date", "Description", "Debit", "Credit", "Balance"];
+  await pickFile(page, { name: "statement.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: xlsxOf([names, [day(5), "KFC KLCC", 12.5, "", 987.5], [day(6), "SALARY", "", 3000, 3987.5]], [names, [day(5), "SHOPEE", 45.6, "", 954.4]]) });
+  check("both sheets", (await text(page, "#importAccount")) === "1 2" && (await rows(page, "ready")).length === 2);
+  await page.check('#importAccount input[value="1"]'); await settle(page, 200);
+  check("the second", (await rows(page, "ready")).join() === "✓ SHOPEE -RM45.60 Oct 5 Shopping", (await rows(page, "ready")).join());
 });
 
 app("a file with nothing to read in it says what to do", { seed: [RM, ...CATS] }, async (page, check, { errors }) => {
@@ -229,25 +253,81 @@ app("what was imported doesn't change what the form for a new record suggests", 
   check("no bank's words among the notes", (await page.$$eval("#noteSuggestions option", (els) => els.map((el) => el.value))).join() === "kopi");
 });
 
+const TWO_ACCOUNTS = { ...PDF, buffer: pdfOf([statement([["05/10/2026", "KFC KLCC", -12.5], ["06/10/2026", "PETRONAS SS2", -60]], 1000, "1140-1234-5678"), statement([["07/10/2026", "SHOPEE", -45.6], ["08/10/2026", "SALARY ACME", 100], ["09/10/2026", "GRAB RIDES", -8]], 5000, "5140-1234-5678")]) };
 app("two accounts in one file go into two wallets, one after the other", { seed: [RM, ...CATS, ...WALLETS, wallet("visa", "CIMB Savings", "bank", 2000)] }, async (page, check) => {
-  const both = { ...PDF, buffer: pdfOf([statement([["05/10/2026", "KFC KLCC", -12.5], ["06/10/2026", "PETRONAS SS2", -60]]), statement([["07/10/2026", "SHOPEE", -45.6], ["08/10/2026", "SALARY ACME", 100]], 5000)]) };
+  const both = TWO_ACCOUNTS;
   await pickFile(page, both);
   check("the first", (await rows(page, "ready")).join() === "✓ KFC KLCC -RM12.50 Oct 5 Food,✓ PETRONAS SS2 -RM60.00 Oct 6 Petrol" && (await text(page, "#importAccount")) === "1 2", (await rows(page, "ready")).join());
   await page.check('#importAccount input[value="1"]'); await settle(page, 200);
-  check("the second, in another wallet", (await rows(page, "ready")).join() === "✓ SHOPEE -RM45.60 Oct 7 Shopping,✓ SALARY ACME +RM100.00 Oct 8 Salary" && (await page.$eval("#importWallet", (el) => el.value)) !== "bank", (await rows(page, "ready")).join());
+  check("the second, in another wallet", (await rows(page, "ready")).join() === "✓ SHOPEE -RM45.60 Oct 7 Shopping,✓ SALARY ACME +RM100.00 Oct 8 Salary,✓ GRAB RIDES -RM8.00 Oct 9 Petrol" && (await page.$eval("#importWallet", (el) => el.value)) !== "bank", (await rows(page, "ready")).join());
   await page.check('#importWallet input[value="visa"]');
-  await add(page);
-  check("the first is still to be added", (await isOpen(page)) && (await rows(page, "ready"))[0].startsWith("✓ KFC KLCC") && !(await page.locator("#importAccount").count()));
+  await page.click("#importAddBtn"); await page.waitForTimeout(500); await page.click("#importAddBtn"); await settle(page, 200);
+  check("one tap adds one of them, also if it was two", (await isOpen(page)) && (await rows(page, "ready"))[0].startsWith("✓ KFC KLCC") && !(await page.locator("#importAccount").count()));
+  await page.waitForTimeout(500);
   await add(page);
   const byWallet = Object.values(await docs(page, U + "transactions/")).map((d) => `${d.note} ${d.walletId}`).sort().join();
-  check("each in its own", byWallet === "KFC KLCC bank,PETRONAS SS2 bank,SALARY ACME visa,SHOPEE visa" && !(await isOpen(page)), byWallet);
+  check("each in its own", byWallet === "GRAB RIDES visa,KFC KLCC bank,PETRONAS SS2 bank,SALARY ACME visa,SHOPEE visa" && !(await isOpen(page)), byWallet);
+});
+
+app("the wallet that a file is opened from: that of the account with the most in it, whatever stands above", { seed: [RM, ...CATS, ...WALLETS, wallet("visa", "CIMB Savings", "bank", 2000)] }, async (page, check) => {
+  const chosen = () => page.$eval("#importWallet", (el) => el.value);
+  const from = async (id, file) => {
+    await view(page, "wallets"); await page.click(`#walletList [data-id="${id}"]`); await settle(page, 300);
+    await pickFile(page, file, { from: "#walletModal [data-statement]" });
+  };
+  await from("tng", TWO_ACCOUNTS);
+  check("the smaller one gets another", (await chosen()) !== "tng" && (await rows(page, "ready"))[0].includes("KFC KLCC"));
+  await page.check('#importAccount input[value="1"]'); await settle(page, 200);
+  check("the bigger one is it", (await chosen()) === "tng");
+  await page.click("#closeImportModal"); await page.click("#closeWalletModal"); await settle(page, 200);
+  const [title, ...table] = statement([["05/10/2026", "TNG-EWALLET RELOAD", -50], ["06/10/2026", "CREDIT CARD PAYMENT 4321", -300], ["07/10/2026", "KFC KLCC", -12.5]]);
+  const box = [[72, [40, "Account"], [150, "Type"], [250, "Date"], [555, ">Balance (RM)"]], [84, [40, "1140-1234-5678"], [150, "SAVINGS"], [250, "31/10/2026"], [555, ">637.50"]]];
+  const file = { ...PDF, buffer: pdfOf([[title, ...box, ...table]]) };
+  await from("visa", file);
+  check("with a box above the transactions", (await chosen()) === "visa" && (await text(page, "#importMeta")).includes("3 records"), await text(page, "#importMeta"));
+  await page.click("#closeImportModal"); await page.click("#closeWalletModal"); await settle(page, 200);
+  await pickFile(page, file);
+  check("else the one that the statement names above them, not the one that was reloaded", (await chosen()) === "bank" && (await rows(page, "ready"))[0] === "✓ TNG-EWALLET RELOAD -RM50.00 Oct 5 To TNG", `${await chosen()} ${(await rows(page, "ready")).join()}`);
+});
+
+app("month after month: each purchase is added once, also when one like it is there", { seed: [RM, ...CATS, ...WALLETS, tx("lunch", 10, "2026-09-30", { walletId: "bank", note: "kfc" })] }, async (page, check) => {
+  const month = (name, ...list) => csv(`Date,Description,Amount\n${list.join("\n")}\n`, name);
+  const files = [
+    ["bank", month("september.csv", "29/09/2026,PETRONAS SS2,-50.00", "30/09/2026,KFC KLCC,-10.00"), "✓ PETRONAS SS2 -RM50.00 Sep 29 Petrol", "✗ KFC KLCC -RM10.00 Sep 30 = Food · kfc"],
+    ["tng", month("tng.csv", "01/10/2026,KFC SS2,-10.00", "05/10/2026,PETRONAS SS2,-50.00"), "✓ KFC SS2 -RM10.00 Oct 1 Food,✓ PETRONAS SS2 -RM50.00 Oct 5 Petrol", ""],
+    ["bank", month("october.csv", "02/10/2026,KFC KLCC,-10.00", "04/10/2026,PETRONAS SS2,-50.00"), "✓ KFC KLCC -RM10.00 Oct 2 Food,✓ PETRONAS SS2 -RM50.00 Oct 4 Petrol", ""],
+  ];
+  for (const [id, file, ready, there] of files) {
+    await pickFile(page, file);
+    await page.check(`#importWallet input[value="${id}"]`); await settle(page, 200);
+    if (there) { await page.click("[data-group=there] summary"); await settle(page, 200); }
+    check(file.name, (await rows(page, "ready")).join() === ready && (await rows(page, "there")).join() === there, `${await rows(page, "ready")} / ${await rows(page, "there")}`);
+    await add(page);
+  }
+  check("five of them", (await saved(page)).length === 5, (await saved(page)).join());
+});
+
+app("a transfer has a row in the statement of each wallet, and is there in both", { seed: [RM, ...CATS, ...WALLETS, [`${U}transfers/typed`, { fromId: "cash", fromName: "Cash", toId: "tng", toName: "TNG", amount: 20, dateISO: "2026-10-04", note: "", createdAt: ts("2026-10-04T03:00:00Z") }]] }, async (page, check) => {
+  const transfers = async () => Object.values(await docs(page, U + "transfers/")).sort((a, b) => a.amount - b.amount);
+  await pickFile(page, csv("Date,Description,Amount\n05/10/2026,TNG-EWALLET RELOAD,-50.00\n06/10/2026,KFC KLCC,-12.50\n"));
+  await page.check('#importWallet input[value="bank"]'); await settle(page, 200);
+  await add(page);
+  await pickFile(page, csv("Date,Transaction Type,Description,Amount\n04/10/2026,Reload,Quick Reload,20.00\n05/10/2026,Reload,Quick Reload,50.00\n07/10/2026,Payment,TEALIVE,-8.00\n08/10/2026,Reload,Reload,75.00\n"));
+  await page.check('#importWallet input[value="tng"]'); await settle(page, 200);
+  check("from the other side", (await rows(page, "ready")).join() === "✓ TEALIVE -RM8.00 Oct 7 Food,✓ Reload +RM75.00 Oct 8 From Maybank" && !(await rows(page, "open")).length && (await text(page, "[data-group=there] summary")) === "Recorded already 2", (await text(page, "#importBody")).slice(0, 300));
+  await give(page, "Reload", "From Cash");
+  await add(page);
+  const [typed, added, last] = await transfers();
+  check("each end knows its row", /^261005/.test(added.fromKey) && /^261005/.test(added.toKey) && added.fromKey !== added.toKey && /^261004/.test(typed.toKey) && !("fromKey" in typed) && last.fromId === "cash" && /^261008/.test(last.toKey) && !("fromKey" in last), JSON.stringify(await transfers()));
+  await page.click("#undoBtn"); await settle(page, 300);
+  check("Undo", (await transfers()).length === 2 && (await transfers()).every((d) => !("toKey" in d)) && (await saved(page)).length === 1, JSON.stringify(await transfers()));
 });
 
 app("a category that isn't there yet is made on the way", { seed: [RM, ...CATS] }, async (page, check) => {
   await pickFile(page, PDF);
   await row(page, "DUITNOW TO ALI").locator("select").selectOption("new"); await settle(page, 200);
   check("its form is on top", await page.evaluate(() => { const box = document.getElementById("categoryName").getBoundingClientRect(); return document.getElementById("categoryName").contains(document.elementFromPoint(box.x + 5, box.y + 5)); }));
-  await page.fill("#categoryName", "Friends"); await page.click("#categorySubmitBtn"); await settle(page, 300);
+  await page.fill("#categoryName", "Friends"); await page.click("#categorySubmitBtn"); await settle(page, 450); // else the next tap there is the second half of a double tap
   check("the rows get it", (await rows(page, "open")).slice(0, 2).every((r) => r.endsWith("Friends")) && await isOpen(page), (await rows(page, "open")).join());
   await page.selectOption("#importRest", { label: "Petrol" }); await page.selectOption("#importRest", { label: "Food" });
   check("one for all that have none", (await rows(page, "open")).join().match(/Friends|Food/g).join() === "Friends,Friends,Food" && (await text(page, "#importLeft")) === "", (await rows(page, "open")).join());
