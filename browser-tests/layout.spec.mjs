@@ -84,6 +84,47 @@ app("no page or dialog is wider than the smallest iPhone, in English", ...fits(3
 app("no page or dialog is wider than the smallest iPhone, in Chinese", ...fits(320, "zh"));
 app("no page or dialog is wider than an ordinary iPhone", ...fits(393, "en"));
 
+// Texts with too little contrast to what is behind them (WCAG: 4.5, large ones 3).
+const hardToRead = (page) => page.evaluate(() => {
+  const read = (colour) => { const [r, g, b, a = 1] = colour.match(/[\d.]+/g).map(Number); return colour.startsWith("color") ? [r * 255, g * 255, b * 255, a] : [r, g, b, a]; };
+  const over = (top, below) => { const a = top[3] + below[3] * (1 - top[3]); return a ? [...[0, 1, 2].map((i) => (top[i] * top[3] + below[i] * below[3] * (1 - top[3])) / a), a] : below; };
+  const light = (c) => c.slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const out = new Set(), texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node; (node = texts.nextNode()); ) {
+    const el = node.parentElement;
+    if (!/[\p{L}\p{N}]/u.test(node.data) || !el.checkVisibility() || el.closest(".sr-only, .skip-link, .sidebar, option, svg, :disabled")) continue;
+    let behind = [0, 0, 0, 0], opacity = 1, picture = false;
+    for (let p = el; p; p = p.parentElement) {
+      const { backgroundImage, backgroundColor, opacity: part } = getComputedStyle(p);
+      opacity *= part;
+      if (behind[3] < 1 && !picture) { picture = backgroundImage !== "none"; behind = over(behind, read(backgroundColor)); }
+    }
+    if (picture) continue;
+    const { color, fontSize, fontWeight } = getComputedStyle(el), ink = read(color);
+    ink[3] *= opacity;
+    const [a, b] = [light(over(ink, behind)), light(behind)].sort((x, y) => y - x), ratio = (a + 0.05) / (b + 0.05);
+    if (ratio < (parseFloat(fontSize) >= (fontWeight >= 700 ? 18.66 : 24) ? 3 : 4.5)) out.add(`${ratio.toFixed(1)} "${node.data.trim().slice(0, 20)}" ${el.className || el.parentElement.id || el.parentElement.className}`);
+  }
+  return [...out].slice(0, 5).join(", ");
+});
+for (const theme of ["light", "dark"]) app(`every text can be read: ${theme}`, { theme, seed: LONG }, async (page, check) => {
+  await launched(page);
+  await page.addStyleTag({ content: "* { animation: none !important; transition: none !important; }" });
+  const look = async (name) => { const list = await hardToRead(page); check(name, !list, list); };
+  for (const name of VIEWS) { await view(page, name); await unfold(page); await settle(page, 80); await look(name); }
+  for (const [name, ...buttons] of [
+    ["records", "#recordList .rec"], ["records", "#recordList .rec", "#editTxDeleteBtn"], ["budget", ".budget-row", "#editCategoryBtn"],
+    ["wallets", "#walletList .rec", "#editWalletBtn"], ["wallets", "#walletList .rec", '#walletRecords [data-action="open-transfer"]'], ["goals", '[data-action="toggle-history"]', '[data-action="open-contribute"]'],
+    ["settings", "#inviteBtn"], ["records", "#assistantBtn"],
+  ]) {
+    await view(page, name);
+    for (const button of buttons) { await page.locator(button).first().click(); await settle(page, 300); }
+    await look(`${name}: ${buttons.at(-1)}`);
+    for (const _ of buttons) await page.keyboard.press("Escape");
+    await settle(page, 60);
+  }
+});
+
 app("the header is one row at every width, also with the Offline sign", {
   init: "window.__OFFLINE = true; Object.defineProperty(navigator, 'onLine', { get: () => false });",
 }, async (page, check) => {

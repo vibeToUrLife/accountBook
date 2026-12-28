@@ -18,7 +18,7 @@
   /* text */
   --text: #0f172a;
   --text-2: #475569;
-  --muted: #697586;
+  --muted: #5f6a7b;
 
   /* lines */
   --border: #e4e7ec;
@@ -132,7 +132,7 @@
 
   --btn-border: rgba(148, 163, 184, 0.26);
   --btn-bg: #4f46e5;
-  --btn-hover: #6366f1;
+  --btn-hover: #5d60ed;
   --btn-text: #ffffff;
   --btn-secondary-bg: #1a2234;
 
@@ -500,7 +500,7 @@ main.container { padding-top: 14px; }
 .btn-pair { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; max-width: 420px; }
 .stack-compact input,
 .stack-compact select { padding: 9px 11px; font-size: 13px; }
-.stack-compact .field span { font-size: 11px; }
+.stack-compact .field > span { font-size: 11px; }
 
 .grid-3-budget { display: grid; grid-template-columns: 1fr; gap: 8px; align-items: end; }
 @media (min-width: 500px) {
@@ -526,7 +526,7 @@ h2 .icon, h3 .icon { color: var(--accent); flex: none; }
 .small { font-size: 12px; }
 
 .field { display: grid; gap: 6px; }
-.field span {
+.field > span { /* not the choices in it: the one picked has a colour of its own */
   color: var(--text-2);
   font-size: 12px;
   font-weight: 600;
