@@ -9,15 +9,19 @@ const cents = (amount) => Math.round(amount * 100);
 
 // ── Already in the app ──────────────────────────────────────────────────────
 
-/** A short code for each row, the same whenever it comes again, in this file or in another one. */
+/**
+ * A short code for each row, the same whenever it comes again, in this file or in another one.
+ * It starts with the day: 261031…
+ */
 export function keysOf(rows) {
   const seen = new Map();
   return rows.map(({ dateISO, type, amount, text }) => {
     const what = [dateISO, type, cents(amount), searchable(text).replace(/[^\p{L}\p{N}]/gu, "")].join("|");
     seen.set(what, (seen.get(what) ?? 0) + 1); // two coffees at the same place on the same day
-    return hash(`${what}|${seen.get(what)}`);
+    return dateISO.slice(2).replaceAll("-", "") + hash(`${what}|${seen.get(what)}`);
   });
 }
+const dayOf = (key) => `20${key.slice(0, 2)}-${key.slice(2, 4)}-${key.slice(4, 6)}`;
 
 /** 53 bits, enough to tell a lifetime of transactions apart (cyrb53, public domain). */
 function hash(text) {
@@ -32,50 +36,79 @@ function hash(text) {
 }
 
 const DAYS = 4; // a bank may book it days later, and people write down later
+// Where only an amount like 10.00 says that it is the same, and the category: in the same wallet, and else.
+const DAYS_HERE = 3;
+const DAYS_ANYWHERE = 2;
 
 /**
  * The record or the transfer that each row is in already, by the row's place: { tx } or
- * { transfer }. That is the one it was added as before (`keys`, see keysOf), else one of the
- * same amount a few days around. A record in another wallet than the statement's was put there
- * by mistake, if it is of the same day (or of the next one, with an amount like 12.35: many
- * things cost 10.00). Each stands for one row.
+ * { transfer }. Each stands for one row.
+ *
+ * What came from a statement has the key of its row there, `bankKey`. So has what was typed and
+ * then found in one, `matchKey`, and a transfer, one for the statement of each wallet: `fromKey`
+ * and `toKey`. If no row has that key, it belongs to another statement, or this is the same one
+ * in another form, as PDF and as CSV: then it is a row of the same amount and day. What is in
+ * another wallet doesn't count, unless half of the file is there: it was added to the wrong one.
+ *
+ * What was only typed is a row of the same amount a few days around. Many things cost 10.00, so
+ * then more must fit: a word, or what the row seems to be. In another wallet it was put by
+ * mistake, if it is of the same day. `guessOf(row)` is what a row seems to be, as a choice in the
+ * window ("c:" and a category's id, "w:" and a wallet's), or "".
  */
-export function alreadyThere(rows, { keys, transactions, transfers, walletId }) {
+export function alreadyThere(rows, { keys, transactions, transfers, wallets, walletId, guessOf = () => "" }) {
   const found = new Map();
   if (!rows.length) return found;
-  const elsewhere = (item) => !!(item.walletId && walletId && item.walletId !== walletId);
-  const [from, to] = [[rows[0], -DAYS], [rows[rows.length - 1], DAYS]].map(([row, days]) => dateObjToISO(addDays(dateFromISO(row.dateISO), days)));
+  const [first, end] = [rows[0].dateISO, rows[rows.length - 1].dateISO];
+  const [from, to] = [[first, -DAYS], [end, DAYS]].map(([day, days]) => dateObjToISO(addDays(dateFromISO(day), days)));
+  const inFile = new Set(keys);
+  const known = new Set(wallets.map((w) => w.id));
   const byKey = new Map();
   const alike = new Map(); // type and amount → those that a row of the same may be
-  const add = (type, item, is) => {
-    if (item.bankKey) byKey.set(item.bankKey, is);
-    if (!type || item.dateISO < from || item.dateISO > to) return;
-    const key = `${type}|${cents(item.amount)}`;
-    if (!alike.has(key)) alike.set(key, []);
-    alike.get(key).push({ item, is });
+  const put = (map, key, one) => (map.has(key) ? map.get(key).push(one) : map.set(key, [one]));
+  const add = (type, item, is, key, wallet) => {
+    const one = { item, is, key, wallet: known.has(wallet) ? wallet : "" };
+    if (key && inFile.has(key)) return put(byKey, key, one);
+    const day = key ? dayOf(key) : item.dateISO;
+    if (day >= (key ? first : from) && day <= (key ? end : to)) put(alike, `${type}|${cents(item.amount)}`, one);
   };
-  for (const tx of transactions) add(tx.type, tx, { tx });
-  for (const transfer of transfers) add(!walletId ? null : transfer.fromId === walletId ? "expense" : transfer.toId === walletId ? "revenue" : null, transfer, { transfer });
+  for (const tx of transactions) add(tx.type, tx, { tx }, tx.bankKey ?? tx.matchKey, tx.walletId);
+  for (const transfer of transfers) {
+    add("expense", transfer, { transfer }, transfer.fromKey, transfer.fromId);
+    add("revenue", transfer, { transfer }, transfer.toKey, transfer.toId);
+  }
+  const here = ({ wallet }) => !!walletId && wallet === walletId;
+  const elsewhere = ({ wallet }) => !!walletId && !!wallet && wallet !== walletId;
 
   const taken = new Set();
-  rows.forEach((row, i) => {
-    const is = byKey.get(keys[i]);
-    if (!is) return;
-    found.set(i, is);
-    taken.add(is.tx ?? is.transfer);
-  });
-  const pairs = rows.flatMap((row, i) => (found.has(i) ? [] : (alike.get(`${row.type}|${cents(row.amount)}`) ?? []).flatMap(({ item, is }) => {
-    const days = Math.abs(daysBetween(row.dateISO, item.dateISO));
-    if (days > (!elsewhere(item) ? DAYS : cents(row.amount) % 100 ? 1 : 0)) return [];
-    const words = wordsOf(row.said);
-    const named = wordsOf(item.note).some((word) => words.includes(word));
-    return [{ i, item, is, off: days * 4 + (elsewhere(item) ? 20 : item.walletId || is.transfer ? 0 : 1) + (named ? 0 : 1) }];
-  })));
-  for (const { i, item, is } of pairs.sort((a, b) => a.off - b.off)) {
-    if (found.has(i) || taken.has(item)) continue;
+  const take = (i, { item, is }) => {
     found.set(i, is);
     taken.add(item);
-  }
+  };
+  const others = keys.flatMap((key) => [...new Set((byKey.get(key) ?? []).filter(elsewhere).map(({ wallet }) => wallet))]);
+  const wrongOne = (wallet) => others.filter((other) => other === wallet).length * 2 >= rows.length;
+  const mistaken = new Set([...new Set(others)].filter(wrongOne));
+  keys.forEach((key, i) => {
+    const list = (byKey.get(key) ?? []).filter((one) => !taken.has(one.item) && (!elsewhere(one) || mistaken.has(one.wallet)));
+    const one = list.find(here) ?? list.find((other) => !elsewhere(other)) ?? list[0];
+    if (one) take(i, one);
+  });
+
+  const pairs = rows.flatMap((row, i) => (found.has(i) ? [] : (alike.get(`${row.type}|${cents(row.amount)}`) ?? []).flatMap((one) => {
+    const { item, is, key } = one;
+    const days = Math.abs(daysBetween(row.dateISO, key ? dayOf(key) : item.dateISO));
+    if (days > DAYS || (is.transfer && !here(one))) return [];
+    const words = wordsOf(row.said);
+    const named = wordsOf(item.note).some((word) => words.includes(word));
+    const odd = cents(row.amount) % 100 !== 0;
+    const guess = guessOf(row);
+    const like = guess ? (is.tx ? guess === `c:${item.categoryId}` : [`w:${item.fromId}`, `w:${item.toId}`].includes(guess)) : null;
+    const within = !!is.transfer || (item.dateISO >= first && item.dateISO <= end); // else it may be of a day that isn't in the file
+    const isIt = key ? days < 2 && !elsewhere(one) && (here(one) || named)
+      : elsewhere(one) ? !days && (named || odd || like)
+        : named || !days || (odd ? within || days < 3 : within && like !== false && days <= (here(one) ? DAYS_HERE : DAYS_ANYWHERE));
+    return isIt ? [{ i, one, off: days * 4 + (elsewhere(one) ? 20 : here(one) ? 0 : 1) + (named ? 0 : 1) }] : [];
+  })));
+  for (const { i, one } of pairs.sort((a, b) => a.off - b.off)) if (!found.has(i) && !taken.has(one.item)) take(i, one);
   return found;
 }
 
@@ -96,7 +129,7 @@ export function movedWithin(rows) {
 // ── What it was for ─────────────────────────────────────────────────────────
 
 // Words that stand in all kinds of payments.
-const COMMON = new Set("payment pay paid purchase transfer trsf trf tfr from to fr debit credit card sale sales duitnow qr ibg ibk giro instant online fpx pos mydebit visa mastercard sdn bhd berhad my mys malaysia kuala lumpur the and via at ref no fund funds acct account via pte ltd inc com www http https".split(" "));
+const COMMON = new Set("payment pymt pmt pay paid purchase transfer trsf trf tfr from to fr debit credit card sale sales duitnow qr ibg ibk ibft giro interbank instant inst rpp inward outward online mobile fpx pos mydebit visa mastercard bank banking sdn bhd berhad my mys malaysia kuala lumpur the and via at ref no fund funds acct account pte ltd inc com www http https".split(" "));
 
 /** The words of a text that tell one shop from another. */
 export const wordsOf = (text) => searchable(text).replaceAll("'", "").split(/[^\p{L}\p{N}]+/u).filter((word) => (word.length > 1 || HAN.test(word)) && !COMMON.has(word) && !/^\d+$/.test(word));
@@ -104,7 +137,8 @@ export const wordsOf = (text) => searchable(text).replaceAll("'", "").split(/[^\
 /**
  * What the records so far say about shops: a function from the words of a row to the category of
  * the record most like it, { categoryId, length, sure }, or null. `transactions` has the last
- * added first; `length` is that of the words in common.
+ * added first; `length` is that of the words in common. `person`: the row went to somebody. "TAN
+ * AH KOW" isn't "TAN AH SENG", as two shops that start alike are.
  */
 export function learnFrom(transactions, categories) {
   const has = new Set(categories.map((c) => c.id));
@@ -118,14 +152,14 @@ export function learnFrom(transactions, categories) {
     if (!byWord.has(words[0])) byWord.set(words[0], []);
     byWord.get(words[0]).push({ words, categoryId });
   }
-  return (row) => {
+  return (row, { person = false } = {}) => {
     let best = null;
     row.forEach((word, i) => {
       for (const { words, categoryId } of byWord.get(word) ?? []) {
         let same = 1;
         while (same < words.length && words[same] === row[i + same]) same++;
         const whole = same === words.length; // "KFC" is in "KFC SUNWAY"; "KFC KLANG" isn't, but it starts alike
-        if (!whole && i > 0) continue;
+        if (!whole && (i > 0 || (person && same < 3))) continue;
         const score = same * 2 + (whole ? 1 : 0);
         if (!best || score > best.score) best = { categoryId, score, length: words.slice(0, same).join(" ").length, sure: whole || same > 1 };
       }
@@ -135,28 +169,40 @@ export function learnFrom(transactions, categories) {
 }
 
 const CAME_BACK = /refund|reversal|rebate|cash ?back|退/i;
+// Money sent to a person, whose name may be a word for something: Tan Mee Ling, Teh Ah Kow.
+const SENT = /\btransfer|\btr(?:ans)?s?f\b|\btfr\b|\bibg\b|\bibft\b|\bgiro\b|duitnow to\b|转[账帐]/;
+const AT_SHOP = /\bqr\b|\bpos\b|\bfpx\b|mydebit|\bsale\b|merchant/;
+const NAMES_TOO = /\b(?:teh|mee|pau|bun|tea|rice|fish|book|bus|cab|gas|tv|bar|giant|guardian)\b/g;
 
 /** The category of a row: its id, or null when nothing tells. `learned` comes from learnFrom(). */
 export function categoryFor({ said, type, category }, { categories, learned }) {
   const named = category && categories.find((c) => searchable(c.name) === searchable(category));
   if (named) return named.id;
-  const text = searchable(said);
+  let text = searchable(said);
+  const person = SENT.test(text) && !AT_SHOP.test(text);
+  if (person) text = text.replace(NAMES_TOO, " ");
   const known = knownWords(text);
   const income = known.filter((w) => w.group === "income");
+  const before = learned(wordsOf(said), { person });
   if (type === "revenue" && !CAME_BACK.test(text)) {
-    return learned(wordsOf(said))?.categoryId ?? (income.length ? categoryOfGroup(categories, "income")?.id : null) ?? null;
+    return before?.categoryId ?? (income.length ? categoryOfGroup(categories, "income")?.id : null) ?? null;
   }
   const spent = known.filter((w) => w.group !== "income");
-  const before = learned(wordsOf(said));
   // "GRAB FOOD" says more than the "grab" of an earlier note does.
   if (before?.sure && !(mainWord(spent)?.length > before.length)) return before.categoryId;
   const about = categoryAbout(spent, categories) ?? (category ? categoryAbout(knownWords(searchable(category)), categories) : null);
   return about?.id ?? before?.categoryId ?? null;
 }
 
-const CASH = /\batm\b(?!.*(?:fee|charge))|cash (?:withdrawal|w\/?d|wdl)|withdrawal (?:from )?(?:atm|cash)|pengeluaran (?:tunai|atm|wang)|\bwdl\b|提现|取现|取款/;
+const CASH = /cash (?:withdrawal|w\/?d|wdl)|withdrawal (?:from )?(?:atm|cash)|\batm\b.{0,20}\b(?:withdrawal|w\/?d|wdl|cash|tunai)\b|pengeluaran (?:tunai|atm|wang)|\bwdl\b|提现|取现|取款/;
+// "ATM SS2" is cash, too. But much else is paid there.
+const AT_ATM = /\batm\b(?!.*(?:fee|charge|caj|transfer|trf|ibft|bill|pay|bayar|reload|top ?-?up|card|kad))/;
 const CASH_IN = /cash deposit|\bcdm\b|deposit tunai|tunai deposit|存现/;
-const CARD_PAID = /(?:credit card|kad kredit|\bcc|visa|master ?card|amex|\bcard) ?(?:re)?(?:payment|pymt|pmt|bill)|(?:payment|bayaran|pymt)(?: (?:to|for|of))?(?: (?:credit|kad))? ?(?:card|kredit)|信用卡.{0,3}还款|还款/;
+const CARD_PAID = /(?:credit card|kad kredit|\bcc) ?(?:re)?(?:payment|pymt|pmt|bill)|(?:payment|bayaran|pymt|pmt)(?: (?:to|for|of))? (?:credit card|kad kredit|cc)\b|\b(?:card|visa|master ?card|amex) bill\b|信用卡.{0,3}还款|还款/;
+// "Card payment" may be one with the card, at a shop. So nothing else may be said.
+const CARD_ONLY = /\b(?:card|visa|master ?card|amex) ?(?:re)?(?:payment|pymt|pmt)\b|\b(?:payment|pymt|pmt) (?:to |for )?(?:card|visa|master ?card|amex)\b/;
+const DEBIT_CARD = /debit card|kad debit|mydebit/;
+const BANK = /^(?:maybank|maybank2u|m2u|mbb|cimb|clicks|rhb|hlb|hong|leong|pbb|public|ambank|uob|ocbc|hsbc|affin|alliance|bsn|citi|citibank|standard|chartered|scb|aeon|platinum|gold|signature|infinite|classic|world|islamic|bill|amex|master|x+\d*)$/;
 const TOP_UP = /reload|top ?-?up|tambah nilai|cash ?in|充值|加值/;
 const OWN_POCKET = /go ?\+|gopocket|money packet/; // inside the e-wallet
 
@@ -177,8 +223,9 @@ export function otherWallet({ said, type }, { walletId, wallets, transfers }) {
   const usual = () => likelyEnds({ to: walletId }, wallets, transfers).from ?? null; // where its money comes from
 
   if (type === "expense") {
-    if (own.kind !== "cash" && CASH.test(text)) return only("cash");
-    if (own.kind !== "card" && CARD_PAID.test(text)) return only("card");
+    if (own.kind !== "cash" && (CASH.test(text) || AT_ATM.test(text))) return only("cash");
+    const card = CARD_PAID.test(text) || (CARD_ONLY.test(text) && wordsOf(text).every((word) => BANK.test(word)));
+    if (own.kind !== "card" && card && !DEBIT_CARD.test(text)) return only("card");
     const named = walletsIn(text, others.filter((w) => w.kind === "ewallet").map((w) => ({ ...w, name: searchable(w.name) }))).find((hit) => hit.level === 3);
     return named && (TOP_UP.test(text) || /wallet|pay\b|\btng|touch/.test(text)) ? named.id : null;
   }

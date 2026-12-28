@@ -10,7 +10,7 @@ const COMPLETE = {
   categories: { name: "Food", budget: 500, budgetPeriod: "year", monthlyBudgets: { "2026-10": 450.5 }, createdAt: time },
   transactions: {
     categoryId: "food", categoryName: "Food", type: "expense", amount: 12.5, note: "鸡饭", tags: ["work"], dateISO: "2026-10-31", walletId: "tng",
-    by: "mei", byName: "Mei", receiptCount: 2, recurringRuleId: "r", bankKey: "2026-10-31|12.50|x", createdAt: time, updatedAt: time,
+    by: "mei", byName: "Mei", receiptCount: 2, recurringRuleId: "r", bankKey: "261031x", matchKey: "261031y", createdAt: time, updatedAt: time,
   },
   recurring: { categoryId: "home", categoryName: "Home", type: "revenue", amount: 900, note: "rent", dayOfMonth: 31, startISO: "2026-10-01", lastPostedMonth: "2026-10", walletId: "", createdAt: time },
   templates: { label: "Kopi", categoryId: "food", categoryName: "Food", type: "revenue", amount: 2.5, note: "", walletId: "cash", createdAt: time },
@@ -25,7 +25,7 @@ const COMPLETE = {
   },
   targets: { text: "Marathon", age: 40, done: true, createdAt: time },
   wallets: { name: "TNG", kind: "ewallet", opening: -20.5, since: "2026-10-01", createdAt: time, updatedAt: time },
-  transfers: { fromId: "bank", fromName: "Maybank", toId: "tng", toName: "TNG", amount: 50, note: "top up", dateISO: "2026-10-31", bankKey: "x", createdAt: time, updatedAt: time },
+  transfers: { fromId: "bank", fromName: "Maybank", toId: "tng", toName: "TNG", amount: 50, note: "top up", dateISO: "2026-10-31", fromKey: "261031x", toKey: "261031y", createdAt: time, updatedAt: time },
   members: { name: "Mei", code: "ABCDEFGHJK", joinedAt: time },
   books: { name: "Low", code: "ABCDEFGHJK", joinedAt: time },
 };

@@ -2,18 +2,20 @@
 // for Excel. Everything is read on this device; the file goes nowhere. PDFs are read by pdf.js
 // (vendor/, by Mozilla), which is only loaded when there is one.
 import { roundMoney } from "../utils.js?v=14";
-import { readCsv } from "./statement.js?v=1";
+import { readCsv } from "./statement-rows.js?v=1";
 
 // Not in sw.js: together they are larger than the whole app, and most people never need them.
 // Once loaded, they are there offline too.
 const PDF_JS = new URL("../vendor/pdf.js?v=1", import.meta.url).href;
 const PDF_WORKER = new URL("../vendor/pdf.worker.js?v=1", import.meta.url).href;
+// What the characters of Chinese fonts are that aren't in the file itself.
+const PDF_CHARACTERS = new URL("../vendor/cmaps/", import.meta.url).href;
 
 const fail = (code, cause) => Object.assign(new Error(code, { cause }), { code });
 
 /**
- * What is in the file: { rows } with the texts of a table, or { pages } with those of a PDF, each
- * piece as { text, x, y, width, size }. `askPassword(again)` resolves to the password of a locked
+ * What is in the file: { sheets } with the rows of texts in each table, or { pages } with those of
+ * a PDF, each piece as { text, x, y, width, size }. `askPassword(again)` resolves to the password of a locked
  * PDF (`again`: the last one wasn't right) or to null to give up; then this returns null.
  * `onPage(n, of)` is called before each page; an error from it stops the reading.
  *
@@ -26,23 +28,28 @@ export async function openStatement(file, { askPassword, onPage = () => {} }) {
   if (kind === "pdf") return readPdf(bytes, { askPassword, onPage });
   if (kind === "old-excel" || kind === "picture") throw fail(kind);
   try {
-    if (kind === "excel") return { rows: await rowsOfWorkbook(bytes) };
+    if (kind === "excel") return { sheets: await sheetsOfWorkbook(bytes) };
     const text = textOf(bytes);
-    return { rows: kind === "page" ? rowsOfPage(text) : readCsv(text) };
+    return { sheets: kind === "excel-xml" ? sheetsOfXml(text) : [kind === "page" ? rowsOfPage(text) : readCsv(text)] };
   } catch (err) {
     throw fail("broken", err);
   }
 }
 
-/** What a file is, told by how it starts: "pdf", "excel", "old-excel", "picture", "page" (HTML, which some banks name .xls) or "text". */
+/**
+ * What a file is, told by how it starts: "pdf", "excel", "old-excel", "picture", or as some banks
+ * make an .xls: "excel-xml" and "page" (HTML). Else "text".
+ */
 export function kindOf(bytes) {
-  const start = String.fromCharCode(...bytes.subarray(0, 1024));
+  const start = String.fromCharCode(...bytes.subarray(0, 1024)).replaceAll("\0", "");
   if (start.includes("%PDF-")) return "pdf";
   if (start.startsWith("PK\x03\x04")) return "excel";
   if (start.startsWith("\xd0\xcf\x11\xe0")) return "old-excel";
-  if (/^(\xff\xd8\xff|\x89PNG|GIF8|RIFF....WEBP|....ftyp)/s.test(start)) return "picture";
-  return /<(!doctype|html|table|body|meta)\b/i.test(start.replaceAll("\0", "")) ? "page" : "text";
+  if (PICTURE.test(String.fromCharCode(...bytes.subarray(0, 16)))) return "picture";
+  if (/<(\w+:)?Workbook\b/.test(start) && start.includes("office:spreadsheet")) return "excel-xml";
+  return /<(!doctype|html|table|body|meta)\b/i.test(start) ? "page" : "text";
 }
+const PICTURE = /^(\xff\xd8\xff|\x89PNG|GIF8|RIFF....WEBP|....ftyp)/s;
 
 /** The text of a file, however it was saved: as Unicode, in Chinese (GB 18030) or as Windows does. */
 export function textOf(bytes) {
@@ -53,8 +60,11 @@ export function textOf(bytes) {
       return null;
     }
   };
-  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
-  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
+  // UTF-16 starts with a mark. If that is missing, every other byte of Latin text is zero.
+  const start = bytes.subarray(0, 200);
+  const zeros = (odd) => start.filter((byte, i) => !byte && i % 2 === odd).length * 4 > start.length;
+  if ((bytes[0] === 0xff && bytes[1] === 0xfe) || zeros(1)) return new TextDecoder("utf-16le").decode(bytes);
+  if ((bytes[0] === 0xfe && bytes[1] === 0xff) || zeros(0)) return new TextDecoder("utf-16be").decode(bytes);
   const chinese = () => {
     const text = read("gb18030");
     return text && /[\u4e00-\u9fff]{2}/.test(text) ? text : null;
@@ -62,20 +72,56 @@ export function textOf(bytes) {
   return read("utf-8") ?? chinese() ?? new TextDecoder("windows-1252").decode(bytes);
 }
 
-/** The rows of the tables in a web page. */
+/** The rows of the tables in a web page. What goes over several rows (one date for a day's payments) is in each. */
 function rowsOfPage(html) {
   const page = new DOMParser().parseFromString(html, "text/html");
-  return [...page.querySelectorAll("tr")].filter((row) => !row.querySelector("tr"))
-    .map((row) => [...row.cells].flatMap((cell) => [cell.textContent, ...Array(Math.max(0, Math.min(cell.colSpan, 50) - 1)).fill("")]));
+  for (const end of page.querySelectorAll("br, p, div, li")) end.after(" ");
+  let over = []; // for each column, what is still to come in it from the rows above: { text, rows }
+  let table = null;
+  return [...page.querySelectorAll("tr")].filter((row) => !row.querySelector("tr")).map((row) => {
+    if (row.closest("table") !== table) [table, over] = [row.closest("table"), []];
+    const cells = [];
+    const above = () => { while (over[cells.length]?.rows > 0) cells.push((over[cells.length].rows--, over[cells.length].text)); };
+    for (const cell of row.cells) {
+      above();
+      for (let n = 0; n < Math.min(cell.colSpan, 50); n++) {
+        const text = n ? "" : cell.textContent;
+        over[cells.length] = { text, rows: cell.rowSpan - 1 };
+        cells.push(text);
+      }
+    }
+    above();
+    return cells;
+  });
 }
 
 // ── Excel (.xlsx): a zip file of XML ────────────────────────────────────────
 
-/** The rows of the longest sheet, days as 2026-10-31. */
-async function rowsOfWorkbook(bytes) {
+const xmlOf = (text) => new DOMParser().parseFromString(text, "text/xml");
+const all = (node, name) => [...node.getElementsByTagNameNS("*", name)];
+
+/** The rows of the sheets in what Excel 2003 called an XML Spreadsheet, days as 2026-10-31. */
+function sheetsOfXml(text) {
+  const attribute = (node, name) => [...node.attributes].find((a) => a.localName === name)?.value;
+  return all(xmlOf(text), "Worksheet").map((sheet) => all(sheet, "Row").map((row) => {
+    const cells = [];
+    for (const cell of all(row, "Cell")) {
+      const at = Number(attribute(cell, "Index")) - 1;
+      const data = all(cell, "Data")[0];
+      const said = data?.textContent ?? "";
+      const [place, across] = [at >= 0 ? at : cells.length, Number(attribute(cell, "MergeAcross")) || 0];
+      if (place + across > 500) continue;
+      cells[place] = data && attribute(data, "Type") === "DateTime" ? said.slice(0, 10) : said;
+      for (let n = 1; n <= across; n++) cells[place + n] = "";
+    }
+    return Array.from(cells, (said) => said ?? "");
+  }));
+}
+
+/** The rows of each sheet, days as 2026-10-31. */
+async function sheetsOfWorkbook(bytes) {
   const files = filesOfZip(bytes);
-  const xml = async (name) => new DOMParser().parseFromString(files.has(name) ? await files.get(name)() : "<none/>", "text/xml");
-  const all = (node, name) => [...node.getElementsByTagNameNS("*", name)];
+  const xml = async (name) => xmlOf(files.has(name) ? await files.get(name)() : "<none/>");
   const textIn = (node) => all(node, "t").filter((t) => t.parentNode.localName !== "rPh").map((t) => t.textContent).join(""); // not how it is pronounced
 
   const texts = all(await xml("xl/sharedStrings.xml"), "si").map(textIn);
@@ -96,20 +142,19 @@ async function rowsOfWorkbook(bytes) {
   };
   const columnOf = (place) => [...(/^[A-Z]+/.exec(place ?? "") ?? [""])[0]].reduce((n, letter) => n * 26 + letter.charCodeAt(0) - 64, 0) - 1;
 
-  let longest = [];
-  for (const name of files.keys()) {
-    if (!/^xl\/worksheets\/[^/]+\.xml$/.test(name)) continue;
-    const rows = all(await xml(name), "row").map((row) => {
+  const sheets = [];
+  const names = [...files.keys()].filter((name) => /^xl\/worksheets\/[^/]+\.xml$/.test(name));
+  for (const name of names.sort((a, b) => a.localeCompare(b, "en", { numeric: true }))) {
+    sheets.push(all(await xml(name), "row").map((row) => {
       const cells = [];
       for (const cell of all(row, "c")) {
         const at = columnOf(cell.getAttribute("r"));
         cells[at < 0 ? cells.length : at] = valueOf(cell);
       }
       return Array.from(cells, (text) => text ?? "");
-    });
-    if (rows.length > longest.length) longest = rows;
+    }));
   }
-  return longest;
+  return sheets;
 }
 
 /** The files in a zip file: their name → a function that reads their text. */
@@ -136,7 +181,7 @@ function filesOfZip(bytes) {
 async function readPdf(bytes, { askPassword, onPage }) {
   const pdfjs = await import(PDF_JS).catch((err) => { throw fail("no-reader", err); });
   pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER;
-  const task = pdfjs.getDocument({ data: bytes, isEvalSupported: false, disableFontFace: true, verbosity: 0 });
+  const task = pdfjs.getDocument({ data: bytes, cMapUrl: PDF_CHARACTERS, cMapPacked: true, isEvalSupported: false, disableFontFace: true, verbosity: 0 });
   let gaveUp = false;
   task.onPassword = async (answer, reason) => {
     const password = await askPassword(reason === pdfjs.PasswordResponses.INCORRECT_PASSWORD);

@@ -147,7 +147,8 @@ export function parseBackup(raw, { today, newId, into, me }) {
   // From before there were wallets: nothing about them is said.
   const inWallet = (r) => (r.walletId == null ? {} : { walletId: walletRef(r.walletId) });
   // Which row of a bank's statement it was: keysOf() in js/statement-records.js.
-  const fromBank = (r) => (typeof r.bankKey === "string" && /^[a-z0-9]{1,13}$/.test(r.bankKey) ? { bankKey: r.bankKey } : {});
+  const isKey = (key) => typeof key === "string" && /^\d{6}[a-z0-9]{1,11}$/.test(key);
+  const rowKeys = (r, ...names) => Object.fromEntries(names.filter((name) => isKey(r[name])).map((name) => [name, r[name]]));
 
   const wallets = [];
   for (const w of list(raw.wallets)) {
@@ -176,7 +177,7 @@ export function parseBackup(raw, { today, newId, into, me }) {
       amount,
       note: text(x.note, 500),
       dateISO: isoDate(x.dateISO) || today,
-      ...fromBank(x),
+      ...rowKeys(x, "fromKey", "toKey"),
     }));
   }
 
@@ -210,7 +211,7 @@ export function parseBackup(raw, { today, newId, into, me }) {
       tags: tags(t.tags),
       dateISO: isoDate(t.dateISO) || today,
       ...inWallet(t),
-      ...fromBank(t),
+      ...rowKeys(t, "bankKey", "matchKey"),
       ...addedBy(t),
     });
     if (isId(t.recurringRuleId)) rec.data.recurringRuleId = t.recurringRuleId;

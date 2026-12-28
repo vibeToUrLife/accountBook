@@ -677,6 +677,7 @@ export const zh = {
   "Saved {amount} · {category}": "已记录 {amount} · {category}",
   "Saved {amount} · {category} · {date}": "已记录 {amount} · {category} · {date}",
   "Saved {n} records.": "已记录 {n} 笔。",
+  "Saved.": "已保存。",
   "No transactions found for {month}": "{month} 没有记录",
   "Pick a month first.": "请先选择月份。",
   "Report {month}": "{month} 报表",

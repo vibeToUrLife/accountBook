@@ -2,7 +2,7 @@
 // file. What is recorded already is left out, the others get the category they most likely have,
 // and nothing is saved before the button at the end. Loaded by app.js when a file is picked.
 import { t, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { dateFromISO, readSetting, saveSetting } from "../../utils.js?v=14";
+import { dateFromISO, doubleTapGuard, readSetting, saveSetting } from "../../utils.js?v=14";
 import { asChoice, fillChoice } from "../choice.js?v=1";
 import { balancesOf, startingWith } from "../wallets.js?v=1";
 import { openStatement } from "../statement-file.js?v=1";
@@ -36,6 +36,7 @@ export function createImport(ctx, { newCategory }) {
   let part = null;
   let seen = {}; // the lists that this was worked out with
   let asked = false; // "Add" was tapped while some had no category
+  const addedTwice = doubleTapGuard(); // the next account has its button at the same place
 
   const walletOf = (id) => ctx.wallets.find((w) => w.id === id);
   const toAdd = () => part.rows.filter((row) => row.on);
@@ -143,13 +144,16 @@ export function createImport(ctx, { newCategory }) {
   function start() {
     if (!HERE.every(arrived)) return say(stillLoading());
     // Each account goes into its own wallet. Without wallets there is one list.
+    const rowsOf = (n) => found.rows.filter((row) => !ctx.wallets.length || row.account === n);
     const accounts = ctx.wallets.length ? [...new Set(found.rows.map((row) => row.account))] : [0];
+    // The wallet it was opened from is that of the account with the most in it.
+    const main = walletOf(wanted) ? accounts.reduce((a, b) => (rowsOf(b).length > rowsOf(a).length ? b : a)) : null;
     for (const n of accounts) {
-      const free = ctx.wallets.filter((w) => !parts.some((other) => other.walletId === w.id));
+      const free = ctx.wallets.filter((w) => w.id !== wanted && !parts.some((other) => other.walletId === w.id));
       parts.push({
         n,
-        rows: found.rows.filter((row) => accounts.length < 2 || row.account === n).map((row) => ({ ...row, pick: "", by: "", on: true, ticked: false })),
-        walletId: walletOf(n ? "" : wanted)?.id ?? walletOfStatement({ head: `${found.head} ${file.name}` }, { wallets: free, last: readSetting(LAST_WALLET_KEY) }),
+        rows: rowsOf(n).map((row) => ({ ...row, pick: "", by: "", on: true, ticked: false })),
+        walletId: n === main ? wanted : walletOfStatement({ head: `${found.heads[n]} ${file.name}` }, { wallets: free, last: readSetting(LAST_WALLET_KEY) }),
       });
     }
     show(parts[0]);
@@ -168,19 +172,21 @@ export function createImport(ctx, { newCategory }) {
     const { transactions, categories, wallets, transfers } = ctx;
     seen = { transactions, categories, wallets, transfers };
     const keys = keysOf(rows);
-    const there = alreadyThere(rows, { keys, transactions, transfers, walletId });
-    const within = wallets.length ? new Set() : movedWithin(rows);
     const learned = learnFrom(transactions, categories);
+    const guesses = new Map(rows.map((row) => {
+      const other = otherWallet(row, { walletId, wallets, transfers });
+      const category = other ? null : categoryFor(row, { categories, learned });
+      return [row, other ? `w:${other}` : category ? `c:${category}` : ""];
+    }));
+    const guessOf = (row) => guesses.get(row);
+    const there = alreadyThere(rows, { keys, transactions, transfers, wallets, walletId, guessOf });
+    const within = wallets.length ? new Set() : movedWithin(rows);
     const isThere = (pick) => (pick.startsWith("w:") ? walletId && pick.slice(2) !== walletId && walletOf(pick.slice(2)) : categories.some((c) => c.id === pick.slice(2)));
     rows.forEach((row, i) => {
       row.key = keys[i];
       row.there = there.get(i) ?? (within.has(i) ? {} : null);
       if (!row.ticked) row.on = !row.there;
-      if (!row.by || !isThere(row.pick)) {
-        const other = otherWallet(row, { walletId, wallets, transfers });
-        const category = other ? null : categoryFor(row, { categories, learned });
-        Object.assign(row, { by: "", pick: other ? `w:${other}` : category ? `c:${category}` : "" });
-      }
+      if (!row.by || !isThere(row.pick)) Object.assign(row, { by: "", pick: guessOf(row) });
       // A row stays where it is listed when it gets its category.
       if (row.there) row.group = "there";
       else if (!row.group || row.group === "there") row.group = row.pick ? "ready" : "open";
@@ -321,9 +327,8 @@ export function createImport(ctx, { newCategory }) {
     }
     const [n, left] = [toAdd().length, unknown().length];
     if (byId("importLeft")) byId("importLeft").textContent = left ? t("{n} left", { n: left }) : "";
-    const moved = made().moved.length;
-    byId("importAddBtn").textContent = n || !moved ? t("Add {n} records", { n }) : t("Save");
-    byId("importAddBtn").disabled = !n && !moved;
+    const moved = made().changes.filter(({ moves }) => moves).length;
+    byId("importAddBtn").textContent = n ? t("Add {n} records", { n }) : moved ? t("Save") : t("Done");
     if (byId("importMoved")) showMessage(byId("importMoved"), () => (moved ? t("{n} of these get the wallet {wallet}, where the statement is from.", { n: moved, wallet: walletName(part) }) : ""));
     showMessage(byId("importError"), asked && left ? () => t("{n} have no category yet. Pick one, or take the tick away.", { n: left }) : undefined);
     showBalance();
@@ -336,12 +341,12 @@ export function createImport(ctx, { newCategory }) {
    * statement `says`, and the `start` it needs for that (see startingWith()). Null if that can't
    * be told.
    */
-  function compared({ records, transfers, moved }) {
+  function compared({ records, transfers, changes }) {
     const wallet = walletOf(part.walletId);
     if (!wallet || !found.closing || found.closing.dateISO < (wallet.since || "")) return null;
-    const is = new Set(moved);
-    const transactions = ctx.transactions.map((tx) => (is.has(tx) ? { ...tx, walletId: wallet.id } : tx));
-    const data = { transactions: [...transactions, ...records], transfers: [...ctx.transfers, ...transfers], today: found.closing.dateISO };
+    const set = new Map(changes.map((change) => [change.item, change.set]));
+    const changed = (list) => list.map((item) => (set.has(item) ? { ...item, ...set.get(item) } : item));
+    const data = { transactions: [...changed(ctx.transactions), ...records], transfers: [...changed(ctx.transfers), ...transfers], today: found.closing.dateISO };
     const says = found.closing.amount;
     return { wallet, says, would: balancesOf([wallet], data).get(wallet.id), start: startingWith(says, wallet.id, data) };
   }
@@ -361,21 +366,38 @@ export function createImport(ctx, { newCategory }) {
 
   // ── Adding them ───────────────────────────────────────────────────────────
 
-  /** What the ticked rows become, and the records of the others that were `moved` here from no wallet or another one. */
+  const nameOf = (id) => walletName({ walletId: id });
+
+  /**
+   * What the ticked rows become, and the `changes` to what is there already, [{ item, list, set,
+   * moves }]: it is remembered which row it is, so that it isn't taken for another one, too. If
+   * it `moves`, it was in no wallet or in another one, and comes into this one.
+   */
   function made() {
     const { walletId } = part;
-    const [records, transfers] = [[], []];
-    const moved = part.rows.filter((row) => walletId && !row.on && row.there?.tx && row.there.tx.walletId !== walletId).map((row) => row.there.tx);
-    for (const { pick, type, amount, dateISO, text: note, key: bankKey } of toAdd()) {
+    const [records, transfers, changes] = [[], [], []];
+    for (const { pick, type, amount, dateISO, text: note, key } of toAdd()) {
       const id = pick.slice(2);
       if (pick.startsWith("w:")) {
         const [fromId, toId] = type === "expense" ? [walletId, id] : [id, walletId];
-        transfers.push({ fromId, fromName: walletName({ walletId: fromId }), toId, toName: walletName({ walletId: toId }), amount, dateISO, note, bankKey });
+        transfers.push({ fromId, fromName: nameOf(fromId), toId, toName: nameOf(toId), amount, dateISO, note, [type === "expense" ? "fromKey" : "toKey"]: key });
       } else {
-        records.push({ ...recordOf({ categoryId: id, type, amount, note, dateISO, walletId: ctx.wallets.length ? walletId : undefined }), bankKey });
+        records.push({ ...recordOf({ categoryId: id, type, amount, note, dateISO, walletId: ctx.wallets.length ? walletId : undefined }), bankKey: key });
       }
     }
-    return { records, transfers, moved };
+    for (const { on, there, type, key } of part.rows) {
+      const { tx, transfer } = (!on && there) || {};
+      const item = tx ?? transfer;
+      if (!item) continue;
+      const [end, other] = type === "expense" ? ["from", "to"] : ["to", "from"];
+      const moves = !!walletId && (tx ? tx.walletId !== walletId : ![transfer[`${end}Id`], transfer[`${other}Id`]].includes(walletId));
+      const set = {
+        ...(moves && (tx ? { walletId } : { [`${end}Id`]: walletId, [`${end}Name`]: nameOf(walletId) })),
+        ...(tx ? !tx.bankKey && !tx.matchKey && { matchKey: key } : !transfer[`${end}Key`] && { [`${end}Key`]: key }),
+      };
+      if (Object.keys(set).length) changes.push({ item, list: tx ? "transactions" : "transfers", set, moves });
+    }
+    return { records, transfers, changes };
   }
 
   function add() {
@@ -387,32 +409,38 @@ export function createImport(ctx, { newCategory }) {
       body.querySelector(`[data-row="${part.rows.indexOf(missing)}"]`)?.scrollIntoView({ block: "center" });
       return;
     }
-    const { transactions, transfers, wallets } = userCollections(ctx.uid);
+    if (addedTwice(turn)) return;
+    const lists = userCollections(ctx.uid);
     const all = made();
-    const { walletId } = part;
+    const { changes } = all;
     const change = byId("importSetBalance")?.checked ? compared(all) : null;
-    const refs = addItems([...all.records.map((data) => ({ list: transactions, data })), ...all.transfers.map((data) => ({ list: transfers, data }))]);
-    const setStart = ({ opening, since }) => saveInBackground(updateDoc(doc(wallets, change.wallet.id), { opening, since, updatedAt: serverTimestamp() }));
-    const setWallets = (idOf) => {
-      for (let i = 0; i < all.moved.length; i += 200) {
+    const refs = addItems([...all.records.map((data) => ({ list: lists.transactions, data })), ...all.transfers.map((data) => ({ list: lists.transfers, data }))]);
+    const setStart = ({ opening, since }) => saveInBackground(updateDoc(doc(lists.wallets, change.wallet.id), { opening, since, updatedAt: serverTimestamp() }));
+    const setAll = (valueOf) => {
+      for (let i = 0; i < changes.length; i += 200) {
         const writes = batch();
-        for (const tx of all.moved.slice(i, i + 200)) writes.update(doc(transactions, tx.id), { walletId: idOf(tx), updatedAt: serverTimestamp() });
+        for (const { item, list, set } of changes.slice(i, i + 200)) {
+          const values = Object.fromEntries(Object.keys(set).map((key) => [key, valueOf(item, set, key)]));
+          writes.update(doc(lists[list], item.id), { ...values, updatedAt: serverTimestamp() });
+        }
         saveInBackground(writes.commit());
       }
     };
     if (change) setStart(change.start);
-    setWallets(() => walletId);
-    saveSetting(LAST_WALLET_KEY, walletId);
+    setAll((_, set, key) => set[key]);
+    saveSetting(LAST_WALLET_KEY, part.walletId);
 
     parts = parts.filter((one) => one !== part);
     if (parts.length) show(parts[0]);
     else close();
+    const n = refs.length || changes.filter(({ moves }) => moves).length;
+    if (!n && !change) return;
     showUndoToast({
-      message: t("Saved {n} records.", { n: refs.length || all.moved.length }),
+      message: n ? t("Saved {n} records.", { n }) : t("Saved."),
       onUndo: () => {
         for (let i = 0; i < refs.length; i += 200) saveInBackground(deletion(...refs.slice(i, i + 200)).commit());
         if (change) setStart(change.wallet);
-        setWallets((tx) => tx.walletId ?? deleteField());
+        setAll((item, _, key) => item[key] ?? deleteField());
       },
     });
   }
@@ -440,6 +468,7 @@ export function createImport(ctx, { newCategory }) {
     if (target.name === "importAccount") return show(parts.find(({ n }) => String(n) === target.value));
     if (target.name === "importWallet") {
       part.walletId = target.value;
+      for (const row of part.rows) if (!row.by) row.group = ""; // what is a guess is listed anew
       guess();
       return draw();
     }

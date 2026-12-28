@@ -17,13 +17,16 @@ const padded = (password) => Buffer.concat([Buffer.from(password, "latin1"), PAD
 
 /**
  * A PDF. Each page is a list of lines [y from the top, [x, text], …]; a text that starts with
- * ">" ends at x, as amounts do. With a `password` it opens only with that.
+ * ">" ends at x, as amounts do. With a `password` it opens only with that. Chinese is written
+ * with a font that isn't in the file, as banks do that count on Adobe's.
  */
 export function pdfOf(pages, password) {
   // Courier: every letter is 0.6 of the size wide.
   const content = (lines) => lines.flatMap(([y, ...texts]) => texts.map(([x, said]) => {
     const text = said.replace(/^>/, "");
-    return `BT /F1 8 Tf ${said === text ? x : x - text.length * 4.8} ${842 - y} Td (${text.replace(/[\\()]/g, "\\$&")}) Tj ET`;
+    const at = `${said === text ? x : x - text.length * 4.8} ${842 - y} Td`;
+    if (/[\u3400-\u9fff]/.test(text)) return `BT /F2 8 Tf ${at} <${[...text].map((c) => c.charCodeAt(0).toString(16).padStart(4, "0")).join("")}> Tj ET`;
+    return `BT /F1 8 Tf ${at} (${text.replace(/[\\()]/g, "\\$&")}) Tj ET`;
   })).join("\n");
 
   const id = md5(Buffer.from("test"));
@@ -31,10 +34,11 @@ export function pdfOf(pages, password) {
   const key = md5(padded(password ?? ""), owner, Buffer.from([0xfc, 0xff, 0xff, 0xff]), id).subarray(0, 5);
   const locked = (n, data) => (password == null ? data : rc4(md5(key, Buffer.from([n & 255, n >> 8, 0, 0, 0])).subarray(0, 10), data));
 
-  const objects = [`<< /Type /Catalog /Pages 2 0 R >>`, `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] >>`, `<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>`];
+  const chinese = `<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 2 >> /DW 1000 /FontDescriptor << /Type /FontDescriptor /FontName /STSong-Light /Flags 6 /FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 880 /StemV 93 >> >>] >>`;
+  const objects = [`<< /Type /Catalog /Pages 2 0 R >>`, `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${5 + i * 2} 0 R`).join(" ")}] >>`, `<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>`, chinese];
   pages.forEach((lines, i) => {
-    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
-    const stream = locked(5 + i * 2, Buffer.from(content(lines), "latin1"));
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`);
+    const stream = locked(6 + i * 2, Buffer.from(content(lines), "latin1"));
     objects.push(Buffer.concat([Buffer.from(`<< /Length ${stream.length} >>\nstream\n`), stream, Buffer.from("\nendstream")]));
   });
   const hex = (data) => `<${data.toString("hex")}>`;
@@ -83,10 +87,10 @@ function zipOf(files) {
 }
 
 /**
- * A workbook as Excel saves it, with `rows` in its second sheet. A Date becomes a day, a number a
- * number, and a text one of the shared ones.
+ * A workbook as Excel saves it: a sheet that says "Summary", and one for each list of `rows`. A
+ * Date becomes a day, a number a number, and a text one of the shared ones.
  */
-export function xlsxOf(rows) {
+export function xlsxOf(...tables) {
   const texts = [];
   const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
   const cell = (value, r, c) => {
@@ -98,13 +102,12 @@ export function xlsxOf(rows) {
     return `<c ${place} t="s"><v>${texts.indexOf(value)}</v></c>`;
   };
   const sheet = (list) => `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${list.map((cells, r) => `<row r="${r + 1}">${cells.map((value, c) => cell(value, r, c)).join("")}</row>`).join("")}</sheetData></worksheet>`;
-  const sheets = [sheet([["Summary"]]), sheet(rows)];
+  const sheets = [[["Summary"]], ...tables].map(sheet);
   return zipOf({
     "[Content_Types].xml": `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>`,
     "xl/workbook.xml": `<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><workbookPr/></workbook>`,
     "xl/styles.xml": `<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/><numFmt numFmtId="165" formatCode="&quot;RM &quot;#,##0.00;[Red]-#,##0.00"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>`,
     "xl/sharedStrings.xml": `<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${texts.map((text) => `<si><t>${escape(text)}</t></si>`).join("")}</sst>`,
-    "xl/worksheets/sheet1.xml": sheets[0],
-    "xl/worksheets/sheet2.xml": sheets[1],
+    ...Object.fromEntries(sheets.map((xml, n) => [`xl/worksheets/sheet${n + 1}.xml`, xml])),
   });
 }
