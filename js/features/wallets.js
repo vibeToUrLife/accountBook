@@ -266,6 +266,7 @@ export function createWallets(ctx, { recordList }) {
     const ref = addItem(userCollections(ctx.uid).transfers, values);
     if (toast) showUndoToast({
       message: t("Moved {amount}: {from} → {to}", { amount: money(amount), from: values.fromName, to: values.toName }),
+      adds: [ref],
       onUndo: () => saveInBackground(deletion(ref).commit()),
     });
     return { ref, values };
@@ -332,7 +333,10 @@ export function createWallets(ctx, { recordList }) {
         const name = (id) => nameOf(id) || (id === moving.fromId ? moving.fromName : moving.toName) || "";
         Object.assign(patch, { fromId: from, fromName: name(from), toId: to, toName: name(to) });
       }
-      if (Object.keys(patch).length) saveInBackground(updateDoc(doc(userCollections(ctx.uid).transfers, moving.id), { ...patch, updatedAt: serverTimestamp() }));
+      if (Object.keys(patch).length) {
+        saveInBackground(updateDoc(doc(userCollections(ctx.uid).transfers, moving.id), { ...patch, updatedAt: serverTimestamp() }));
+        ctx.keepChanged(moving.id);
+      }
     } else {
       addTransfer({ ...values, from: [from], to: [to] });
     }

@@ -37,7 +37,7 @@ export function createOverview(ctx, { budgets, wallets, recordRow, renderUpcomin
     </div>`;
   }
 
-  /** Budgets that are nearly used up or over, then the monthly ones that are heading there. */
+  /** Budgets that are nearly used up or over, then the other monthly ones that are heading there. */
   function alertsHtml(now) {
     const current = budgets.currentBudgets();
     const rows = current.filter((b) => b.pct >= 80).map((b) => {
@@ -45,7 +45,7 @@ export function createOverview(ctx, { budgets, wallets, recordRow, renderUpcomin
       return { id: b.category.id, level, iconName: LEVEL_ICONS[level], name: budgets.budgetName(b), text, detail: `${money(b.used)} / ${money(b.budget)}` };
     });
     for (const b of current) {
-      if (b.unit !== "month" || b.pct >= 100) continue;
+      if (b.unit !== "month" || b.pct >= 80) continue;
       const totals = forecastMonth(b.records, dateObjToISO(now));
       const projected = totals[totals.length - 1];
       if (projected <= b.budget) continue;

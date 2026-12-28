@@ -83,8 +83,9 @@ export function createTemplates(ctx) {
     els.txCategory.value = hasCategory ? t.categoryId : "";
     showFormError(() => (hasCategory ? "" : tr("This template's category was deleted. Pick a category.")));
     els.txType.value = type;
-    els.txAmount._bankPrefill(t.amount || 0);
-    els.txNote.value = t.note || "";
+    // What it doesn't say stays as it was typed.
+    if (t.amount) els.txAmount._bankPrefill(t.amount);
+    if (t.note) els.txNote.value = t.note;
     els.txDate.value = dateISO;
     ctx.txWallet.pick(walletId);
     ctx.checkForm();

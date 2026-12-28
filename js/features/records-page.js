@@ -1,9 +1,9 @@
 // The Records page: every record, searched and filtered, as a list by day; and the same
 // records as a CSV file.
 import { t } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { csvCell, debounce, roundMoney, searchable } from "../../utils.js?v=14";
+import { csvCell, debounce, roundMoney } from "../../utils.js?v=14";
 import { sumUp } from "../totals.js?v=5";
-import { amountMatches } from "./record-list.js?v=1";
+import { isTagged, searcher } from "./record-list.js?v=1";
 
 const NO_WALLET = "-"; // in the filter
 
@@ -21,12 +21,12 @@ export function createRecordsPage(ctx, { recordList }) {
     return [
       (from || to) && `${from || "…"} → ${to || "…"}`,
       type && (type === "expense" ? t("Expense") : t("Revenue")),
-      category && ctx.categories.find((c) => c.id === category)?.name,
+      category,
       wallet && (wallet === NO_WALLET ? t("No wallet") : ctx.walletName({ walletId: wallet })),
       person && ctx.people().find((p) => p.id === person)?.name,
       min && `≥ ${min}`,
       max && `≤ ${max}`,
-      tag.trim() && `#${tag.trim()}`,
+      tag.trim() && `#${tag.trim().replace(/^#\s*/, "")}`,
     ].filter(Boolean);
   }
 
@@ -37,17 +37,14 @@ export function createRecordsPage(ctx, { recordList }) {
   function listed() {
     const { from, to, type, category, wallet, person, min, max, tag } = Object.fromEntries(new FormData(filters));
     const inWallet = (tx) => (wallet === NO_WALLET ? !ctx.walletName(tx) : tx.walletId === wallet);
-    const term = searchable(search.value);
-    const tagTerm = searchable(tag);
+    const isFound = searcher(search.value, ctx.currencySymbol);
     const least = min === "" ? -Infinity : Number(min);
     const most = max === "" ? Infinity : Number(max);
     const day = (tx) => tx.dateISO || "";
     return ctx.transactions.filter((tx) =>
       (!from || day(tx) >= from) && (!to || day(tx) <= to) &&
-      (!type || tx.type === type) && (!category || tx.categoryId === category) && (!wallet || inWallet(tx)) && (!person || addedBy(tx) === person) &&
-      tx.amount >= least && tx.amount <= most &&
-      (!tagTerm || [tx.tags].flat().some((x) => searchable(x).includes(tagTerm))) &&
-      (!term || [tx.note, categoryLabel(tx), tx.tags].flat().some((text) => searchable(text).includes(term)) || amountMatches(tx.amount, term, ctx.currencySymbol))
+      (!type || tx.type === type) && (!category || categoryLabel(tx) === category) && (!wallet || inWallet(tx)) && (!person || addedBy(tx) === person) &&
+      tx.amount >= least && tx.amount <= most && (!tag.trim() || isTagged(tx, tag)) && isFound(tx, categoryLabel(tx))
     ).sort((a, b) => (day(a) < day(b) ? 1 : day(a) > day(b) ? -1 : 0));
   }
 
@@ -83,7 +80,9 @@ export function createRecordsPage(ctx, { recordList }) {
       field(name).replaceChildren(new Option(t("All"), ""), ...options);
       if (options.some((o) => o.value === chosen)) field(name).value = chosen;
     };
-    fill("category", ctx.categories.map((c) => new Option(c.name, c.id)));
+    // By name, as the Statistics add them up: two may share one, and records of a deleted category keep its.
+    const names = new Set([...ctx.categories, ...ctx.transactions.map((tx) => ({ name: categoryLabel(tx) }))].map((c) => c.name));
+    fill("category", [...names].map((name) => new Option(name, name)));
     document.getElementById("walletFilter").hidden = !ctx.wallets.length;
     fill("wallet", ctx.wallets.length ? [...ctx.wallets.map((w) => new Option(w.name, w.id)), new Option(t("No wallet"), NO_WALLET)] : []);
     const people = ctx.people();

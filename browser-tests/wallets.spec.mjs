@@ -370,11 +370,14 @@ app("the assistant: several in one message, what was moved and what is owed", {
   let answer = await say("withdraw 200, reload tng 50, lunch 12 cash");
   check("two transfers and a record", /^3 transaction\(s\) recorded! Transfer · Maybank → Cash · RM200\.00 · 2026-10-31.*Transfer · Maybank → TNG · RM50\.00 · 2026-10-31.*Expense · Food · RM12\.00 · 2026-10-31 · lunch · Cash/.test(answer), answer);
   check("each in its place", (await added(page)).length === 1 && Object.keys(await docs(page, U + "transfers/")).length === 5);
-  await page.locator("#assistantChat .chat-record", { hasText: "Cash · RM200.00" }).locator("button").click(); await settle(page, 250);
-  await page.fill("#transferAmount", "250.00"); await page.click("#transferSubmitBtn"); await settle(page, 250);
-  check("Edit opens the right one", (await all(page, "#assistantChat .chat-record"))[0].includes("Maybank → Cash · RM250.00"), (await all(page, "#assistantChat .chat-record"))[0]);
   await page.click("#undoToast button"); await settle(page, 250);
   check("one Undo for all of them", (await added(page)).length === 0 && Object.keys(await docs(page, U + "transfers/")).length === 3 && (await all(page, "#assistantChat .chat-bot")).at(-1).startsWith("Deleted"), (await all(page, "#assistantChat .chat-bot")).at(-1));
+
+  await say("withdraw 200, lunch 12");
+  await page.locator("#assistantChat .chat-record", { hasText: "Cash · RM200.00" }).last().locator("button").click(); await settle(page, 250);
+  await page.fill("#transferAmount", "250.00"); await page.click("#transferSubmitBtn"); await settle(page, 250);
+  check("Edit opens the right one", (await all(page, "#assistantChat .chat-record")).at(-2).includes("Maybank → Cash · RM250.00"), (await all(page, "#assistantChat .chat-record")).at(-2));
+  check("and the change stays: no Undo of all of them", await page.isHidden("#undoToast"));
 
   answer = await say("how much did i reload tng this month");
   check("moved into TNG", answer === "October 2026 · into TNG RM55.50 moved 2 transfer(s) between wallets", answer);

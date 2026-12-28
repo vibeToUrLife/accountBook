@@ -296,7 +296,7 @@ function contributionFormHtml(goal, state, { escapeHtml }, todayISO) {
       </label>
       <label class="field inline-sm">
         <span>${t("Amount")}</span>
-        <input name="amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required value="${escapeHtml(draft.amount ?? "")}" />
+        <input name="amount" type="number" inputmode="decimal" min="0.01" max="999999999.99" step="0.01" placeholder="0.00" required value="${escapeHtml(draft.amount ?? "")}" />
       </label>
       <label class="field inline-sm">
         <span>${t("Date")}</span>

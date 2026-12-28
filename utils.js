@@ -169,7 +169,8 @@ export function centsText(cents) {
  * whole ringgit.
  */
 export function pastedAmountCents(text) {
-  const found = String(text ?? "").normalize("NFKC").trim().match(/(^\.)?\d[\d.,]*/);
+  const joined = String(text ?? "").normalize("NFKC").trim().replace(/(\d)[ '](?=\d{3}(?!\d))/g, "$1"); // 1 234.50
+  const found = joined.match(/(^\.)?\d[\d.,]*/);
   if (!found) return null;
   const s = found[0].replace(/[.,]+$/, "");
   // The last separator is the decimal one, unless it can only separate thousands:
@@ -242,15 +243,15 @@ export function icon(name, cls = "") {
 
 /**
  * Parse a comma-separated tag string (Chinese commas and semicolons count too) into a
- * clean, de-duplicated array. Lowercases, trims, drops empties, caps at 8 tags of 20
- * chars each.
+ * clean, de-duplicated array: "#Work, car" is work and car. Drops empties, caps at 8 tags
+ * of 20 chars each.
  */
 export function parseTags(value) {
   if (!value) return [];
   const seen = new Set();
   const out = [];
   for (const raw of String(value).split(/[,，、;；]/)) {
-    const t = raw.trim().toLowerCase().slice(0, 20);
+    const t = raw.trim().replace(/^[#＃]+\s*/, "").toLowerCase().slice(0, 20);
     if (t && !seen.has(t)) {
       seen.add(t);
       out.push(t);

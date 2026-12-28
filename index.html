@@ -714,7 +714,7 @@
           <div class="panel panel-list">
             <div class="panel-head">
               <h3 data-i18n><svg class="icon icon-sm" aria-hidden="true"><use href="#i-list"></use></svg>Recent Transactions</h3>
-              <button data-i18n type="button" class="link-btn small" data-open-view="records">All records</button>
+              <button data-i18n id="allRecordsBtn" type="button" class="link-btn small" data-open-view="records">All records</button>
             </div>
             <div id="dashRecentTx"></div>
           </div>
@@ -736,7 +736,7 @@
                 </label>
                 <label class="field inline-sm">
                   <span data-i18n>Target Amount</span>
-                  <input id="goalTarget" type="number" inputmode="decimal" min="1" step="0.01" placeholder="5000" required />
+                  <input id="goalTarget" type="number" inputmode="decimal" min="1" max="999999999.99" step="0.01" placeholder="5000" required />
                 </label>
                 <label class="field inline-sm">
                   <span data-i18n>Deadline</span>
@@ -810,7 +810,7 @@
               <div class="grid-3-budget">
                 <label class="field inline-sm">
                   <span data-i18n>Amount</span>
-                  <input id="recurringAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
+                  <input id="recurringAmount" type="number" inputmode="decimal" min="0.01" max="999999999.99" step="0.01" placeholder="0.00" required />
                 </label>
                 <label class="field inline-sm">
                   <span data-i18n>Note</span>
@@ -863,7 +863,7 @@
               <div class="grid-3-budget">
                 <label class="field inline-sm">
                   <span data-i18n>Amount</span>
-                  <input id="debtAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
+                  <input id="debtAmount" type="number" inputmode="decimal" min="0.01" max="999999999.99" step="0.01" placeholder="0.00" required />
                 </label>
                 <label class="field inline-sm">
                   <span data-i18n>Note</span>
@@ -911,7 +911,7 @@
               <div class="grid-3-budget">
                 <label class="field inline-sm">
                   <span data-i18n>Amount</span>
-                  <input id="subAmount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" required />
+                  <input id="subAmount" type="number" inputmode="decimal" min="0.01" max="999999999.99" step="0.01" placeholder="0.00" required />
                 </label>
                 <label class="field inline-sm">
                   <span data-i18n>Billing Cycle</span>
@@ -1056,7 +1056,7 @@
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-edit"></use></svg>Add Record</h3>
             <p data-i18n class="help-for">Log one expense or one income.</p>
             <ul class="help-steps">
-              <li data-i18n-html>Type the amount, tap a category, add a short note if you like, then tap <strong>Save</strong>. The date is today unless you change it.</li>
+              <li data-i18n-html>Type the amount, tap a category, add a short note if you like, then tap <strong>Save</strong>. The date is today unless you change it; a day you picked stays for ten minutes, to add several.</li>
               <li data-i18n-html>Under <strong>Tags and photos</strong> you can add tags, or photos of the receipt.</li>
               <li data-i18n-html>Enter something often? Tap the star button to save it as a <strong>Quick Template</strong>, then add it with one tap next time.</li>
               <li data-i18n-html>Tap the camera button to <strong>scan a receipt</strong>: the amount is read from the photo and filled in for you.</li>
@@ -1068,7 +1068,7 @@
             <h3 data-i18n><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg>Records</h3>
             <p data-i18n class="help-for">Everything you have recorded, newest first.</p>
             <ul class="help-steps">
-              <li data-i18n>Type in the search box to find records by note, category, tag or amount, for example 12.50.</li>
+              <li data-i18n>Type in the search box to find records by note, category, tag or amount, for example 12.50. #work finds only the tag.</li>
               <li data-i18n-html>Tap <strong>Filter</strong> to narrow by date, expense or revenue, category, wallet, amount or tag. In a shared book, also by who added it.</li>
               <li data-i18n>Tap a record to change it, look at its photos or delete it (you get a few seconds to undo).</li>
               <li data-i18n-html><strong>Export</strong> saves the records currently shown as a CSV file, for Excel or Google Sheets.</li>
@@ -1082,6 +1082,7 @@
               <li data-i18n-html>Tap <strong>Add category</strong> (for example Food) and give it a budget for the month, the year, or with no time limit.</li>
               <li data-i18n>At the top you see what is left of all monthly budgets together, and how much that is a day. Below that, what is left of each one: the bar turns orange at 80% and red when you go over.</li>
               <li data-i18n-html>Tap a budget to see its records. <strong>Edit budget</strong> there changes or deletes it. The arrows go to another month.</li>
+              <li data-i18n>Income recorded in a category, such as a refund, adds to what is left of its budget.</li>
               <li data-i18n>Leave the budget empty if you only want to group records without a limit.</li>
             </ul>
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="budget">Open Budget</button>
@@ -1343,7 +1344,7 @@
 
       <!-- The records of a day, from the calendar in Statistics -->
       <div id="dayDetailModal" class="edit-modal-overlay" hidden>
-        <div class="edit-modal" role="dialog" aria-modal="true" aria-labelledby="dayDetailTitle">
+        <div class="edit-modal records-modal" role="dialog" aria-modal="true" aria-labelledby="dayDetailTitle">
           <div class="edit-modal-header">
             <div>
               <h3 id="dayDetailTitle"></h3>
@@ -1370,7 +1371,7 @@
             <div class="grid-2 two">
               <label class="field">
                 <span data-i18n>Budget</span>
-                <input id="categoryBudget" type="number" inputmode="decimal" placeholder="No limit" min="0" step="0.01" />
+                <input id="categoryBudget" type="number" inputmode="decimal" placeholder="No limit" min="0" max="999999999.99" step="0.01" />
               </label>
               <label class="field">
                 <span data-i18n>Period</span>

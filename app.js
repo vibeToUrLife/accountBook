@@ -304,6 +304,7 @@ const ctx = {
   setAppError,
   friendlyDbError,
   showUndoToast,
+  keepChanged,
   showConfirmToast,
   saveInBackground,
   addItem,
@@ -358,13 +359,18 @@ const { renderRecurringRules, addRecurringRule, deleteRecurringRule, runDueRecur
 const { renderUpcoming } = createUpcoming(ctx);
 const reminders = createReminders(ctx);
 const sharing = createSharing(ctx);
-const { recordRow, recordList } = createRecordList(ctx);
+const { dayName, recordRow, recordList } = createRecordList(ctx);
 const recordsPage = createRecordsPage(ctx, { recordList });
 const budgets = createBudgets(ctx, { recordList });
 const walletsPage = createWallets(ctx, { recordList });
 const statistics = createStatistics(ctx, { recordRow, showRecords });
 const overview = createOverview(ctx, { budgets, wallets: walletsPage, recordRow, renderUpcoming });
-const txCategory = createCategoryPicker(ctx, els.txCategory, { onNew: () => budgets.openForm(null, txCategory.pick) });
+const txCategory = createCategoryPicker(ctx, els.txCategory, {
+  onNew: () => budgets.openForm(null, (id) => {
+    showFormError(); // it may have asked for one
+    txCategory.pick(id);
+  }),
+});
 const editTxCategory = createCategoryPicker(ctx, els.editTxCategory);
 const walletRow = (id, category) => walletsPage.createPicker(document.getElementById(id), () => category && walletsPage.likely(category.value));
 const txWallet = walletRow("txWalletRow", els.txCategory);
@@ -414,8 +420,8 @@ function setAuthStatus(text) {
 // buttons, so it hides with its clock stopped, and comes back when the form closes.
 const UNDO_MS = 5000;
 const FORM_DIALOGS = ["editTxModal", "categoryModal", "walletFormModal", "transferModal", "importModal", "sharingModal", "receiptModal", "receiptViewerModal"];
-let undoToast = null; // { message, onUndo, onExpire, left, since, timer }
-const undoQueue = []; // toasts the app raised by itself, waiting for their turn
+let undoToast = null; // { message, onUndo, onExpire, adds, left, since, timer }
+let undoQueue = []; // toasts the app raised by itself, waiting for their turn
 
 // Closes the Undo toast. Unless the change was just undone, the toast's
 // `onExpire` runs: the change is now final (used to remove a deleted record's
@@ -468,12 +474,19 @@ function undoLastChange() {
 /**
  * Offers Undo for a change just made. `background`: the app made it by itself (recurring
  * records), so it waits its turn instead of taking the place of the Undo the user may be
- * about to tap.
+ * about to tap. `adds`: references of what was added, see keepChanged().
  */
-function showUndoToast({ message, onUndo, onExpire, background = false }) {
-  const toast = { message, onUndo, onExpire };
+function showUndoToast({ message, onUndo, onExpire, adds = [], background = false }) {
+  const toast = { message, onUndo, onExpire, adds };
   if (background && undoToast) undoQueue.push(toast);
   else openUndoToast(toast);
+}
+
+/** Something just added was changed by hand: an Undo that would delete it is no longer offered. */
+function keepChanged(id) {
+  const adds = (toast) => toast?.adds.some((ref) => ref.id === id);
+  undoQueue = undoQueue.filter((toast) => !adds(toast));
+  if (adds(undoToast)) clearUndoToast();
 }
 
 // ─── "Are you sure?" prompt ───
@@ -704,9 +717,18 @@ function fillCategorySelect(select, ...preferredIds) {
   if (chosen) select.value = chosen;
 }
 
-/** The categories to tap on Add Record. */
+/** The categories to tap on Add Record, and in the edit form if it is open. */
 function renderCategoryPicker() {
   if (txCategory.fill({ preferred: [draft.categoryId, lastUsedCategoryId] })) checkForm();
+  if (editedRecord) renderEditCategories();
+}
+
+/** Once its category was deleted, a record can still be edited without moving it to another budget. */
+function renderEditCategories() {
+  const value = editedRecord.categoryId || "";
+  const name = categoryLabel(editedRecord);
+  const gone = !categories.some((c) => c.id === value);
+  editTxCategory.fill({ gone: gone ? { value, text: arrived("categories") ? t("{name} (deleted)", { name }) : name } : undefined });
 }
 
 // The launch screen (index.html) stays up until this says the first screen is
@@ -750,6 +772,7 @@ function openView(name) {
   }
   if (!isWide()) showSidebar(false); // it covers the page there
   window.scrollTo(0, 0);
+  if (name === "record") backToToday();
   drawPage();
 }
 
@@ -817,13 +840,21 @@ function renderLists() {
   renderUpcoming();
 }
 
+let named = {}; // the lists that categoryLabel() has the names from, and `names` by category id
+
 /**
- * The name of an item's category: the one it has now, or, once deleted, the one the item
- * was saved under. (Older versions stored "(Unknown)" itself as a name.)
+ * The name of an item's category: the one it has now, or, once deleted, the one it had when
+ * the last record was added to it. (Older versions stored "(Unknown)" itself as a name.)
  */
 function categoryLabel({ categoryId, categoryName }) {
-  const current = categories.find((c) => c.id === categoryId);
-  return current?.name || (categoryName !== "(Unknown)" && categoryName) || t("(Unknown)");
+  if (named.categories !== categories || named.transactions !== transactions) {
+    const names = new Map();
+    for (const [id, name] of [...categories.map((c) => [c.id, c.name]), ...transactions.map((tx) => [tx.categoryId, tx.categoryName])]) {
+      if (id && name && name !== "(Unknown)" && !names.has(id)) names.set(id, name);
+    }
+    named = { categories, transactions, names };
+  }
+  return named.names.get(categoryId) || (categoryName !== "(Unknown)" && categoryName) || t("(Unknown)");
 }
 
 const LISTEN_AGAIN_MS = 30000;
@@ -1161,9 +1192,12 @@ function saveTransaction({ categoryId, type, amount, note = "", tags = [], dateI
 
   rememberCategory(categoryId);
   walletsPage.used(categoryId, walletId);
+  if (dateISO === els.txDate.value) dayPickedAt = Date.now(); // the day stays for the next one
   if (toast) {
+    const saved = { amount: money(amount), category: [record.categoryName, walletsPage.nameOf(walletId)].filter(Boolean).join(" · "), date: dayName(dateISO, { short: true }) };
     showUndoToast({
-      message: t("Saved {amount} · {category}", { amount: money(amount), category: [record.categoryName, walletsPage.nameOf(walletId)].filter(Boolean).join(" · ") }),
+      message: dateISO === todayISO() ? t("Saved {amount} · {category}", saved) : t("Saved {amount} · {category} · {date}", saved),
+      adds: [ref],
       onUndo: () => {
         undone = true;
         saveInBackground(deletion(...photoRefs, ref).commit());
@@ -1201,6 +1235,7 @@ function addTransaction() {
   saveTransaction({ categoryId, type, amount, note, tags, dateISO, walletId: txWallet.value, photos: receipts.takePending() });
   recordedAt = performance.now();
 
+  els.txType.value = "expense";
   els.txAmount._bankPrefill(0);
   els.txNote.value = "";
   els.txTags.value = "";
@@ -1214,6 +1249,23 @@ function addTransaction() {
 }
 
 const isTouch = () => matchMedia("(pointer: coarse)").matches;
+
+// Whoever enters what yesterday cost adds several records, so the day picked for one stays for
+// the next. Ten minutes after the last one the form is back to today, unless something is typed in it.
+const DAY_STAYS_MS = 10 * 60 * 1000;
+let dayPickedAt = 0;
+
+function pickDay(dateISO) {
+  if (dateISO) els.txDate.value = dateISO;
+  dayPickedAt = Date.now();
+  checkForm();
+}
+
+function backToToday() {
+  if (els.txDate.value === todayISO() || Date.now() - dayPickedAt < DAY_STAYS_MS || !draft.isEmpty()) return;
+  els.txDate.value = todayISO();
+  checkForm();
+}
 
 // The record in the edit form, and the form's values when it opened. Only what was
 // changed is saved, so the same record edited on another device meanwhile keeps that edit.
@@ -1239,11 +1291,8 @@ function openEditModal(id) {
   editingTransactionId = id;
   editedRecord = tx;
 
-  // Its category was deleted: it stays in the list, so the rest can be edited without
-  // moving the record to another budget.
-  const deleted = !categories.some((c) => c.id === tx.categoryId);
   editTxCategory.fold();
-  editTxCategory.fill({ gone: deleted ? { value: tx.categoryId || "", text: t("{name} (deleted)", { name: categoryLabel(tx) }) } : undefined });
+  renderEditCategories();
   els.editTxCategory.value = tx.categoryId || "";
   els.editTxType.value = tx.type === "expense" ? "expense" : "revenue";
   els.editTxAmount._bankPrefill(tx.amount);
@@ -1286,6 +1335,7 @@ function saveEditModal() {
     return;
   }
   if (!isRealDate(values.dateISO)) return showFormError(() => t("Pick a date."), els.editTxError);
+  if (!values.categoryId && editedRecord.categoryId) return showFormError(() => t("Pick a category."), els.editTxError); // the one picked was deleted meanwhile
 
   // What the user changed, and anything stored differently from what the form showed. (A
   // record without a wallet, or in one that was deleted, stays as it is.)
@@ -1300,6 +1350,7 @@ function saveEditModal() {
     const { transactions: txCol } = userCollections(uid);
     // An update, unlike a set, can't bring back a record deleted on another device.
     saveInBackground(updateDoc(doc(txCol, editingTransactionId), { ...changes, updatedAt: serverTimestamp() }));
+    keepChanged(editingTransactionId);
   }
   closeEditModal();
 }
@@ -2082,7 +2133,8 @@ function wireEvents() {
   initBankAmountInput(document.getElementById("transferAmount"));
 
   // Duplicate detection and auto-categorization
-  for (const field of [els.txCategory, els.txType, els.txAmount, els.txDate]) field.addEventListener("change", checkForm);
+  for (const field of [els.txCategory, els.txType, els.txAmount]) field.addEventListener("change", checkForm);
+  els.txDate.addEventListener("change", () => pickDay());
   for (const [id, picker] of [["recurringCategory", recurringWallet], ["subCategory", subWallet]]) document.getElementById(id).addEventListener("change", picker.show);
   for (const field of [els.txAmount, els.txNote]) field.addEventListener("input", debounce(checkForm, 300));
   els.txForm.addEventListener("input", keepDraft);
@@ -2104,14 +2156,8 @@ function wireEvents() {
   els.receiptApplyBtn.addEventListener("click", applyReceiptToForm);
   els.receiptRetryBtn.addEventListener("click", clearReceiptScan);
 
-  els.todayBtn.addEventListener("click", () => {
-    els.txDate.value = todayISO();
-    checkForm();
-  });
-  els.yesterdayBtn.addEventListener("click", () => {
-    els.txDate.value = dateObjToISO(addDays(dateFromISO(todayISO()), -1));
-    checkForm();
-  });
+  els.todayBtn.addEventListener("click", () => pickDay(todayISO()));
+  els.yesterdayBtn.addEventListener("click", () => pickDay(dateObjToISO(addDays(dateFromISO(todayISO()), -1))));
 
   // ── Savings Goals ──
   const goalForm = document.getElementById("goalForm");
@@ -2170,6 +2216,7 @@ function wireEvents() {
     e.preventDefault();
     const { helpTopic, scrollTo } = btn.dataset;
     openView(btn.dataset.openView);
+    if (btn.id === "allRecordsBtn") recordsPage.ask(); // whatever was searched for there
     if (helpTopic || scrollTo) {
       // Land on the matching card once the view has switched.
       setTimeout(() => {
@@ -2394,6 +2441,16 @@ function wireEvents() {
   const formDialogs = new MutationObserver(syncUndoToast);
   for (const id of FORM_DIALOGS) formDialogs.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
 
+  // A name of nothing but spaces is none: the browser says that the field has to be filled in.
+  document.addEventListener("submit", (e) => {
+    const blank = [...e.target.elements].find((el) => el.required && el.type === "text" && el.value && !el.value.trim());
+    if (!blank) return;
+    e.preventDefault();
+    e.stopPropagation();
+    blank.value = "";
+    e.target.reportValidity();
+  }, true);
+
   // The first tap of a quick double tap can open or close a window, or lead to another page.
   // The second one isn't meant for what is under the finger then: the next record in the
   // list behind the window, or "Undo" right after "Delete".
@@ -2403,7 +2460,8 @@ function wireEvents() {
   for (const id of [...DIALOGS.map(([id]) => id), "assistantPanel", "undoToast"]) surroundings.observe(document.getElementById(id), { attributes: true, attributeFilter: ["hidden"] });
   surroundings.observe(document.getElementById("sidebar"), { attributes: true, attributeFilter: ["class"] });
   surroundings.observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
-  document.addEventListener("input", (e) => { if (e.isTrusted && e.inputType) changed = false; }, true); // whoever types in between means the second one
+  const isMeant = () => { tap.at = -Infinity; }; // the next one, whoever types or presses Escape in between
+  document.addEventListener("input", (e) => { if (e.isTrusted && e.inputType) isMeant(); }, true);
   document.addEventListener("click", (e) => {
     if (!e.isTrusted) return; // the app's own
     const again = changed && performance.now() - tap.at < 400 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 20;
@@ -2429,7 +2487,10 @@ function wireEvents() {
   document.addEventListener("keydown", (e) => {
     // Escape closes what is on top, one thing at a time. (While a Chinese keyboard's word
     // list is open, it only closes that.)
-    if (e.key === "Escape" && !isComposingKey(e) && !e.defaultPrevented) closeTopmost();
+    if (e.key === "Escape" && !isComposingKey(e) && !e.defaultPrevented) {
+      isMeant();
+      closeTopmost();
+    }
     if (e.key === "Tab") keepFocusInDialog(e);
   });
 }
@@ -2552,6 +2613,7 @@ function catchUpWithDay() {
 // a timer set for midnight would be late by as long as the computer slept.
 function everyMinute() {
   if (todayISO() !== filledDay) catchUpWithDay();
+  backToToday();
   setTimeout(everyMinute, 60000 - (Date.now() % 60000));
 }
 
@@ -2576,6 +2638,7 @@ async function main() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     catchUpWithDay();
+    backToToday();
     updateBudgetAlertsUi(); // allowed or not in the phone's settings meanwhile
     reminders.resumed();
     recurring.autoRun({ force: true });

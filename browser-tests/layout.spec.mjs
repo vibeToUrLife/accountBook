@@ -259,6 +259,58 @@ app("the calendar's days and amounts can be read on every shade", {
   }
 });
 
+app("the calendar's amounts stay in their cells, however large", {
+  width: 320, seed: [cat("c1", "House"), ...[0.4, 9999.49, 9999.5, 99499, 999499, 999500, 9949999, 9950000, 340000000, 999999999.99].map((amount, i) => tx(amount, `2026-10-${10 + i}`))],
+}, async (page, check) => {
+  await view(page, "stats"); await settle(page, 200);
+  const days = await page.$$eval("#heatmapCalendar b", (all) => all.filter((b) => b.textContent).map((b) => {
+    const cell = b.closest(".heat-day").getBoundingClientRect();
+    const range = document.createRange(); range.selectNodeContents(b);
+    const text = range.getBoundingClientRect();
+    return { text: b.textContent, fits: text.left >= cell.left && text.right <= cell.right };
+  }));
+  check("short", days.map((d) => d.text).join() === "1,9999,10k,99k,999k,1.0M,9.9M,10M,340M,1.0B", days.map((d) => d.text).join());
+  check("all of them fit", days.every((d) => d.fits), days.filter((d) => !d.fits).map((d) => d.text).join());
+});
+
+app("Undo after deleting in a short list of records: the window's title and × stay free", {
+  seed: [cat("c1", "Food", { budget: 500 }), tx(12, "2026-10-31", { categoryName: "Food" }), tx(30, "2026-10-31", { categoryName: "Food" })],
+}, async (page, check) => {
+  for (const [name, viewName, opener, title] of [["a day", "stats", '[data-date="2026-10-31"]', "#dayDetailTitle"], ["a budget", "budget", ".budget-row", "#budgetRecordsTitle"]]) {
+    await view(page, viewName); await page.click(opener); await settle(page, 450);
+    await page.locator(".records-modal:visible .rec").first().click(); await page.click("#editTxDeleteBtn"); await page.click("#confirmYesBtn"); await settle(page, 300);
+    const covered = await page.evaluate((title) => {
+      const box = document.querySelector(title).closest(".edit-modal"), toast = document.getElementById("undoToast").getBoundingClientRect();
+      return { shown: toast.height > 0, head: Math.round(box.querySelector(".edit-modal-header").getBoundingClientRect().bottom), toast: Math.round(toast.top) };
+    }, title);
+    check(name, covered.shown && covered.head <= covered.toast, JSON.stringify(covered));
+    await page.click("#undoBtn"); await settle(page, 450); await page.keyboard.press("Escape"); await settle(page, 450);
+  }
+});
+
+// Only Chromium can pretend to have a notch; the styles are the same everywhere.
+if (process.env.BROWSER !== "webkit") app("an iPhone held sideways: nothing to read or tap is beside its notch", { seed: LONG, init: "window.print = () => {};" }, async (page, check, { ctx }) => {
+  const notch = { top: 0, bottom: 21, left: 59, right: 59 };
+  const cdp = await ctx.newCDPSession(page);
+  await page.setViewportSize({ width: 852, height: 393 });
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { ...notch, topMax: 0, bottomMax: 21, leftMax: 59, rightMax: 59 } });
+  const beside = () => page.evaluate(({ left, right }) => {
+    const top = [...document.querySelectorAll(".edit-modal-overlay, #report, #assistantPanel")].filter((el) => el.checkVisibility()).pop() ?? document;
+    return [...top.querySelectorAll("button, input, select, textarea, a, summary, h1, h2, h3, .rec")].filter((el) => {
+      const box = el.getBoundingClientRect();
+      return el.checkVisibility() && box.width && box.right > 0 && !el.closest(".skip-link, .sidebar:not(.open)") && (box.left < left - 0.5 || box.right > innerWidth - right + 0.5);
+    }).slice(0, 3).map((el) => el.id || el.className || el.tagName).join(", ");
+  }, notch);
+  const look = async (name) => { await settle(page, 350); const found = await beside(); check(name, !found, found); };
+  for (const name of VIEWS) { await view(page, name); await look(name); }
+  for (const [name, viewName, ...buttons] of [
+    ["a record", "records", "#recordList .rec"], ["a budget", "budget", ".budget-row"], ["a day", "stats", '[data-date="2026-10-30"]'], ["a wallet", "wallets", "#walletList .rec"], ["the assistant", "record", "#assistantBtn"], ["the report", "settings", "#exportPdfBtn"],
+  ]) {
+    await view(page, viewName); await page.locator(buttons[0]).first().click(); await look(name);
+    await page.keyboard.press("Escape"); await settle(page, 450);
+  }
+});
+
 // ── Language ────────────────────────────────────────────────────────────────
 
 // Every text on the page, and what a screen reader or a tooltip says.

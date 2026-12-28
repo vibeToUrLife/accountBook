@@ -7,9 +7,9 @@ A personal finance tracker built with plain **HTML/CSS/JavaScript** and **Fireba
 ## Features
 
 ### Money tracking
-- Add **expense** or **revenue** records: type the amount, tap a category, save. The form fits on a phone's screen without scrolling; tags and photos are folded away
+- Add **expense** or **revenue** records: type the amount, tap a category, save. The form fits on a phone's screen without scrolling; tags and photos are folded away. A day picked for one record stays for ten minutes, to add several
 - The pages used most are in a **bar at the bottom** on phones, the others in the menu; on a computer the menu stays beside the page
-- **Records** are listed by day, one line each, with what each day came to. Tap one to change or delete it, or to see its photos. The search finds notes, categories, tags and amounts (`70.14`, `RM70.14` or `70`)
+- **Records** are listed by day, one line each, with what each day came to. Tap one to change or delete it, or to see its photos. The search finds notes, categories, tags and amounts (`70.14`, `RM70.14` or `70`); `#work` finds only the tag
 - Categories with a budget per category, on a **Monthly**, **Yearly**, or **Lifetime** period
 - Category balance auto-updates within the budget period: `balance = budget + revenue - expense`
 - The Budget page starts with what is left of all monthly budgets together and how much that is a day, then what is left of each one

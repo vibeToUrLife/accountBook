@@ -824,7 +824,7 @@ input:focus, select:focus, textarea:focus {
   border: 0; border-radius: 9px; background: var(--surface-2); color: var(--text); font: inherit; line-height: 1.25; cursor: pointer;
 }
 .heat-day span { font-size: 11px; opacity: 0.88; }
-.heat-day b { font-size: 12px; font-weight: 600; min-height: 15px; font-variant-numeric: tabular-nums; }
+.heat-day b { font-size: min(12px, 3.3vw); font-weight: 600; min-height: 15px; font-variant-numeric: tabular-nums; }
 .heat-day.later { opacity: 0.45; }
 .heat-day.today { box-shadow: inset 0 0 0 2px var(--accent); }
 .heat-day:hover, .heat-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -1061,7 +1061,7 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
 
 @media (min-width: 600px) {
   .assistant-panel {
-    left: auto; right: 24px; bottom: 24px;
+    left: auto; right: max(24px, env(safe-area-inset-right, 0px)); bottom: 24px;
     max-height: 60vh; width: 400px;
     border-radius: 18px; border: 1px solid var(--border);
   }
@@ -1134,7 +1134,7 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
   position: fixed; inset: 0; z-index: 10000;
   display: flex; align-items: center; justify-content: center;
   background: rgba(0, 0, 0, 0.85); cursor: zoom-out;
-  padding: max(20px, env(safe-area-inset-top, 0px)) 20px max(20px, env(safe-area-inset-bottom, 0px));
+  padding: max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
 }
 .receipt-lightbox img { max-width: 100%; max-height: 100%; border-radius: var(--radius-sm); }
 
@@ -1292,10 +1292,10 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
 .report { position: fixed; inset: 0; z-index: 9999; overflow-y: auto; overscroll-behavior: contain; background: #fff; }
 .report-bar {
   position: sticky; top: 0; display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--border);
-  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; background: var(--bg);
+  padding: calc(10px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); background: var(--bg);
 }
 .report-page {
-  max-width: 800px; margin: 0 auto; padding: 24px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+  max-width: 800px; margin: 0 auto; padding: 24px max(20px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px));
   color: #1f2937; font-size: 13px; overflow-wrap: anywhere;
 }
 .report-page h1 { margin: 0; font-size: 22px; }
@@ -1363,7 +1363,8 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
   .edit-modal {
     width: 100%; max-width: 100%; max-height: 92vh;
     border-radius: 20px 20px 0 0;
-    --side: 16px; --end: calc(16px + env(safe-area-inset-bottom, 0px));
+    --side: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); /* on its side, an iPhone has its notch there */
+    --end: calc(16px + env(safe-area-inset-bottom, 0px));
     padding-top: 20px;
     animation: modalSlideUp 0.3s ease;
   }

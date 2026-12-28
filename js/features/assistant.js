@@ -93,6 +93,7 @@ export function createAssistant(ctx, { wallets }) {
     const [{ list, item: first }] = saved;
     if (saved.length === 1 && list === "transfers") return; // it has its own toast
     showUndoToast({
+      adds: saved.map(({ ref }) => ref),
       message: items.length === 1
         ? t("Saved {amount} · {category}", { amount: money(first.amount), category: [nameOfCategory(first.categoryId), ctx.walletName(first)].filter(Boolean).join(" · ") })
         : t("Saved {n} records.", { n: items.length }),

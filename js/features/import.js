@@ -441,6 +441,7 @@ export function createImport(ctx, { newCategory }) {
     if (!n && !change) return;
     showUndoToast({
       message: n ? t("Saved {n} records.", { n }) : t("Saved."),
+      adds: refs,
       onUndo: () => {
         for (let i = 0; i < refs.length; i += 200) saveInBackground(deletion(...refs.slice(i, i + 200)).commit());
         if (change) setStart(change.wallet);

@@ -111,23 +111,54 @@ app("the Budget page starts with what is left of all budgets, and what that is a
   await view(page, "budget"); await settle(page, 100);
   const total = () => text(page, "#budgetSummary");
   // One category over its budget eats into what is left for the others.
-  check("this month", (await total()) === "Left to spend in October RM329.50 RM670.50 / RM1000.00 67% That is RM32.95 a day for the 10 days left. Your monthly budgets are RM100.00 more than this month's income.", await total());
+  check("this month", (await total()) === "Left to spend in October RM329.50 RM670.50 / RM1000.00 67% That is RM32.95 a day for the 10 days left. Your monthly budgets are RM100.00 more than the month's income.", await total());
   check("each, and those without a limit at the end", (await all(page, "#budgetList .budget-group")).join(" | ") === "Monthly FoodRM349.50 left RM250.50 / RM600.0041% CarOver by RM20.00 RM420.00 / RM400.00105% | No limit Gifts+RM900.00 -RM80.00", (await all(page, "#budgetList .budget-group")).join(" | "));
   await page.click("#budgetPrevMonth"); await settle(page, 100);
   check("the month before", (await total()) === "Left over in September RM300.00 RM700.00 / RM1000.00 70%", await total());
   await page.click('.budget-row[data-category-id="c1"]');
   check("its records are that month's", /2026-09-01 → 2026-09-30 · 1 record$/.test(await text(page, "#budgetRecordsMeta")), await text(page, "#budgetRecordsMeta"));
   await page.click("#closeBudgetRecordsModal"); await page.click("#budgetNextMonth"); await page.click("#budgetNextMonth"); await settle(page, 100);
-  check("and forward", (await page.inputValue("#budgetMonth")) === "2026-11" && (await total()) === "Left over in November RM1000.00 RM0.00 / RM1000.00 0%", await total());
+  check("and forward", (await page.inputValue("#budgetMonth")) === "2026-11" && (await total()) === "Left to spend in November RM1000.00 RM0.00 / RM1000.00 0%", await total());
+});
+
+app("income in a budget's category adds to what is left of it", {
+  now: "2026-10-22T10:00:00+08:00",
+  seed: [RM, monthly("c1", "Food", 500), monthly("c2", "Car", 100), income("c1", 300, "2026-10-01"), tx("c1", 100, "2026-10-02"), tx("c2", 30, "2026-10-03")],
+}, async (page, check) => {
+  const budget = async () => { await view(page, "budget"); await settle(page, 100); return `${(await text(page, "#budgetSummary")).split(" That is")[0]} | ${(await all(page, "#budgetList .budget-row")).join(" | ")}`; };
+  check("more than the budget", (await budget()) === "Left to spend in October RM770.00 +RM170.00 / RM600.00 0% | FoodRM700.00 left +RM200.00 / RM500.000% | CarRM70.00 left RM30.00 / RM100.0030%", await budget());
+  await view(page, "dashboard"); await settle(page, 100);
+  check("on the Dashboard", (await text(page, "#dashMonth .budget-row")).startsWith("RM770.00 left in your budgets"), await text(page, "#dashMonth .budget-row"));
+  await add(page, "650.00", "c1");
+  check("used up as it is spent", (await budget()).includes("FoodRM50.00 left RM450.00 / RM500.0090%"), await budget());
+  await add(page, "50.01", "c1");
+  check("and over", (await budget()).includes("FoodOver by RM0.01 RM500.01 / RM500.00101%"), await budget());
+});
+
+app("a category added for a later month shows up as soon as there is a record in it", { seed: [RM, monthly("c1", "Food", 500), monthly("c2", "Holiday", 900, "2026-12")] }, async (page, check) => {
+  const listed = async () => { await view(page, "budget"); await settle(page, 100); return (await all(page, "#budgetList .budget-row")).join(" | "); };
+  check("not before", (await listed()) === "FoodRM500.00 left RM0.00 / RM500.000%", await listed());
+  await add(page, "80.00", "c2");
+  check("then without a limit", (await listed()) === "FoodRM500.00 left RM0.00 / RM500.000% | Holiday-RM80.00", await listed());
+});
+
+app("Budgets to watch: each once, also when it is nearly used up and heading over", {
+  now: "2026-10-22T10:00:00+08:00", seed: [RM, monthly("c1", "Food", 100), monthly("c2", "Car", 100), ...["02", "08", "14", "20"].flatMap((d) => [tx("c1", 21, `2026-10-${d}`), tx("c2", 19, `2026-10-${d}`)])],
+}, async (page, check) => {
+  await view(page, "dashboard"); await settle(page, 100);
+  const rows = await all(page, "#dashBudgetAlerts .rec");
+  check("one line each", rows.length === 2 && rows[0].startsWith("Food RM84.00 / RM100.00 84% used") && rows[1].startsWith("Car at this rate"), rows.join(" | "));
 });
 
 app("a category added while recording is picked, and its budget starts this month", { seed: [RM, cat("c1", "Food"), cat("c2", "Car")] }, async (page, check) => {
   await view(page, "budget"); await page.fill("#budgetMonth", "2026-08");
-  await view(page, "record"); await page.fill("#txAmount", "45.00");
+  await view(page, "record"); await page.fill("#txAmount", "45.00"); await page.click("#txSubmitBtn");
+  check("asked for one", (await text(page, "#txFormError")) === "Pick a category.");
   await page.click('[data-action="new-category"]'); await page.fill("#categoryName", "Pets"); await page.fill("#categoryBudget", "80"); await page.keyboard.press("Enter"); await page.keyboard.press("Enter"); await settle(page, 200);
   const pets = await page.evaluate(() => [...window.__store].filter(([, c]) => c.name === "Pets").map(([path, c]) => [path.split("/").pop(), JSON.stringify(c.monthlyBudgets)]));
   check("added once", pets.length === 1 && pets[0][1] === '{"2026-10":80}', JSON.stringify(pets));
   check("picked, and the amount is still there", (await picked(page, "#txCategory")) === pets[0]?.[0] && (await page.inputValue("#txAmount")) === "45.00", await picked(page, "#txCategory"));
+  check("and no longer asked for", !(await text(page, "#txFormError")), await text(page, "#txFormError"));
 });
 
 app("many categories: those used most are on the form, the others behind More", {
@@ -220,8 +251,26 @@ app("Statistics counts a deleted category's spending, and leaves income out of t
   check("and leads to its records of that month", (await page.evaluate(() => document.body.dataset.view)) === "records" && (await all(page, "#recordList .rec")).join() === "Food -RM300.00" && (await text(page, "#filterSummary")) === "2026-10-01 → 2026-10-31 · Expense · Food", `${await all(page, "#recordList .rec")} ${await text(page, "#filterSummary")}`);
   await stats(page); await page.click('.spend[data-name="Travel"] .spend-row'); await page.click('.spend-detail [data-action="show-category"]'); await settle(page, 100);
   check("also those of a deleted one", (await all(page, "#recordList .rec")).join() === "Travel -RM700.00", (await all(page, "#recordList .rec")).join());
-  await page.click("#clearFiltersBtn"); await page.fill("#searchInput", ""); await settle(page, 300);
-  check("all records again", (await page.locator("#recordList .rec").count()) === 8);
+  await view(page, "dashboard"); await page.click("#allRecordsBtn"); await settle(page, 100);
+  check("all records again, from the Dashboard", (await page.locator("#recordList .rec").count()) === 8 && await page.isHidden("#filterCount"));
+});
+
+app("Statistics and the list it leads to have the same records, whatever the categories are called", {
+  seed: [RM, cat("c1", "Food"), cat("c2", "Food"), cat("c3", "Fast food"),
+    tx("c1", 10, "2026-10-03"), tx("c2", 20, "2026-10-04"), tx("c3", 5, "2026-10-04"), tx("gone", 1, "2026-10-05", { categoryName: "Fo" }), tx("c1", 3, "2026-10-05", { note: "for Fo" }),
+    // Renamed from Trip to Travel, then deleted: the last one added has the new name
+    tx("old", 7, "2026-10-01", { categoryName: "Trip" }), tx("old", 8, "2026-10-06", { categoryName: "Travel" })],
+}, async (page, check) => {
+  await stats(page);
+  check("a deleted category has one name", (await all(page, ".spend-row b")).join() === "Food,Travel,Fast food,Fo", (await all(page, ".spend-row b")).join());
+  for (const [name, amounts] of [["Food", "3,20,10"], ["Fo", "1"], ["Travel", "8,7"], ["Fast food", "5"]]) {
+    await stats(page); await page.click(`.spend[data-name="${name}"] .spend-row`); await settle(page, 50);
+    const counted = await text(page, '.spend-detail [data-action="show-category"]');
+    await page.click('.spend-detail [data-action="show-category"]'); await settle(page, 100);
+    const found = (await all(page, "#recordList .rec")).map((r) => parseInt(r.split("RM")[1])).join();
+    check(name, found === amounts && counted === (found.includes(",") ? `See the ${found.split(",").length} records` : "See the record"), `${counted}: ${found}`);
+  }
+  check("the filter lists each name once", (await all(page, '#filterForm [name="category"] option')).join() === "All,Food,Fast food,Fo,Travel" || (await all(page, '#filterForm [name="category"] option')).join() === "All,Food,Fast food,Travel,Fo", (await all(page, '#filterForm [name="category"] option')).join());
 });
 
 app("only income in a month: Statistics says there is no spending", { seed: [RM, cat("c2", "Salary"), income("c2", 5000, "2026-10-01")] }, async (page, check) => {
@@ -235,7 +284,7 @@ app("the calendar: the day the rent is paid doesn't make the others pale; a day 
   await stats(page);
   const day = (d) => page.$eval(`[data-date="2026-10-${d}"]`, (el) => `${el.className.match(/heat-(\d)/)[1]}:${el.querySelector("b").textContent}`);
   const shades = [];
-  for (const d of ["01", "02", "03", "04", "05", "06"]) shades.push(await day(d));
+  for (const d of ["01", "02", "03", "04", "05", "06"]) shades.push(await day(d)); // (large amounts: see layout.spec.mjs)
   check("shades and amounts", shades.join() === "4:1200,4:45,2:20,0:,1:8,2:22", shades.join());
   check("the 1st is a Thursday", (await page.evaluate(() => [...document.querySelectorAll("#heatmapCalendar > *")].indexOf(document.querySelector('[data-date="2026-10-01"]')))) === 7 + 3);
   await page.click('[data-date="2026-10-02"]'); await settle(page, 300);
@@ -285,7 +334,11 @@ app("a record of next year doesn't become the year shown", { seed: [RM, cat("c1"
   await stats(page, "year");
   check("this year first", (await page.inputValue("#statsYear")) === "2026" && (await all(page, "#statsYear option")).join() === "2027,2026,2024", (await all(page, "#statsYear option")).join());
   await page.click("#statsPrev"); await settle(page, 50);
-  check("a year without records can't be gone to", (await page.inputValue("#statsYear")) !== "", await page.inputValue("#statsYear"));
+  check("the one before has no records", (await page.inputValue("#statsYear")) === "2025" && (await text(page, "#totalExpense")) === "RM0.00", await page.inputValue("#statsYear"));
+  await page.click("#statsPrev"); await settle(page, 50);
+  check("but the one before that", (await page.inputValue("#statsYear")) === "2024" && (await text(page, "#totalExpense")) === "RM7.00" && (await all(page, "#statsYear option")).join() === "2027,2026,2024", (await all(page, "#statsYear option")).join());
+  await page.click('#statsPeriods .column >> nth=-2'); await settle(page, 50);
+  check("a column without records opens, too", (await page.inputValue("#statsYear")) === "2023" || (await page.inputValue("#statsYear")) === "2025", await page.inputValue("#statsYear"));
 });
 
 // Los Angeles is a day behind for most of Malaysia's day; a record's date is a day, not a moment.
@@ -319,10 +372,25 @@ app("records by day: a line for each, what the day came to, and an amount can be
   }
   check("nothing found says so", (await text(page, "#recordList")) === "No records found." && (await text(page, "#recordsFound")) === "", await text(page, "#recordList"));
   await found("");
-  await page.click("#filterBtn"); await page.selectOption('#filterForm [name="category"]', "c2"); await page.fill('#filterForm [name="min"]', "200"); await settle(page, 320);
+  await page.click("#filterBtn"); await page.selectOption('#filterForm [name="category"]', "Car"); await page.fill('#filterForm [name="min"]', "200"); await settle(page, 320);
   check("filters", (await all(page, "#recordList .rec")).join() === "Car tyres -RM700.00" && (await text(page, "#filterSummary")) === "Car · ≥ 200" && (await text(page, "#filterCount")) === "2", await text(page, "#filterSummary"));
   await page.click("#clearFiltersBtn"); await settle(page, 50);
   check("taken off again", (await page.locator("#recordList .rec").count()) === 5 && await page.isHidden("#filterForm") && await page.isHidden("#filterCount"));
+});
+
+app("a tag is found with and without its #", {
+  seed: [RM, cat("c1", "Food"), ...[["work", "2026-10-30"], ["#work trip", "2026-10-29"], ["home", "2026-10-28"]].map(([tag, day], i) => { const [path, data] = tx("c1", i + 1, day); return [path, { ...data, tags: [tag] }]; }), tx("c1", 4, "2026-10-27", { note: "homework #7" }), tx("c1", 5, "2026-10-26")],
+}, async (page, check) => {
+  await view(page, "records"); await settle(page, 100);
+  const amounts = async () => { await settle(page, 320); return (await all(page, "#recordList .rec")).map((r) => parseInt(r.split("RM")[1])).join(); };
+  for (const [term, found] of [["#work", "1,2"], ["work", "1,2,4"], ["#home", "3"], ["#7", ""], ["#", "1,2,3,4"]]) {
+    await page.fill("#searchInput", term);
+    check(`search "${term}"`, (await amounts()) === found, await amounts());
+  }
+  await page.fill("#searchInput", ""); await page.click("#filterBtn"); await page.fill('#filterForm [name="tag"]', "#Work");
+  check("the filter", (await amounts()) === "1,2" && (await text(page, "#filterSummary")) === "#Work", `${await amounts()} ${await text(page, "#filterSummary")}`);
+  await view(page, "record"); await page.fill("#txAmount", "9.00"); await page.click("#txMore > summary"); await page.fill("#txTags", "#Holiday, #"); await page.click("#txSubmitBtn"); await settle(page, 150);
+  check("typed with one, saved without", (await page.evaluate(() => [...window.__store.values()].find((d) => d.amount === 9)?.tags.join())) === "holiday");
 });
 
 app("a long list is drawn bit by bit as it is scrolled, and stays that long when a record changes", {

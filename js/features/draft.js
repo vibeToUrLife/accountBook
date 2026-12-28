@@ -26,21 +26,21 @@ export function createDraft(ctx, receipts) {
   let photosKept = []; // the photos kept with it, those that didn't fit included
   let categoryId = null; // the one of the draft put back: the categories may still be on their way
 
+  /** Whether nothing is typed in the form, and no photo picked. */
+  const isEmpty = () => parsePositiveAmount(els.txAmount.value) == null && !els.txNote.value.trim() && !els.txTags.value.trim() && !receipts.pendingPhotos().length;
+
   /** Keeps the form as it is now. Nothing typed, no photo: nothing is kept. */
   function keep() {
     if (!key) return;
     const photos = receipts.pendingPhotos();
-    const amount = parsePositiveAmount(els.txAmount.value);
-    const note = els.txNote.value;
-    const tags = els.txTags.value;
-    const empty = amount == null && !note.trim() && !tags.trim() && !photos.length;
+    const empty = isEmpty();
     if (empty) categoryId = null;
     saveSetting(key, empty ? null : JSON.stringify({
       categoryId: els.txCategory.value || categoryId,
       type: els.txType.value,
-      amount,
-      note,
-      tags,
+      amount: parsePositiveAmount(els.txAmount.value),
+      note: els.txNote.value,
+      tags: els.txTags.value,
       walletId: ctx.txWallet.byHand,
       // Not picked: it moves on with the days, as in the form (see fillDefaultDates).
       dateISO: els.txDate.value === todayISO() ? null : els.txDate.value,
@@ -90,5 +90,5 @@ export function createDraft(ctx, receipts) {
     }
   }
 
-  return { start, keep, forget, get categoryId() { return categoryId; } };
+  return { start, keep, forget, isEmpty, get categoryId() { return categoryId; } };
 }
