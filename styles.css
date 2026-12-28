@@ -35,8 +35,8 @@
   --primary-light: rgba(79, 70, 229, 0.10);
 
   /* semantic — finance */
-  --danger: #dc2626;
-  --warning: #9a6308;
+  --danger: #d02020;
+  --warning: #946007;
   --success: #047857;
 
   /* chrome / inputs */
@@ -779,9 +779,10 @@ input:focus, select:focus, textarea:focus {
 .stats-range-label { text-align: center; }
 .stats-range-label:empty { display: none; }
 .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.stat-row > div { display: grid; align-content: start; gap: 1px; min-width: 0; }
-.stat-row b { overflow-wrap: anywhere; }
-.stat-value { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+.stat-row > div { container-type: inline-size; display: grid; align-content: start; gap: 1px; min-width: 0; }
+/* As large as the longest number of the row (--chars) can be on one line. */
+.stat-row b { --size: 16px; overflow-wrap: anywhere; font-size: var(--size); font-size: min(var(--size), 155cqw / var(--chars, 8)); }
+.stat-row .stat-value { --size: 19px; font-weight: 700; letter-spacing: -0.02em; }
 .projection { border-top: 1px solid var(--border); padding-top: 12px; }
 .legend { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
 .legend i { width: 10px; height: 10px; border-radius: 3px; }
@@ -825,7 +826,9 @@ input:focus, select:focus, textarea:focus {
 }
 .heat-day span { font-size: 11px; opacity: 0.88; }
 .heat-day b { font-size: min(12px, 3.3vw); font-weight: 600; min-height: 15px; font-variant-numeric: tabular-nums; }
-.heat-day.later { opacity: 0.45; }
+.heat-day.later { opacity: 0.88; } /* something is recorded for that day already */
+.heat-day.later span { opacity: 1; }
+.heat-0.later { opacity: 0.5; }
 .heat-day.today { box-shadow: inset 0 0 0 2px var(--accent); }
 .heat-day:hover, .heat-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .heat-1 { background: var(--heat-1); }
@@ -993,7 +996,7 @@ body:is([data-view="records"], [data-view="budget"], [data-view="wallets"], [dat
   .header-left { gap: 8px; }
   .header-right { gap: 4px; }
   .header-right .btn { padding: 8px; font-size: 11px; }
-  .stat-value { font-size: 17px; }
+  .stat-row .stat-value { --size: 17px; }
 }
 
 @media (max-width: 359px) {
