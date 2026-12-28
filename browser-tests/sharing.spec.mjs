@@ -22,7 +22,7 @@ const title = (page) => page.$eval("#bookName", (el) => el.textContent);
 const windowSays = (page) => page.evaluate(() => (document.getElementById("sharingModal").hidden ? "" : document.getElementById("sharingModal").innerText.replace(/\s+/g, " ").trim()));
 const problem = (page) => page.evaluate(() => { const el = document.querySelector("#sharingForm .form-error"); return !el || el.hidden ? "" : el.textContent; });
 const appError = (page) => page.evaluate(() => (document.getElementById("appError").hidden ? "" : document.getElementById("appErrorText").textContent));
-const send = async (page) => { await page.click('#sharingForm [type="submit"]'); await settle(page, 250); };
+const send = async (page) => { await page.click('#sharingForm [type="submit"]'); await settle(page, 450); }; // sooner, the next one would be a double tap
 const records = (page) => page.$$eval("#recordList .rec-text", (els) => els.map((el) => el.innerText.replace(/\s+/g, " ").trim()));
 /** Does something after which the app starts over, and waits until it is there again. */
 async function andAgain(page, action) {
