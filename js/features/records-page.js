@@ -129,9 +129,10 @@ export function createRecordsPage(ctx, { recordList }) {
   }
 
   function wire() {
-    search.addEventListener("input", debounce(() => render({ anew: true }), 200));
+    const renderAnew = () => ctx.notUnderFinger(() => render({ anew: true }));
+    search.addEventListener("input", debounce(renderAnew, 200));
     filterBtn.addEventListener("click", () => showFilters(filters.hidden));
-    filters.addEventListener("input", debounce(() => render({ anew: true }), 250));
+    filters.addEventListener("input", debounce(renderAnew, 250));
     filters.addEventListener("submit", (e) => {
       e.preventDefault();
       showFilters(false);

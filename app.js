@@ -340,6 +340,7 @@ const ctx = {
   startOver,
   storageBlocked: () => storageBlockedText(),
   dialogOnTop: () => dialogOnTop(),
+  notUnderFinger,
   firestore,
   get refresh() { return renderAll; },
 };
@@ -805,7 +806,8 @@ function showRecords(wanted) {
 }
 
 // A button that is drawn anew while a finger is on it never hears of the tap. So what arrives
-// just then waits until the tap is over, see wireEvents(); a second at most.
+// just then waits until the tap is over, see wireEvents(); a second at most. (Also what a field
+// brings about when it is left: that happens as the finger goes down somewhere else.)
 let waiting = null; // what waits, while a finger is down
 function notUnderFinger(fn) {
   if (waiting) waiting.push(fn);

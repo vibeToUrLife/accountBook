@@ -305,7 +305,8 @@ export function createStatistics(ctx, { recordRow, showRecords }) {
 
   function wire() {
     range.addEventListener("change", render);
-    for (const field of Object.values(fields)) field.addEventListener("change", render);
+    for (const field of [fields.week, fields.month]) field.addEventListener("change", () => ctx.notUnderFinger(render));
+    fields.year.addEventListener("change", render);
     byId("statsPrev").addEventListener("click", () => step(-1));
     byId("statsNext").addEventListener("click", () => step(1));
     byId("statsPeriods").addEventListener("click", (e) => {

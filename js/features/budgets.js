@@ -365,10 +365,11 @@ export function createBudgets(ctx, { recordList }) {
     });
     byId("budgetPrevMonth").addEventListener("click", () => stepMonth(monthField, -1));
     byId("budgetNextMonth").addEventListener("click", () => stepMonth(monthField, 1));
-    monthField.addEventListener("change", () => render());
+    monthField.addEventListener("change", () => ctx.notUnderFinger(render));
 
-    open.search.addEventListener("input", debounce(() => renderRecords({ anew: true }), 200));
-    open.date.addEventListener("change", () => renderRecords({ anew: true }));
+    const search = () => ctx.notUnderFinger(() => renderRecords({ anew: true }));
+    open.search.addEventListener("input", debounce(search, 200));
+    open.date.addEventListener("change", search);
     byId("budgetRecordsClearDate").addEventListener("click", () => {
       open.date.value = "";
       renderRecords({ anew: true });
