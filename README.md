@@ -142,7 +142,7 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 `tests/sw.test.mjs` fails if `PRECACHE` misses a file the app loads or has a different `?v=`.
 
 ## Continuous integration
-- **App tests** (`.github/workflows/ci.yml`): every push to `master` and every pull request runs the unit tests and the browser checks. Results show as ✓ / ✗ next to each commit and under the repository's Actions tab.
+- **App tests** (`.github/workflows/ci.yml`): every push to `master` and every pull request runs the unit tests and the browser checks, in Chromium and in WebKit. Results show as ✓ / ✗ next to each commit and under the repository's Actions tab.
 - **Firestore rules** (`.github/workflows/firestore-rules.yml`): tests and deploys `firestore.rules` (see below). A change in `server/` is tested there, too.
 - **Website**: Vercel deploys `master` to https://accbook.vercel.app/ on every push (and usually gives other branches a preview URL). Vercel does not wait for the tests; to make sure only tested code reaches `master`, protect the branch: Settings → Rules → Rulesets → New branch ruleset for `master`, with "Require a pull request before merging" and "Require status checks to pass" (Unit tests, Browser checks).
 
