@@ -1,7 +1,7 @@
 // One of a few, picked with a single tap: radio buttons drawn as buttons. For the rest of the
 // app the box around them works like a <select>: it has a `value`, "change" comes from it, and
 // a value that isn't there leaves nothing picked.
-import { escapeHtml, fillBox } from "../utils.js?v=14";
+import { escapeHtml, fillBox } from "../utils.js?v=15";
 
 export function asChoice(box) {
   const buttons = () => [...box.querySelectorAll("input[type=radio]")];

@@ -1,6 +1,6 @@
 // Which way money went, as far as words tell: those above a statement and those of its rows. A
 // card's statement counts what is owed, so there the same words may mean the opposite. Pure functions.
-import { lettersOf } from "./statement-words.js?v=1";
+import { lettersOf } from "./statement-words.js?v=2";
 
 // ── Whose statement it is ───────────────────────────────────────────────────
 

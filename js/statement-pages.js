@@ -1,9 +1,9 @@
 // The transactions on the pages of a PDF, which are pieces of text, each with its place. Pure
 // functions. What a column holds is told by its name, and which lines are about one transaction
 // by the space between them.
-import { check, orderOf, plainOf, signed } from "./statement-check.js?v=1";
-import { cardIn, wayOf } from "./statement-ways.js?v=1";
-import { FOOT, PRINTED, columnsNamed, daysIn, isClock, isMoney, isName, isOpening, isSum, joinNames, last, readAmount, readDate, roleOf, saysMuch } from "./statement-words.js?v=1";
+import { check, orderOf, plainOf, signed } from "./statement-check.js?v=2";
+import { cardIn, wayOf } from "./statement-ways.js?v=2";
+import { FOOT, PRINTED, columnsNamed, daysIn, isClock, isMoney, isName, isOpening, isSum, joinNames, last, readAmount, readDate, roleOf, saysMuch } from "./statement-words.js?v=2";
 
 const text = (cells) => cells.map((cell) => cell.text).join(" ");
 const distance = (a, b) => Math.max(0, a.x1 - b.x2, b.x1 - a.x2);

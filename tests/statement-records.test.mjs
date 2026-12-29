@@ -108,6 +108,7 @@ test("a transfer is the row at the end that the statement is from", () => {
   const [out, into] = [[row("2026-10-05", 50, "TNG")], [row("2026-10-05", 50, "Reload", "revenue")]];
   const all = (transfers) => [there(out, { transfers }), there(into, { transfers }), there(into, { transfers, walletId: "tng" }), there(out, { transfers, walletId: "" })];
   assert.deepEqual(all([transfer]), [["m"], [null], ["m"], [null]]);
+  assert.deepEqual(all([{ ...transfer, fromId: "deleted" }]), [["m"], [null], ["m"], [null]], "typed for a bank's wallet that was deleted and made anew");
   // Added from the bank's statement: the e-wallet's has its other end, on the next day.
   const fromBank = { ...transfer, dateISO: "2026-10-04", fromKey: keysOf([row("2026-10-04", 50, "TNG RELOAD")])[0] };
   assert.deepEqual(there(into, { transfers: [fromBank], walletId: "tng" }), ["m"]);

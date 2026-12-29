@@ -1,8 +1,8 @@
 // The category of a record, picked with one tap. With many categories only those used most
 // show at first, always in the same order, so that each stays where the finger expects it.
 import { t } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { addDays, dateFromISO, dateObjToISO } from "../../utils.js?v=14";
-import { asChoice, fillChoice } from "../choice.js?v=1";
+import { addDays, dateFromISO, dateObjToISO } from "../../utils.js?v=15";
+import { asChoice, fillChoice } from "../choice.js?v=2";
 
 const SHOWN = 11; // with "More" about four lines on a phone
 const DAYS = 90; // how far back counts for "used most"

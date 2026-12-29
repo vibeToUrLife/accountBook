@@ -2,12 +2,12 @@
 // file. What is recorded already is left out, the others get the category they most likely have,
 // and nothing is saved before the button at the end. Loaded by app.js when a file is picked.
 import { t, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { dateFromISO, doubleTapGuard, readSetting, saveSetting } from "../../utils.js?v=14";
-import { asChoice, fillChoice } from "../choice.js?v=1";
-import { balancesOf, startingWith } from "../wallets.js?v=1";
-import { openStatement } from "../statement-file.js?v=1";
-import { readStatement } from "../statement.js?v=1";
-import { alreadyThere, categoryFor, keysOf, learnFrom, movedWithin, otherWallet, walletOfStatement, wordsOf } from "../statement-records.js?v=1";
+import { dateFromISO, doubleTapGuard, readSetting, saveSetting } from "../../utils.js?v=15";
+import { asChoice, fillChoice } from "../choice.js?v=2";
+import { balancesOf, startingWith } from "../wallets.js?v=2";
+import { openStatement } from "../statement-file.js?v=2";
+import { readStatement } from "../statement.js?v=2";
+import { alreadyThere, categoryFor, keysOf, learnFrom, movedWithin, otherWallet, walletOfStatement, wordsOf } from "../statement-records.js?v=2";
 
 const LAST_WALLET_KEY = "accountBook.importWallet";
 const MOST = 3000; // each one is a write, and the database takes 20,000 a day

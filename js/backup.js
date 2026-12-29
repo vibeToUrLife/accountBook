@@ -7,8 +7,8 @@
 // file twice overwrites the same records instead of adding copies.
 //
 // Pure functions only (no DOM, no Firebase), so they can be unit-tested.
-import { isRealDate, parsePositiveAmount, roundMoney } from "../utils.js?v=14"; // query must match app.js
-import { KINDS } from "./wallets.js?v=1";
+import { isRealDate, parsePositiveAmount, roundMoney } from "../utils.js?v=15"; // query must match app.js
+import { KINDS } from "./wallets.js?v=2";
 
 const ID_RE = /^(?!__.*__$)[A-Za-z0-9_-]{1,64}$/; // Firestore keeps __…__ for itself
 const isId = (value) => typeof value === "string" && ID_RE.test(value);

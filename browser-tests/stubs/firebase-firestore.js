@@ -242,7 +242,7 @@ function commit(ops) {
   if (!window.__OFFLINE && window.__REFUSE) return settle();
   ops.forEach((op) => op());
   notify();
-  if (window.__SENT_TWICE) return Promise.reject(failure("permission-denied"));
+  if (window.__SENT_TWICE && ops.some((op) => op.isNew)) return Promise.reject(failure("permission-denied"));
   return settle();
 }
 export const setDoc = (r, data, opts) => commit([setOp(r, data, opts)]);

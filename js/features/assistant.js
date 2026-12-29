@@ -1,9 +1,9 @@
 // Assistant feature module: the chat that records what is typed or said, and answers
 // questions about it. js/assistant-parser.js reads the messages.
 import { t, getLang, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { isComposingKey } from "../../utils.js?v=14";
-import { answerQuestion, parseMessage } from "../assistant-parser.js?v=8";
-import { movedIn } from "../wallets.js?v=1";
+import { isComposingKey } from "../../utils.js?v=15";
+import { answerQuestion, parseMessage } from "../assistant-parser.js?v=9";
+import { movedIn } from "../wallets.js?v=2";
 
 export function createAssistant(ctx, { wallets }) {
   const { els, money, icon, todayISO, categoryLabel, saveTransaction, saveInBackground, deletion, openEditModal, showUndoToast } = ctx;

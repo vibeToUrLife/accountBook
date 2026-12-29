@@ -1,8 +1,8 @@
 // Opens the file of a statement for js/statement.js: a PDF, a CSV file, or a table that was made
 // for Excel. Everything is read on this device; the file goes nowhere. PDFs are read by pdf.js
 // (vendor/, by Mozilla), which is only loaded when there is one.
-import { roundMoney } from "../utils.js?v=14";
-import { readCsv } from "./statement-rows.js?v=1";
+import { roundMoney } from "../utils.js?v=15";
+import { readCsv } from "./statement-rows.js?v=2";
 
 // Not in sw.js: together they are larger than the whole app, and most people never need them.
 // Once loaded, they are there offline too.

@@ -8,8 +8,8 @@
 // has a fixed id, written inside a transaction that first checks the server, so
 // two tabs or devices never record the same month twice.
 import { t, setText } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { fillBox } from "../../utils.js?v=14";
-import { cleaned } from "../clean.js?v=1";
+import { fillBox } from "../../utils.js?v=15";
+import { cleaned } from "../clean.js?v=2";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;

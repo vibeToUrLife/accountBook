@@ -23,6 +23,7 @@ import {
   escapeHtml,
   parseTags,
   icon,
+  isShown,
   roundMoney,
   isRealDate,
   addAmountKey,
@@ -35,35 +36,35 @@ import {
   dateFromISO,
   dateObjToISO,
   addDays,
-} from "./utils.js?v=14";
+} from "./utils.js?v=15";
 
-import { asChoice } from "./js/choice.js?v=1";
-import { cleaned } from "./js/clean.js?v=1";
-import { createRecordList } from "./js/features/record-list.js?v=1";
-import { createRecordsPage } from "./js/features/records-page.js?v=1";
-import { createCategoryPicker } from "./js/features/category-picker.js?v=1";
-import { createBudgets } from "./js/features/budgets.js?v=1";
-import { createWallets } from "./js/features/wallets.js?v=1";
-import { createStatistics } from "./js/features/statistics.js?v=1";
-import { createOverview } from "./js/features/overview.js?v=1";
-import { createReminders } from "./js/features/reminders.js?v=1";
-import { createSharing } from "./js/features/sharing.js?v=1";
-import { createDebts } from "./js/features/debts.js?v=13";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=13";
-import { createGoals } from "./js/features/goals.js?v=14";
-import { createTargets } from "./js/features/targets.js?v=13";
-import { createTemplates } from "./js/features/templates.js?v=14";
-import { createReceipts } from "./js/features/receipts.js?v=15";
-import { createDraft } from "./js/features/draft.js?v=2";
-import { createRecurring } from "./js/features/recurring.js?v=13";
-import { createUpcoming } from "./js/features/upcoming.js?v=13";
-import { createAssistant } from "./js/features/assistant.js?v=10";
-import { createReport } from "./js/features/report.js?v=7";
-import { periodOf } from "./js/totals.js?v=5";
+import { asChoice } from "./js/choice.js?v=2";
+import { cleaned } from "./js/clean.js?v=2";
+import { createRecordList } from "./js/features/record-list.js?v=2";
+import { createRecordsPage } from "./js/features/records-page.js?v=2";
+import { createCategoryPicker } from "./js/features/category-picker.js?v=2";
+import { createBudgets } from "./js/features/budgets.js?v=2";
+import { createWallets } from "./js/features/wallets.js?v=2";
+import { createStatistics } from "./js/features/statistics.js?v=2";
+import { createOverview } from "./js/features/overview.js?v=2";
+import { createReminders } from "./js/features/reminders.js?v=2";
+import { createSharing } from "./js/features/sharing.js?v=2";
+import { createDebts } from "./js/features/debts.js?v=14";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=14";
+import { createGoals } from "./js/features/goals.js?v=15";
+import { createTargets } from "./js/features/targets.js?v=14";
+import { createTemplates } from "./js/features/templates.js?v=15";
+import { createReceipts } from "./js/features/receipts.js?v=16";
+import { createDraft } from "./js/features/draft.js?v=3";
+import { createRecurring } from "./js/features/recurring.js?v=14";
+import { createUpcoming } from "./js/features/upcoming.js?v=14";
+import { createAssistant } from "./js/features/assistant.js?v=11";
+import { createReport } from "./js/features/report.js?v=8";
+import { periodOf } from "./js/totals.js?v=6";
 import { t, initLang, getLang, setLang, setText, translateDom } from "./js/i18n.js?v=13";
-import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=9";
+import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=10";
 import { readReceipt } from "./js/receipt-text.js?v=2";
-import { createFollowRecords } from "./js/follow-records.js?v=2";
+import { createFollowRecords } from "./js/follow-records.js?v=3";
 import { isIosHomeScreenApp } from "./js/google-signin.js?v=1";
 
 const firestore = firestoreApi();
@@ -843,6 +844,7 @@ function renderAll() {
     }
     recordsPage.fillLists();
     drawPage();
+    if (namesOfDeleted() !== deletedAsShown) renderLists();
     budgets.renderWindows();
     walletsPage.renderWindows();
     statementImport?.changed();
@@ -855,8 +857,10 @@ function renderAll() {
 }
 
 // Lists that change only with their own data, the language, the day ("Renews today") and the
-// categories' names.
+// categories' names; those of deleted ones are in the records.
+let deletedAsShown = "[]";
 function renderLists() {
+  deletedAsShown = namesOfDeleted();
   renderDebts();
   renderSubscriptions();
   renderSavingsGoals();
@@ -887,6 +891,12 @@ function categoryName({ categoryId, categoryName: own }) {
 /** The same, to be shown. */
 function categoryLabel(item) {
   return categoryName(item) || t("(Unknown)");
+}
+
+/** What categoryName() knows only from records, as text. */
+function namesOfDeleted() {
+  categoryName({});
+  return JSON.stringify([...named.names].filter(([id]) => !categories.some((c) => c.id === id)));
 }
 
 const LISTEN_AGAIN_MS = 30000;
@@ -1923,7 +1933,7 @@ let statementImport = null; // js/features/import.js: most launches do without i
 async function importStatement(file, walletId) {
   setAppError();
   try {
-    statementImport ??= (await import("./js/features/import.js?v=1")).createImport(ctx, { newCategory: (added) => budgets.openForm(null, added) });
+    statementImport ??= (await import("./js/features/import.js?v=2")).createImport(ctx, { newCategory: (added) => budgets.openForm(null, added) });
   } catch (err) {
     console.error("The import couldn't be loaded:", err);
     return setAppError(() => t("Couldn't load this part of the app. Check your connection and try again."));
@@ -2500,8 +2510,8 @@ function wireEvents() {
   surroundings.observe(document.body, { attributes: true, attributeFilter: ["data-view"] });
   const isMeant = () => { tap.at = -Infinity; }; // the next one, whoever types or presses Escape in between
   const isStillThere = ({ el, x, y }) => {
-    const box = el.getBoundingClientRect(); // nothing but zeros when it is hidden or gone
-    return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    const box = el.getBoundingClientRect();
+    return isShown(el) && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
   };
   document.addEventListener("input", (e) => { if (e.isTrusted && e.inputType) isMeant(); }, true);
   document.addEventListener("click", (e) => {
@@ -2582,7 +2592,7 @@ function keepFocusInDialog(e) {
   const [id] = dialogOnTop() ?? [];
   if (!id) return;
   const dialog = document.getElementById(id);
-  const stops = [...dialog.querySelectorAll("button, input, select, textarea, [tabindex='0']")].filter((el) => !el.disabled && el.getClientRects().length &&
+  const stops = [...dialog.querySelectorAll("button, input, select, textarea, [tabindex='0']")].filter((el) => !el.disabled && isShown(el) &&
     // Of a group of radio buttons only the picked one is a stop.
     (el.type !== "radio" || el.checked || !dialog.querySelector(`input[name="${el.name}"]:checked`)));
   const at = document.activeElement;

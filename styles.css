@@ -894,7 +894,7 @@ input:focus, select:focus, textarea:focus {
   border-color: var(--warning-border);
 }
 /* Above an open list of records (after deleting one of them), not behind it. */
-body:has(.edit-modal-overlay:not([hidden])) #undoToast { z-index: 10001; }
+body:has(.edit-modal-overlay:not([hidden])) :is(#undoToast, #appError) { z-index: 10001; }
 
 /* "Are you sure?": in the middle, above everything, and nothing else can be tapped. */
 #confirmBackdrop { position: fixed; inset: 0; z-index: 10001; background: rgba(0, 0, 0, 0.45); animation: fadeIn 0.2s ease-out; }
