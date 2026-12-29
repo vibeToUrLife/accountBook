@@ -184,8 +184,11 @@ app("something just added and then changed: no Undo that would delete it", { see
 app("a deleted category keeps the name it had last, whatever still adds records to it", {
   seed: [RM, cat("c2", "Car"), tx("t1", "c1", 200, "expense", "2026-08-05", { categoryName: "Food" }), tx("t2", "c1", 50, "expense", "2026-10-30", { categoryName: "Groceries" }), // renamed in between
     [U + "subscriptions/s1", { name: "Veggie box", categoryId: "c1", categoryName: "Food", amount: 40, cycle: "month", nextRenewal: "2026-10-31", status: "active", createdAt: ts("2026-08-01T00:00:00Z") }],
-    [U + "recurring/r1", { categoryId: "c1", categoryName: "Food", type: "expense", amount: 12, note: "milk", dayOfMonth: 1, startISO: "2026-10-31", createdAt: ts("2026-10-01T00:00:00Z") }]],
+    [U + "recurring/r1", { categoryId: "c1", categoryName: "Food", type: "expense", amount: 12, note: "milk", dayOfMonth: 1, startISO: "2026-10-31", createdAt: ts("2026-10-01T00:00:00Z") }],
+    [U + "templates/p1", { categoryId: "c1", categoryName: "Food", type: "expense", amount: 9, note: "eggs", createdAt: ts("2026-10-01T00:00:00Z") }]],
 }, async (page, check, { ctx }) => {
+  const lists = await page.evaluate(() => ["subsContainer", "recurringContainer", "templateManageList", "dashUpcoming"].map((id) => [id, /Food/.test(document.getElementById(id).textContent)]));
+  check("no list has the old name, right after the start", lists.every(([, old]) => !old), JSON.stringify(lists));
   const names = async () => { await view(page, "records"); await settle(page, 100); return page.$$eval("#recordList .rec-text", (els) => els.map((el) => el.firstChild.textContent.trim()).join()); };
   await view(page, "subscriptions"); await page.click('[data-action="pay-sub"]'); await settle(page, 250);
   check("a subscription is paid", (await stored(page, "transactions"))["sub_s1_2026-10-31"]?.categoryName === "Groceries" && (await names()) === "Groceries,Groceries,Groceries", await names());
@@ -766,6 +769,7 @@ app("a new item that Firebase sent twice: the server refuses the second one, and
   await view(page, "record"); await page.fill("#txAmount", "700"); await page.click("#txSubmitBtn"); await settle(page, 300);
   check("one that was deleted elsewhere since", (await said()) === "", await said());
 
+  await page.evaluate(() => { window.__REFUSE = "permission-denied"; });
   await view(page, "records"); await openRecord(page, "t1"); await page.fill("#editTxNote", "x"); await page.click("#editTxModal [type=submit]"); await settle(page, 200);
   check("a change that is refused is still reported", /Permission denied/.test(await said()), await said());
 });
@@ -778,6 +782,14 @@ app("a write the server refuses is reported, in sight, until closed", { seed: [R
   check("the message stays in sight while scrolling", /Permission denied/.test(bar.text) && bar.seen, JSON.stringify(bar));
   await page.click("#closeAppError");
   check("× closes it", !(await shown(page, "#appError")));
+
+  // The records of a budget are in a window, which stays open when one of them was changed.
+  await page.evaluate(() => { window.__REFUSE = null; window.__otherDevice("users/u1/transactions/t1", { categoryId: "c1", categoryName: "Food", type: "expense", amount: 5, note: "", dateISO: "2026-10-30", createdAt: null }); window.__REFUSE = "permission-denied"; });
+  await view(page, "budget"); await page.click('#budgetList [data-category-id="c1"]'); await settle(page, 300); await page.click('#budgetRecordsModal [data-id="t1"]'); await settle(page, 500);
+  await page.fill("#editTxAmount", "6.00"); await page.click("#editTxModal [type=submit]"); await settle(page, 500);
+  check("above a window that is open", /Permission denied/.test(await page.textContent("#appError")) && await page.isVisible("#budgetRecordsModal"));
+  await page.click("#closeAppError", { timeout: 2000 }).catch(() => {});
+  check("× closes the message, not the window", !(await shown(page, "#appError")) && await page.isVisible("#budgetRecordsModal"));
 });
 
 app("CSV export: what the list shows, safe to open in a spreadsheet", {
@@ -1047,30 +1059,31 @@ app("a quick double tap does what one tap does, whatever is under the finger by 
 });
 
 app("nor does its second tap reach what the first one has moved under the finger", {
-  seed: [RM, cat("c1", "Food"), ...["2026-10-28", "2026-10-29", "2026-10-30"].map((nextRenewal, i) => [`${U}subscriptions/s${i}`, { name: `S${i}`, categoryId: "c1", categoryName: "Food", amount: 10 + i, cycle: "month", nextRenewal, renewalDay: 28 + i, status: "active", createdAt: ts(`2026-09-0${i + 1}T00:00:00Z`) }])],
+  seed: [RM, cat("c1", "Food"), ...Array.from({ length: 14 }, (_, i) => [`${U}subscriptions/s${i}`, { name: `S${i}`, categoryId: "c1", categoryName: "Food", amount: 10 + i, cycle: "month", nextRenewal: `2026-11-${10 + i}`, renewalDay: 10 + i, status: "active", createdAt: ts("2026-09-01T00:00:00Z") }])], // so many that the page stays where it is when the form is folded up
 }, async (page, check) => {
   /** A tap on `first`, and another one at once on the same spot, where `then` is by now. */
   const twice = async (first, then) => {
     await page.locator(first).evaluate((el) => el.scrollIntoView({ block: "center" }));
     const { x, y, width, height } = await page.locator(first).boundingBox(), at = [x + width / 2, y + height / 2];
     await page.mouse.click(...at);
-    // Where the list is by then depends on the height of everything above it: let it be just there.
+    // Where the list is by then depends on the height of everything above it: let it be just there. (Only the list:
+    // a form that is folded up keeps its place and size for the browser.)
     const hit = await page.evaluate(([then, x, y]) => {
-      const box = document.querySelector(then).getBoundingClientRect(), page = document.querySelector("main");
-      page.style.position = "relative"; page.style.left = `${x - box.x - box.width / 2}px`; page.style.top = `${y - box.y - box.height / 2}px`;
+      const button = document.querySelector(then), box = button.getBoundingClientRect(), list = button.closest('[id$="Container"]');
+      list.style.position = "relative"; list.style.left = `${x - box.x - box.width / 2}px`; list.style.top = `${y - box.y - box.height / 2}px`;
       return Boolean(document.elementFromPoint(x, y)?.closest(then));
     }, [then, ...at]);
     await page.mouse.click(...at);
-    await page.evaluate(() => { document.querySelector("main").removeAttribute("style"); });
+    await page.evaluate(() => { for (const el of document.querySelectorAll('[id$="Container"][style]')) el.removeAttribute("style"); });
     await page.waitForTimeout(500);
     return hit;
   };
   const of = async (id) => (await stored(page, "subscriptions"))[id];
   const button = (id, action) => `[data-action="${action}"][data-id="${id}"]`;
   await addForm(page, "subscriptions");
-  await page.fill("#subName", "New"); await page.fill("#subAmount", "5"); await page.fill("#subRenewal", "2026-11-20");
+  await page.fill("#subName", "New"); await page.fill("#subAmount", "5"); await page.fill("#subRenewal", "2026-11-30");
   check("saving a new one: the other is under the finger", await twice("#subSubmitBtn", button("s1", "cancel-sub")));
-  check("and stays as it is", (await of("s1")).status === "active" && (await count(page, "subscriptions")) === 4);
+  check("and stays as it is", (await of("s1")).status === "active" && (await count(page, "subscriptions")) === 15);
   await page.click(button("s2", "cancel-sub")); await page.waitForTimeout(450);
   check("Undo is offered already", await page.isVisible("#undoToast"));
   check("cancelling one: the next moves up", await twice(button("s1", "cancel-sub"), button("s0", "cancel-sub")));

@@ -1,7 +1,7 @@
 // The record being typed on Add Record, kept on this device until it is added. An iPhone
 // closes a home-screen app in the background whenever it needs the memory; when the app is
 // opened again, what was typed and the photos picked for it are still in the form.
-import { readSetting, saveSetting, parsePositiveAmount, isRealDate, todayISO } from "../../utils.js?v=14";
+import { readSetting, saveSetting, parsePositiveAmount, isRealDate, todayISO } from "../../utils.js?v=15";
 
 // As many photos as fit in this many characters are kept, about ten: localStorage holds
 // 5 MB at most, and Firebase needs room in it, too.

@@ -4,7 +4,7 @@
 // on its records and the transfers in and out of it count. What is dated earlier was in that
 // amount already, so adding or changing it later moves nothing. So was what there was already
 // of that day: `counted` has the ids.
-import { addDays, dateFromISO, dateObjToISO, roundMoney } from "../utils.js?v=14";
+import { addDays, dateFromISO, dateObjToISO, roundMoney } from "../utils.js?v=15";
 
 export const KINDS = ["cash", "bank", "card", "ewallet"];
 

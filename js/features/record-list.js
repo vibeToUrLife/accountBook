@@ -2,9 +2,9 @@
 // Records page, a budget's records, a day's records and the Dashboard's latest ones are such
 // lists; tapping a record opens it (see [data-action="open-record"] in app.js).
 import { t, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
-import { addDays, dateFromISO, dateObjToISO, searchable } from "../../utils.js?v=14";
-import { sumUp } from "../totals.js?v=5";
-import { TRANSFER } from "../wallets.js?v=1";
+import { addDays, dateFromISO, dateObjToISO, searchable } from "../../utils.js?v=15";
+import { sumUp } from "../totals.js?v=6";
+import { TRANSFER } from "../wallets.js?v=2";
 
 const ROWS_AT_A_TIME = 60;
 

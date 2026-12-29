@@ -6,12 +6,12 @@
 // line or more per transaction. So the columns are told by their names, and in a PDF by where
 // they stand. Most also print what was left after each transaction: with that, every amount
 // can be checked (js/statement-check.js).
-import { addDays, dateFromISO, dateObjToISO, daysBetween, isRealDate } from "../utils.js?v=14";
-import { cents, check, inOrOut, orderOf, plainOf, signed } from "./statement-check.js?v=1";
-import { stepsOfPages } from "./statement-pages.js?v=1";
-import { stepsOfRows } from "./statement-rows.js?v=1";
-import { oddsOf, paidToCard, wayOf } from "./statement-ways.js?v=1";
-import { clean, daysIn, iso, isOpening, last } from "./statement-words.js?v=1";
+import { addDays, dateFromISO, dateObjToISO, daysBetween, isRealDate } from "../utils.js?v=15";
+import { cents, check, inOrOut, orderOf, plainOf, signed } from "./statement-check.js?v=2";
+import { stepsOfPages } from "./statement-pages.js?v=2";
+import { stepsOfRows } from "./statement-rows.js?v=2";
+import { oddsOf, paidToCard, wayOf } from "./statement-ways.js?v=2";
+import { clean, daysIn, iso, isOpening, last } from "./statement-words.js?v=2";
 
 // ── Days ────────────────────────────────────────────────────────────────────
 

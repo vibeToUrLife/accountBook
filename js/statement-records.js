@@ -1,10 +1,10 @@
 // What becomes of the rows of a statement (js/statement.js): which are in the app already, which
 // only moved money between the user's own wallets, and the category of the others. Pure functions.
-import { addDays, dateFromISO, dateObjToISO, daysBetween, searchable } from "../utils.js?v=14";
+import { addDays, dateFromISO, dateObjToISO, daysBetween, searchable } from "../utils.js?v=15";
 import { HAN, categoryAbout, categoryOfGroup, knownWords, mainWord } from "./assistant-words.js?v=3";
 import { asSearched, walletsIn } from "./assistant-wallets.js?v=1";
-import { cardIn } from "./statement-ways.js?v=1";
-import { likelyEnds } from "./wallets.js?v=1";
+import { cardIn } from "./statement-ways.js?v=2";
+import { likelyEnds } from "./wallets.js?v=2";
 
 const cents = (amount) => Math.round(amount * 100);
 
@@ -97,7 +97,7 @@ export function alreadyThere(rows, { keys, transactions, transfers, wallets, wal
   const pairs = rows.flatMap((row, i) => (found.has(i) ? [] : (alike.get(`${row.type}|${cents(row.amount)}`) ?? []).flatMap((one) => {
     const { item, is, key } = one;
     const days = Math.abs(daysBetween(row.dateISO, key ? dayOf(key) : item.dateISO));
-    if (days > DAYS || (is.transfer && !here(one))) return [];
+    if (days > DAYS || (is.transfer && (!walletId || elsewhere(one)))) return []; // one whose wallet was deleted may be of this
     const words = wordsOf(row.said);
     const named = wordsOf(item.note).some((word) => words.includes(word));
     const odd = cents(row.amount) % 100 !== 0;

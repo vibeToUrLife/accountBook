@@ -1,6 +1,6 @@
 // Whether the amounts of a statement fit the balances it prints: that tells which came in and
 // which went out, and that none is missing. Pure functions.
-import { oddsOf } from "./statement-ways.js?v=1";
+import { oddsOf } from "./statement-ways.js?v=2";
 
 export const cents = (amount) => Math.round(amount * 100);
 

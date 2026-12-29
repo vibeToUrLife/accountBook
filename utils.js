@@ -240,6 +240,14 @@ export function fillBox(box, html) {
 }
 
 /**
+ * Whether it is on the page at all. What is in a section that was folded up isn't, although
+ * newer browsers still give it a place and a size.
+ */
+export function isShown(el) {
+  return el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0;
+}
+
+/**
  * Inline SVG icon markup referencing a #i-<name> sprite symbol in index.html.
  * Use in template strings, e.g. `${icon("wallet")}` or `${icon("x", "icon-sm")}`.
  */

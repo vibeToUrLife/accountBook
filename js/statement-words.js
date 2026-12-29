@@ -1,6 +1,6 @@
 // The words and the numbers of statements: amounts, dates, and what the columns are called and
 // the lines that are no transactions, in English, Malay and Chinese. Pure functions.
-import { isRealDate } from "../utils.js?v=14";
+import { isRealDate } from "../utils.js?v=15";
 
 export const clean = (text) => String(text ?? "").normalize("NFKC").replace(/[\s\u200b\ufeff]+/g, " ").trim();
 export const last = (list) => list[list.length - 1];

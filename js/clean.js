@@ -3,8 +3,8 @@
 // record. So a field that is something else than it should be, such as a list where a name
 // belongs, is taken for an empty one here; the item itself stays, to be put right or deleted.
 // Text is still only text: it is escaped where it goes into the page.
-import { isRealDate } from "../utils.js?v=14";
-import { KINDS } from "./wallets.js?v=1";
+import { isRealDate } from "../utils.js?v=15";
+import { KINDS } from "./wallets.js?v=2";
 
 const LONGEST = 1000; // characters of a text, more than the app lets anybody type
 const LARGEST = 1e12; // a number likewise; adding up larger ones would come to Infinity

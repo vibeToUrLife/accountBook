@@ -1,7 +1,7 @@
 // The transactions in the rows of a CSV file or of the sheets of an Excel file. Pure functions.
-import { check, inOrOut, orderOf, plainOf, signed } from "./statement-check.js?v=1";
-import { cardIn, wayOf } from "./statement-ways.js?v=1";
-import { clean, columnsNamed, isMoney, isName, isOpening, isSum, joinNames, readAmount, readDate, roleOf, saysMuch } from "./statement-words.js?v=1";
+import { check, inOrOut, orderOf, plainOf, signed } from "./statement-check.js?v=2";
+import { cardIn, wayOf } from "./statement-ways.js?v=2";
+import { clean, columnsNamed, isMoney, isName, isOpening, isSum, joinNames, readAmount, readDate, roleOf, saysMuch } from "./statement-words.js?v=2";
 
 /** The rows of a CSV file, each a list of texts. The separator is the one that splits most lines alike. */
 export function readCsv(text) {
