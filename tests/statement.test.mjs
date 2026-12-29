@@ -429,6 +429,11 @@ test("a dash in the column that is empty is no minus of what stands beside it", 
   assert.deepEqual([lines(read), read.adds], [["2024-10-01 -12.50 KFC SS2", "2024-10-02 +3000.00 SALARY ACME", "2024-10-03 -8.90 GRAB"], true]);
 });
 
+test("a column in Chinese that says whether it came in", () => {
+  // The latest first, on one day and of the same amount: only that column tells.
+  for (const name of ["借贷", "借/贷标志", "收支"]) assert.deepEqual(lines(csv(`日期,摘要,交易金额,${name},账户余额\n02/10/2024,午餐,10,借,980\n02/10/2024,停车费,10,借,990`)), ["2024-10-02 -10.00 午餐", "2024-10-02 -10.00 停车费"], name);
+});
+
 test("the date is printed once a day, and the opening balance without one", () => {
   const names = [100, [40, "Date"], [110, "Details"], [400, "Out"], [470, "In"], [540, "Balance"]];
   const read = pdf(page(names, [115, [110, "Opening balance"], [560, ">1,000.00"]], [130, [40, "01/10/2024"], [110, "KFC SS2"], [420, ">12.50"]], [145, [110, "GRAB"], [420, ">8.90"], [560, ">978.60"]],
