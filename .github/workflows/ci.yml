@@ -1,7 +1,8 @@
 # Tests the app on every push to master and on every pull request:
 #   Unit tests     – `node --test` (dates, money, recurring, backups, translations)
-#   Browser checks – browser-tests/: the real app in Chromium on a phone-sized
-#                    screen, with an in-memory stand-in for Firebase
+#   Browser checks – browser-tests/: the real app on a phone-sized screen, with an
+#                    in-memory stand-in for Firebase, in Chromium and in WebKit,
+#                    the engine of every browser on an iPhone
 # The site itself is deployed by Vercel; see README → Continuous integration.
 name: App tests
 
@@ -31,8 +32,12 @@ jobs:
       - run: node --test
 
   browser:
-    name: Browser checks
+    name: Browser checks${{ matrix.browser == 'webkit' && ' (WebKit)' || '' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
     defaults:
       run:
         working-directory: browser-tests
@@ -44,5 +49,7 @@ jobs:
           cache: npm
           cache-dependency-path: browser-tests/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: npm test
+        env:
+          BROWSER: ${{ matrix.browser }}
