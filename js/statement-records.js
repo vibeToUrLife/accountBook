@@ -1,8 +1,8 @@
 // What becomes of the rows of a statement (js/statement.js): which are in the app already, which
 // only moved money between the user's own wallets, and the category of the others. Pure functions.
 import { addDays, dateFromISO, dateObjToISO, daysBetween, searchable } from "../utils.js?v=15";
-import { HAN, categoryAbout, categoryOfGroup, knownWords, mainWord } from "./assistant-words.js?v=3";
-import { asSearched, walletsIn } from "./assistant-wallets.js?v=1";
+import { HAN, categoryAbout, categoryOfGroup, knownWords, mainWord } from "./assistant-words.js?v=4";
+import { asSearched, walletsIn } from "./assistant-wallets.js?v=2";
 import { cardIn } from "./statement-ways.js?v=2";
 import { likelyEnds } from "./wallets.js?v=2";
 

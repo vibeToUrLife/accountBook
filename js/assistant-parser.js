@@ -2,8 +2,8 @@
 // ("这个月加油花了多少"), in Chinese, English and a mix of both. No DOM and no Firebase, and
 // the caller says what day it is, so all of it is unit tested (tests/assistant.test.mjs).
 import { addDays, dateFromISO, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=15";
-import { HAN, categoryAbout, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=3";
-import { asSearched, askedMoves, asksWhatIsLeft, asksWhatIsOwed, goesWith, isAboutWallet, isBrand, isMoving, movedBetween, paidWith, walletsIn, withoutOwed, withoutPaidIn } from "./assistant-wallets.js?v=1";
+import { HAN, categoryAbout, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=4";
+import { asSearched, askedMoves, asksWhatIsLeft, asksWhatIsOwed, goesWith, isAboutWallet, isBrand, isMoving, movedBetween, paidWith, walletsIn, withoutOwed, withoutPaidIn } from "./assistant-wallets.js?v=2";
 
 const MAX_AMOUNT = 999_999_999.99; // what an amount field takes
 
@@ -165,7 +165,8 @@ const INSTALMENT = /(?:instal\w*|ansuran|分期(?:付款)?|第)\s?$/; // "laptop
  * (12/25 in November is this year's, 12月30日 in January last year's), and a question
  * (`past`) is never about a day to come.
  */
-export function findDates(s, today, { past = false } = {}) {
+export function findDates(said, today, { past = false } = {}) {
+  const s = said.replace(/\n/g, "|"); // no day over two lines: "rent 189 on oct 5", "oct 5 toll 7"
   const found = [];
   const thisYear = Number(today.slice(0, 4));
   const latest = plusDays(today, past ? 0 : 60);
@@ -180,7 +181,7 @@ export function findDates(s, today, { past = false } = {}) {
       const before = s[m.index - 1] || "";
       const rest = s.slice(m.index + m[0].length);
       if (/\d$/.test(m[0]) && /^\d/.test(rest)) continue; // half of a longer number
-      if (/^\d/.test(m[0]) && /[\d.,/-]/.test(before)) continue;
+      if (/^\d/.test(m[0]) && /[\d./-]/.test(before)) continue; // behind a comma it is a day: 早餐8,10月5号午餐12
       if (/^[a-z]/.test(m[0]) && /[a-z]/.test(before)) continue;
       if (/[a-z]$/.test(m[0]) && /^[a-z]/.test(rest)) continue; // TGI Fridays
       if (m[0][0] === "前" && /[目以之提]/.test(before)) continue; // 目前晚餐
@@ -579,7 +580,7 @@ function noteFrom(text, range, amounts, dates) {
 const AFTER_TAX = /(?:after|before)[- ]tax|税[后前]/g;
 // Whom the money was for in 给我妈, 还我朋友, 给我的猫: nobody gave or returned it to "me".
 const SOMEBODY = "\\s?(?:的\\s?)?(?:[妈爸爹娘哥姐弟妹嫂婆爷叔姨舅姑伯婶侄甥孙岳女孩猫狗]|儿子?|老[婆公爸妈师]|男[友朋]|朋友|同[学事]|外[婆公甥孙]|公公|奶奶|小(?:孩|弟|妹|姨|舅|姑|叔)|[大二三四][哥姐嫂弟妹伯叔舅姨姑]|家(?!用)|房东|员工|工人|学生|客户|阿|表|堂|干[妈爸儿女]|父|母|太太|先生|丈夫|媳妇|宝|自己|邻居|亲戚|宠物|手机|车(?![钱费]))";
-const RECEIVED = new RegExp("(?:^|[^a-z])(?:refund(?:ed)?(?! to)|rebate|cash\\s?back|reimburse\\w*|received?(?!.{0,20}(?:bill|invoice|saman|summons))|(?:got|get|was|been) paid|(?:(?:re)?pa(?:id|ys?)|g[ai]ve[sn]?|sen[dt]s?|transfer(?:red|s)?|return(?:ed|s)?|lent) me|got back (?:my |the )?(?:rm ?)?(?:\\d|deposit|money|cash|change|loan)|got (?:my |the )?(?:deposit|money|cash|loan) back|deposit (?:was |is |got )?(?:returned|back(?! (?:in|to|into)(?![a-z])))|returned (?:my|the) deposit|got (?:rm ?)?\\d[\\d.,]* (?:ringgit )?from|(?:take[- ]home|overtime|ot|monthly) pay)(?![a-z])"
+const RECEIVED = new RegExp("(?:^|[^a-z])(?:refund(?:ed)?(?! to (?!m[ey](?![a-z])))|rebate|cash\\s?back|reimburse\\w*|received?(?!.{0,20}(?:bill|invoice|saman|summons))|(?:got|get|was|been) paid|(?:(?:re)?pa(?:id|ys?)|g[ai]ve[sn]?|sen[dt]s?|transfer(?:red|s)?|return(?:ed|s)?|lent) me|got back (?:my |the )?(?:rm ?)?(?:\\d|deposit|money|cash|change|loan)|got (?:my |the )?(?:deposit|money|cash|loan) back|deposit (?:was |is |got )?(?:returned|back(?! (?:in|to|into)(?![a-z])))|returned (?:my|the) deposit|got (?:rm ?)?\\d[\\d.,]* (?:ringgit )?from|(?:take[- ]home|overtime|ot|monthly) pay)(?![a-z])"
   + "|退(?:款(?!给)|税|钱|回|还|了|货|押金|票)|返现|报销|收到(?!.{0,8}(?:账单|罚单|saman|bill))|收了|收回|入账|到账|进账|[跟向问](?!我\\s?借).{1,6}借"
   + `|给了?我(?!${SOMEBODY}|\\s?买(?!菜?.{0,2}钱))|还了?钱?给?我(?!${SOMEBODY}|\\s?(?:的\\s?)?(?:欠|信用|[卡房贷债]))|借了?我(?!${SOMEBODY})|(?:[转付汇打]了?[账帐钱]?|[转付汇打还交]给)我(?=\\s*(?:$|[\\d零一二两三四五六七八九十百千,，.。了钱]|rm))`
   + "|(?:^|[\\s,，。;；、\\d我又刚经]|[今昨前]天)收(?:房租|租金?|钱|款(?![机码])|学费|[押定订]金|利息|工钱|尾款|货款)");
@@ -779,9 +780,10 @@ function saysHowMany({ value, plain, plural, spent }, text) {
  * Cuts a message into one part per record: [{ start, end, amount }]. A separator only
  * counts between two parts that each have an amount ("fish and chips 15" stays whole).
  * `words(range, amounts)` gives what a range says without them, and `unnamed` is `s` without
- * the names of wallets.
+ * the names of wallets. `saysHow(range)`: whether it only says how something was paid; then
+ * that was the thing before it.
  */
-function splitRecords(s, amounts, dates, words, isAbout, unnamed) {
+function splitRecords(s, amounts, dates, words, isAbout, unnamed, saysHow) {
   const least = Math.max(...amounts.map((a) => a.rank)) > 1 ? 1.5 : 1;
   const likely = (list) => (list.some((a) => a.rank >= 2) ? list.filter((a) => a.rank >= 2) : list.filter((a) => a.rank >= least));
   const cuts = [...s.matchAll(SEPARATORS)].filter((m) => !amounts.some((a) => a.start <= m.index && m.index < a.end));
@@ -798,7 +800,9 @@ function splitRecords(s, amounts, dates, words, isAbout, unnamed) {
     const isLeading = (list) => !words({ start: waiting ?? from, end: list[0].start }, []);
     // "12 lunch, 5 drinks": as the first one, so not five of them
     if (!own.length && inside.length === 1 && inside[0].plural && parts[0]?.leading && isLeading(inside)) own = inside;
-    if (!own.length) {
+    if (!own.length && waiting === null && parts.length && saysHow({ start: from, end })) {
+      parts.at(-1).end = end; // "午餐12，用TNG付的，咖啡5"
+    } else if (!own.length) {
       waiting ??= from;
     } else {
       const part = { start: waiting ?? from, end, amounts: own };
@@ -922,6 +926,15 @@ function walletsOf(s, records, named, words) {
   return { paid: paid.map((list) => list ?? all), said, used };
 }
 
+const INTO_IT = /(?:(^|[^a-z])(?:in)?to(?:\s+(?:my|the))?|[到进入])\s*$/; // "bonus 500 to maybank" is no bonus that is paid to somebody
+
+/** Whether all that a text says is known: "bonus", but not "alice". */
+function isAllKnown(text) {
+  const lower = normalize(text);
+  const known = knownWords(lower).filter((w) => w.level > 1).map((w) => ({ start: w.at, end: w.at + w.length }));
+  return known.length > 0 && !/[\p{L}\p{N}]/u.test(without(lower, known));
+}
+
 /** Where a category with a number in its name stands ("Form 4", "Trip 2027"). */
 function numbersInNames(s, categories) {
   const found = [];
@@ -973,7 +986,12 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId,
   [text, s, unnamed] = [text, s, unnamed].map((said) => without(said, sums));
 
   const words = (range, taken) => noteFrom(text, range, taken, dates);
-  const records = splitRecords(s, withoutLists(s, amounts), dates, words, isAbout, unnamed);
+  const saysHow = (range) => {
+    const names = named.filter((n) => within(n, range));
+    const besides = without(s, names.map((n) => paidWith(s, n) ?? n)).slice(range.start, range.end);
+    return names.length > 0 && !/:\s*$/.test(besides) && !/[\p{L}\p{N}]/u.test(besides.replace(/[都是也全的了]|(?:^|[^a-z])(?:paid|it|was|all|both|just|also)(?![a-z])/g, " "));
+  };
+  const records = splitRecords(s, withoutLists(s, amounts), dates, words, isAbout, unnamed, saysHow);
   records.forEach((r, i) => { // "lunch 12 tng coffee 5", "transfer 50 from tng to maybank fee 1"
     const next = records[i + 1];
     for (const n of next && r.end === next.start ? named : []) {
@@ -1024,9 +1042,9 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId,
     note = toldTo(note) || note; // "lunch 12, add coffee 5", 用TNG帮我记午餐12
     if (i > 0 && note[0] === "加" && !isAbout(note.slice(0, 2)) && isAbout(note.slice(1))) note = note.slice(1); // 加油50加停车3
 
-    const said = without(s, used).slice(record.start, record.end); // "lunch 12 salary account" isn't earned
+    const said = without(s, used.map((n) => ({ ...n, start: s.slice(0, n.start).replace(INTO_IT, "$1").length }))).slice(record.start, record.end); // "lunch 12 salary account" isn't earned
     let type = typeOf(said);
-    if (type) listed = /收到|收入[:：]|received/.test(said) ? type : null;
+    if (type) listed = /收到|收入[:：]|received/.test(said) && !isAllKnown(note.replace(/收到|收入[:：]?|received/gi, " ")) ? type : null;
     if (move) type = move.from ? "expense" : "revenue"; // taken out, or somebody paid it in
     type ??= (!isAbout(note) && listed) || "expense";
     const category = categoryFor(note, noteWithout([...names, ...used]) || note, type, { categories, transactions, lastCategoryId });
@@ -1261,8 +1279,13 @@ function readQuestion(text, s, { today, categories, transactions, wallets, named
 /** "total from 1 to 4 may", "expenses in 2027-11": whether the only numbers are those of the time asked about. */
 function asksAboutDays(text, s, context) {
   if (!MAY_ASK.test(s)) return false;
-  const { at } = findPeriod(s, context.today);
-  return Boolean(at?.length) && /\d\D+\d/.test(s.slice(at[0].start, at.at(-1).end)) && readRecords(text, without(s, at), context).why === "amount";
+  const { at, unit } = findPeriod(s, context.today);
+  if (!at?.length || readRecords(text, without(s, at), context).why !== "amount") return false;
+  if (/\d\D+\d/.test(s.slice(at[0].start, at.at(-1).end))) return true;
+  // "5 oct spending", "oct 5 food expenses", but "lunch cost 5 oct" says what the 5 was for
+  const rest = withoutFiller(without(s, [...at, ...context.named.map((n) => paidWith(s, n) ?? n)]));
+  const name = categoryNamedIn(rest, context.categories);
+  return unit === "day" && !/[\p{L}\p{N}]/u.test(name ? without(rest, [{ start: name.at, end: name.at + name.length }]) : rest);
 }
 
 /** What is left of `words` with the rest blanked out, the way it was typed in `text`. */

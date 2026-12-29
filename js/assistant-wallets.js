@@ -1,7 +1,7 @@
 // The wallets in a chat message: what a record was paid with ("kopi 3.50 tng"), money moved
 // from one to another ("转 50 到 TNG") and which one a question is about. Pure functions for
 // js/assistant-parser.js, which hands over the text and the names in small letters.
-import { HAN, findWord, knownWords } from "./assistant-words.js?v=3";
+import { HAN, findWord, knownWords } from "./assistant-words.js?v=4";
 
 const blank = (text) => " ".repeat(text.length);
 const word = (words) => `(?:^|[^a-z])(?:${words})(?![a-z])`;
@@ -135,8 +135,8 @@ function strangersIn(s, own, wallets) {
 
 // ── What it was paid with ───────────────────────────────────────────────────
 
-const PAID_BY = /(?:(^|[^a-z])(?:(?:all|both|paid|pay)\s+)*(?:by|with|via|using|used?|from|thru|through|on|in|into|to|all|both|it's)(?:\s+(?:my|the))?|(?:都是?|全部?)?(?:用了?|刷了?|从|以|拿|到|进|入|存|[通透经]过)|都是?|全部?)\s*$/;
-const PAID = /^\s*(?:付[款了]?|支付|刷[的了]?|扣[款掉的]?|出钱|里面?)/;
+const PAID_BY = /(?:(^|[^a-z])(?:(?:all|both|paid|pay)\s+)*(?:by|with|via|using|used?|from|thru|through|on|in|into|to|all|both|it's)(?:\s+(?:my|the))?|(?:都是?|全部?)?(?:用了?|刷了?|从|以|拿|[存放汇转打]?[到进入]|存|[通透经]过)|都是?|全部?)\s*$/;
+const PAID = /^\s*(?:(?:付[款了]?|支付|刷了?|扣[款掉]?|出钱)的?|里面?)/;
 
 /** The range of a wallet's name with the words that say it was paid with; null without any. */
 export function paidWith(s, { word, start, end }) {

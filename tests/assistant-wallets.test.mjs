@@ -155,6 +155,30 @@ test("several records: each its own wallet, one at the end of all of them for th
   each({ "午餐12，咖啡5，都用现金": ["12 午餐 cash", "5 咖啡 cash"], "午餐12，咖啡5，全部现金": ["12 午餐 cash", "5 咖啡 cash"], "用TNG：早餐5，午餐12": ["5 早餐 tng", "12 午餐 tng"] }, (m) => items(m, CHINESE));
 });
 
+test("how something was paid, said behind it: not how the next one was", () => {
+  each({
+    "午餐12，用TNG付的，咖啡5": "12 午餐 tng, 5 咖啡 -",
+    "午餐12，用TNG付的，晚餐20，用现金付的": "12 午餐 tng, 20 晚餐 cash",
+    "午餐12，咖啡5，用TNG付的": "12 午餐 tng, 5 咖啡 tng",
+    "lunch 12, paid by tng, coffee 5": "12 lunch tng, 5 coffee -",
+    "lunch 12, tng, coffee 5, cash": "12 lunch tng, 5 coffee cash",
+    "用TNG，午餐12，咖啡5": "12 午餐 tng, 5 咖啡 tng",
+    "午餐12，TNG: 咖啡5": "12 午餐 -, 5 咖啡 tng", // a heading
+    "工资3000，存进Maybank，鞋子 77": "+3000 工资 bank, 77 鞋子 -", // and the shoes are no transfer
+    "工资3000，转到Maybank": "+3000 工资 bank",
+    "午餐12，TNG充值，50": "12 午餐 -, 50 bank > tng",
+  }, (m) => read(m));
+});
+
+test("what was earned and goes into a wallet is no payment to somebody", () => {
+  each({
+    "salary 3000 to maybank": "+3000 salary bank",
+    "185 bonus to my tng": "+185 bonus tng",
+    "refund 188 to cash": "+188 refund cash",
+    "bonus to staff 500 cash": "500 bonus to staff cash",
+  }, (m) => read(m));
+});
+
 test("the number in a wallet's name is no amount", () => {
   const cards = [wallet("a", "Visa 1234", "card"), wallet("b", "Visa 5678", "card")];
   assert.deepEqual(items("petrol 50 visa 5678", cards), ["50 petrol b"]);
