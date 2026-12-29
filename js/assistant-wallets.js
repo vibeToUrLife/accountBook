@@ -326,7 +326,7 @@ export function movedBetween(s, record, { named: own, rest: unnamed, wallets, is
 export function askedMoves(s, { named, rest, wallets }) {
   const isCard = named.some((n) => n.wallets.some((w) => w.kind === "card"));
   if (!isMoving(s) && !(isCard && PAY.is.test(s))) return null;
-  if (/\p{L}/u.test(besides(rest))) return null; // to Ali, for parking
+  if (/\p{L}/u.test(besides(rest).replace(/多少|几多/g, ""))) return null; // to Ali, for parking
   if (named.length === 1 && MOVE.is.test(s) && OUT_OF.test(s.slice(0, named[0].start))) return { from: named[0].wallets };
   const move = movedBetween(s, { start: 0, end: s.length, amount: { end: 0 } }, { named, rest, wallets, isIncome: false });
   if (!move?.to) return null;

@@ -525,7 +525,7 @@ test("asked how much was moved", () => {
     "how much did i transfer to ali": "question",
     "how much did I spend with tng": "question",
   }, (m) => moved(m));
-  each({ "这个月tng充值多少": "any > tng 2026-10", "上个月tng充了多少钱": "any > tng 2026-09", "这个月取了多少钱": "any > cash 2026-10", "这个月还了多少信用卡": "any > visa 2026-10", "这个月充值多少": "question" }, (m) => moved(m, CHINESE));
+  each({ "这个月转了多少到tng": "any > tng 2026-10", "上个月从大众银行转了多少去tng": "bank > tng 2026-09", "这个月转了多少给阿明": "question", "这个月tng充值多少": "any > tng 2026-10", "上个月tng充了多少钱": "any > tng 2026-09", "这个月取了多少钱": "any > cash 2026-10", "这个月还了多少信用卡": "any > visa 2026-10", "这个月充值多少": "question" }, (m) => moved(m, CHINESE));
   assert.equal(moved("how much did i reload tng this month", []), "question");
 });
 
