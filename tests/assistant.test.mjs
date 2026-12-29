@@ -266,6 +266,9 @@ test("several things in one message are several records", () => {
     "tnb 150 air selangor 30 unifi 129": [[150, "tnb"], [30, "air selangor"], [129, "unifi"]],
     "aeon milk 6.50 bread 4.20 eggs 12": [[6.5, "aeon milk"], [4.2, "bread"], [12, "eggs"]],
     "breakfast 8 groceries 120": [[8, "breakfast"], [120, "groceries"]],
+    "玩具103 门票112.55": [[103, "玩具"], [112.55, "门票"]],
+    "洗衣98 快递12": [[98, "洗衣"], [12, "快递"]],
+    "laundry 12 toys 35.90": [[12, "laundry"], [35.9, "toys"]],
     "zus 12.90 tealive 10.90": [[12.9, "zus"], [10.9, "tealive"]],
     "lunch 15 sst 1": [[15, "lunch"], [1, "sst"]],
     "2份早餐 一份8块 一份10块": [[8, "2份早餐 一份"], [10, "一份"]],
@@ -374,6 +377,10 @@ test("what came in is income, what went out is an expense", () => {
   assert.deepEqual(income("salary 3000, rent 1200"), [3000, -1200]);
   assert.deepEqual(income("工资3000，给妈妈500"), [3000, -500]);
   assert.deepEqual(income("收到 Alice 50，Bob 30"), [50, 30]);
+  assert.deepEqual(income("收到奖金 500，玩具 55"), [500, -55], "a list of who paid, not of what came in");
+  assert.deepEqual(income("received bonus 500, toys 55"), [500, -55]);
+  for (const said of ["refund today 50", "rm50 refund today", "refund to me 50"]) assert.deepEqual(income(said), [50], said);
+  assert.deepEqual(income("refund to ali 50"), [-50]);
 
   // An expense never goes under Salary, and income without a word for it does.
   for (const message of ["income tax 500", "car loan interest 300", "hire freelance designer 500"]) {
@@ -461,6 +468,10 @@ test("dates: relative, with the day first, and in words", () => {
 
 test("a date counts for what it stands with, and for all when it says so", () => {
   each({
+    "rent 189 on oct 5\noct 5 toll 7.20": ["2026-10-05", "2026-10-05"],
+    "早餐8,10月5号午餐12": ["2026-10-31", "2026-10-05"], // no space behind the comma
+    "午餐12,3天前晚餐20": ["2026-10-31", "2026-10-28"],
+    "lunch 12,5 oct dinner 20": ["2026-10-31", "2026-10-05"],
     "昨天午餐12，晚餐20": ["2026-10-30", "2026-10-30"],
     "昨天，午餐12，晚餐20": ["2026-10-30", "2026-10-30"],
     "dinner 30 yesterday, parking 5": ["2026-10-30", "2026-10-30"],
@@ -791,6 +802,14 @@ test("answers count the days of the period, by date", () => {
   assert.equal(answer("how much is salary minus transport this month").net, 2950);
   // Income asked for: only that is counted.
   assert.deepEqual(answer("这个月收入多少"), { expense: 0, revenue: 3000, net: 3000, count: 1, by: "all" });
+});
+
+test("questions: what was spent on a day, with nothing else in the message", () => {
+  for (const message of ["5 oct spending", "oct 5 expenses", "total 5 oct", "spent 5 oct", "oct 5 food expenses", "spending on 5 oct"]) {
+    const { kind, period } = parse(message);
+    assert.deepEqual([kind, period?.from, period?.to], ["question", "2026-10-05", "2026-10-05"], message);
+  }
+  for (const message of ["lunch cost 5 oct", "spending 5 ringgit", "5 oct spending 20"]) assert.equal(parse(message).kind, "records", message);
 });
 
 test("a message with nothing to record or answer says what is missing", () => {
