@@ -10,6 +10,7 @@ import { addDays, dateFromISO, dateObjToISO, daysBetween, isRealDate } from "../
 import { cents, check, inOrOut, orderOf, plainOf, signed } from "./statement-check.js?v=1";
 import { stepsOfPages } from "./statement-pages.js?v=1";
 import { stepsOfRows } from "./statement-rows.js?v=1";
+import { oddsOf, paidToCard, wayOf } from "./statement-ways.js?v=1";
 import { clean, daysIn, iso, isOpening, last } from "./statement-words.js?v=1";
 
 // ── Days ────────────────────────────────────────────────────────────────────
@@ -64,12 +65,7 @@ function dayMade(text, today) {
 
 // ── What moved ──────────────────────────────────────────────────────────────
 
-// "Reload" is money in on an e-wallet's statement, and "TNG RELOAD" money out on a bank's.
-const CAME_IN = /\b(?:receiv\w*|(?:transfer|trf|tfr) (?:from|fr)|refund|cash ?in|cash ?back|earnings?|salary|gaji|dividend|interest|hibah|credit(?! card)|deposit|reversal)\b|^(?:(?:quick|auto|cash|online)[ -]?)?(?:reload|top ?-?up)\b|收款|退款|充值|收入|利息|工[资資]/i;
-const PAID_TO_CARD = /payment|\bpymt\b|\bpaid\b|bayaran|thank you|refund|reversal|cash ?back|\bibg\b|\bibft\b|还款|還款|退款/i;
 const FAILED = /fail|cancel|declin|reject|unsuccess|void|expired|gagal|batal|失[败敗]|取消|[关關][闭閉]/i;
-const ON_CARD = /credit card|kad kredit|card statement|信用卡/i;
-const isCard = (head) => ON_CARD.test(head);
 
 /** The numbers of accounts and cards in a text. */
 const accountsIn = (text) => new Set([...text.matchAll(/(?:account|akaun|\ba\/c|\bacc\b|card|\bkad\b|[账賬帳][号號户戶]|卡[号號])[^\n\d]{0,40}(\d[\d -]{5,}\d)/gi)].map(([, number]) => number.replace(/\D/g, "")));
@@ -95,12 +91,16 @@ function withoutSums(all) {
     if (raw.date) tables.set(raw.table, { first, dated: i, end: i });
     else if (raw.balance && dated != null) tables.set(raw.table, { first, dated, end: i });
   });
-  // The same date in two lines of a page: then each has its own.
-  const each = all.some((raw, i) => {
-    const before = all[i - 1];
+  // Transactions without a date among those with one: it is printed once a day. If more of them
+  // have the same as the one above, on a page, each has its own.
+  const moves = all.filter((raw) => movedBy(raw) && !raw.opening);
+  const alike = moves.filter((raw, i) => {
+    const before = moves[i - 1];
     return raw.date && before?.date && raw.table === before.table && raw.page === before.page && raw.date.m === before.date.m && raw.date.d === before.date.d;
-  });
-  const daily = !each && all.some((raw, i) => dateless(raw) && raw.words && i > tables.get(raw.table)?.first && i < tables.get(raw.table).dated);
+  }).length;
+  const within = all.filter((raw, i) => dateless(raw) && raw.words && i > tables.get(raw.table)?.first && i < tables.get(raw.table).dated).length;
+  const each = alike > 0 && alike >= within;
+  const daily = !each && within > 0;
   let [above, begun] = [null, false];
   return all.filter((raw, i) => {
     if (raw.out?.value && raw.in?.value) return false; // of both columns
@@ -115,8 +115,7 @@ function withoutSums(all) {
 }
 
 /** Sorts out directions and days, and checks the balances. */
-function finish({ steps: found, head, above, names }, today) {
-  const card = isCard(head);
+function finish({ steps: found, card, head, above, names }, today) {
   const list = withoutSums(found.map((raw) => {
     const words = `${raw.kind ?? ""} ${raw.text ?? ""}`.trim();
     return { ...raw, words, opening: isOpening(words) };
@@ -127,7 +126,7 @@ function finish({ steps: found, head, above, names }, today) {
   for (const raw of list) {
     if (raw.date || raw.unread) date = raw.date; // else that of the line above: some print it once a day
     if (FAILED.test(raw.status ?? "")) continue;
-    let step = { ...signed(raw, { ...raw, plain }), words: raw.words, raw, date, table: raw.table, opening: raw.opening };
+    let step = { ...signed(raw, { ...raw, plain }), words: raw.words, way: wayOf(raw.words, card), raw, date, table: raw.table, opening: raw.opening };
     if (raw.guess && step.told === "columns") step.told = null;
     if (raw.opening && step.cents && step.balance == null) step = { ...step, balance: step.cents * (step.sign || 1), cents: 0, sign: 0 };
     if (step.cents || step.balance != null) steps.push(step);
@@ -165,16 +164,16 @@ function finish({ steps: found, head, above, names }, today) {
   for (const step of moves) {
     const sure = !!step.sign && !step.raw.guess;
     const by = unmarked || (checked.signs.get(step) ?? 0);
-    step.sure = sure || (!step.sign && !!by && (!!unmarked || !checked.unclear));
+    step.sure = sure || (!step.sign && !!by && (!!unmarked || !(checked.unclear || checked.either)));
     // Nothing tells but the words, and that there was less than nothing before if it came in.
-    const below = !card && step.balance != null && step.balance < step.cents;
-    step.sign ||= by || ((card ? PAID_TO_CARD : CAME_IN).test(step.words) && !below ? 1 : -1);
+    const below = card < 2 && !checked.owed && step.balance != null && step.balance < step.cents;
+    step.sign ||= by || (step.way > 0 && !below ? 1 : -1);
   }
-  // Cards often count what is owed: 45.60 for a purchase, and -500.00 for a payment.
+  // Cards often count what is owed: 45.60 for a purchase, and -500.00 for a payment. Where it
+  // doesn't say that it is a card, nearly all have to be purchases, and one of the others such a payment.
   const [less, more] = [-1, 1].map((sign) => moves.filter((step) => step.sign === sign));
-  const paid = less.some((step) => PAID_TO_CARD.test(step.words));
-  const cameIn = more.filter((step) => CAME_IN.test(step.words));
-  const turned = !told && marks.has(-1) && !checked.good && (card ? paid || less.length <= more.length : paid && more.length > less.length * 2 && cameIn.length * 4 < more.length);
+  const owing = () => less.some((step) => paidToCard(step.words)) && more.length > less.length * 2 && more.filter((step) => step.way > 0).length * 4 < more.length;
+  const turned = !told && marks.has(-1) && !checked.good && oddsOf(moves) < 0 && (card === 2 || owing());
 
   const rows = moves.map((step) => ({
     dateISO: step.dateISO, amount: step.cents / 100, type: step.sign * (turned ? -1 : 1) < 0 ? "expense" : "revenue", sure: step.sure,
@@ -186,7 +185,7 @@ function finish({ steps: found, head, above, names }, today) {
   return {
     rows: rows.sort((a, b) => (a.dateISO < b.dateISO ? -1 : a.dateISO > b.dateISO ? 1 : 0)),
     adds: rows.length < moves.length ? false : adds,
-    certain: told || !!checked.good,
+    certain: told || (!!checked.good && !checked.either),
     closing: adds && !account && lastDay ? { amount: (left / 100) * (checked.owed ? -1 : 1), dateISO: lastDay } : null,
     heads,
   };
@@ -228,5 +227,5 @@ function noteOf({ text = "", kind = "" }) {
  *   the place of a row's
  */
 export function readStatement({ sheets, pages }, { today }) {
-  return finish(pages ? stepsOfPages(pages, { today, isCard }) : stepsOfRows(sheets, { isCard }), today);
+  return finish(pages ? stepsOfPages(pages, { today }) : stepsOfRows(sheets), today);
 }

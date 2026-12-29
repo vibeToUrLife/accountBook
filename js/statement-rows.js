@@ -1,6 +1,7 @@
 // The transactions in the rows of a CSV file or of the sheets of an Excel file. Pure functions.
 import { check, inOrOut, orderOf, plainOf, signed } from "./statement-check.js?v=1";
-import { clean, columnsNamed, isMoney, isName, isOpening, isSum, readAmount, readDate, saysMuch } from "./statement-words.js?v=1";
+import { cardIn, wayOf } from "./statement-ways.js?v=1";
+import { clean, columnsNamed, isMoney, isName, isOpening, isSum, joinNames, readAmount, readDate, roleOf, saysMuch } from "./statement-words.js?v=1";
 
 /** The rows of a CSV file, each a list of texts. The separator is the one that splits most lines alike. */
 export function readCsv(text) {
@@ -85,29 +86,50 @@ function columnsByContent(all) {
 }
 
 /**
- * The columns that the row `i` names: { columns, height }, or null. Their names may take two rows:
- * "Amount (RM)" above "Debit" and "Credit". A column for the date may have a name we don't know.
+ * The names in two rows as one: "Amount (RM)" above "Debit" and "Credit". What stands above
+ * several columns has its text in the first of them. `grew`: with the upper one they say something else.
+ */
+function joined(upper, lower) {
+  const roles = (cells) => new Set(cells.map(roleOf).filter(Boolean)).size;
+  const isUpper = roles(upper) > roles(lower); // names more: the other one only adds to it
+  let grew = false;
+  const names = Array.from({ length: Math.max(upper.length, lower.length) }, (_, c) => {
+    const low = lower[c] ?? "";
+    const up = upper[c] || (roleOf(low) === "amount" && upper.slice(0, c).filter(Boolean).pop()) || "";
+    if (!up || !low) return up || low;
+    const one = isUpper ? joinNames(up, low, false) : joinNames(low, up);
+    grew ||= !!one?.grew;
+    return one?.text ?? (isUpper && upper[c] ? up : low);
+  });
+  return { names, grew };
+}
+
+/**
+ * The columns that the row `i` names: { columns, height }, or null, also when it is only the title
+ * above them. Their names may take two rows. A column for the date may have a name we don't know.
  */
 function namesAt(rows, i) {
   if (hasNumbers(rows[i])) return null;
-  const below = rows[i + 1] && !hasNumbers(rows[i + 1]) && rows[i + 1].every(isName) ? rows[i + 1] : null;
-  // What stands above several columns has its text in the first of them.
-  const over = below && Array.from({ length: Math.max(rows[i].length, below.length) }, (_, c) => rows[i][c] || (below[c] && rows[i].slice(0, c).filter(Boolean).pop()) || "");
-  const both = over && over.map((said, c) => [said, below[c]].filter(Boolean).join(" "));
-  let best = null;
-  for (const [cells, height] of [[rows[i], 1], [both, 2]]) {
-    if (!cells) continue;
-    let columns = columnsNamed(asCells(cells), { dateless: true });
-    if (!columns) continue;
+  const read = (cells, height, grew = false) => {
+    const columns = columnsNamed(asCells(cells), { dateless: true });
+    if (!columns) return null;
     if (columns.length && !columns.some(({ role }) => role === "date")) {
       const next = rows.slice(i + height, i + height + 40);
-      const date = columns.find(({ role, x1 }) => !isMoney({ role }) && share(next, x1, isDate) > 0.7);
-      if (!date) columns = null;
-      else date.role = "date";
+      const date = cells.filter(Boolean).length > 2 && columns.find(({ role, x1 }) => !isMoney({ role }) && share(next, x1, isDate) > 0.7);
+      if (!date) return null;
+      date.role = "date";
     }
-    if (columns && (!best || saysMuch(columns) > saysMuch(best.columns))) best = { columns, height };
-  }
-  return best;
+    return { columns, height, grew };
+  };
+  const one = read(rows[i], 1);
+  const below = rows[i + 1] && !hasNumbers(rows[i + 1]) && rows[i + 1].every(isName) ? rows[i + 1] : null;
+  if (!below) return one;
+  const { names, grew } = joined(rows[i], below);
+  const both = read(names, 2, grew);
+  if (one) return both && saysMuch(both.columns) > saysMuch(one.columns) ? both : one;
+  const alone = both && read(below, 2);
+  const more = alone ? saysMuch(both.columns) - saysMuch(alone.columns) : 1;
+  return more > 0 || (!more && grew) ? both : null;
 }
 
 /** A row as finish() in js/statement.js takes it, or null when it is no transaction. */
@@ -143,9 +165,10 @@ function joinThousands(cells, width) {
   return joined.length >= width ? joined : cells;
 }
 
-/** The transactions in the rows of each sheet, as finish() takes them: { steps, head, above, names }. */
-export function stepsOfRows(sheets, { isCard }) {
+/** The transactions in the rows of each sheet, as finish() takes them: { steps, card, head, above, names }. */
+export function stepsOfRows(sheets) {
   const steps = [];
+  let mentioned = 0; // a card, in a sheet without names
   const above = [];
   const names = [];
   for (const rows of sheets) {
@@ -169,18 +192,20 @@ export function stepsOfRows(sheets, { isCard }) {
     }
     if (above.length > from) continue;
     // Without names: of the ways in which it may be meant, the one in which the balances add up.
+    const card = cardIn(textOf(rows.slice(0, 20)));
     const ways = columnsByContent(rows).map((list) => {
       const own = rows.map((cells) => asStep(cells, list, above.length)).filter(Boolean);
-      const card = isCard(textOf(rows.slice(0, 20)));
-      const { good, bad, owed } = check(own.map((step) => ({ ...signed(step, { ...step, plain: plainOf(own) }), table: 0 })), { card, order: orderOf(own) });
-      return { own, good, score: good - bad - (owed === card ? 0 : 0.5) };
+      const { good, bad, unlikely } = check(own.map((step) => ({ ...signed(step, { ...step, plain: plainOf(own) }), way: wayOf(step.text, card), table: 0 })), { card, order: orderOf(own) });
+      return { own, good, score: good - bad - (unlikely ? 0.5 : 0) };
     });
     if (!ways.length) continue;
+    mentioned = Math.max(mentioned, card);
     const best = ways.reduce((a, b) => (b.score > a.score ? b : a));
     const guess = ways.length > 1 && !best.good;
     above.push([]);
     names.push([]);
     steps.push(...best.own.map((step) => ({ ...step, guess })));
   }
-  return { steps, head: textOf(above[0] ?? []), above: above.map(textOf), names: names.map(textOf) };
+  const head = textOf(above[0] ?? []);
+  return { steps, card: Math.max(mentioned, cardIn(head, textOf(names.flat()))), head, above: above.map(textOf), names: names.map(textOf) };
 }
