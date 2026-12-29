@@ -177,6 +177,18 @@ test("what is paid, settled, cancelled or has no date is left out", () => {
   assert.deepEqual(items.map((i) => i.name), ["a", "e"]);
 });
 
+test("a debt that is paid back bit by bit: what is left, and nothing once that is nothing", async () => {
+  const docs = {
+    "devices/d": phone(), "users/a/debts/x": debt("Ali", 200, today, { payments: { p1: { amount: 50, dateISO: "2026-10-05" }, p2: { amount: 49.9 } } }),
+    "users/a/debts/y": debt("Mei", 80, today, { payments: { p1: { amount: 80 } } }),
+    "users/a/debts/z": debt("Tom", 0.8, today, { payments: { p1: { amount: 0.7 }, p2: { amount: 0.1 } } }), // 0.7 + 0.1 is 0.7999999999999999
+  };
+  assert.deepEqual((await run(docs)).sent.map(([, , body]) => body), ["还 Ali 100.10"]);
+  const odd = { toString: 1, valueOf: 1 };
+  const strange = [odd, null, "abc", 7, [null, 3], { p: null }, { p: { amount: odd } }, { p: { amount: -5 } }].map((payments) => debt("Ali", 5, today, { payments }));
+  assert.deepEqual(dueIn({ subscriptions: [], debts: strange }, TODAY).map((i) => i.amount), strange.map(() => 5));
+});
+
 test("the message: one day in the title, several in the text", () => {
   const items = dueIn({ subscriptions: [sub("Unifi", 139, today), sub("Netflix", 54.9, "2026-11-03")], debts: [debt("Ali", 200, "2026-11-04", { direction: "owed_to_me" }), debt("Mei", 30.5, "2026-11-01")] }, { from: "2026-10-26", to: "2026-11-05" })
     .sort((a, b) => (a.date < b.date ? -1 : 1));

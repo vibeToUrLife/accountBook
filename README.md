@@ -22,7 +22,7 @@ A personal finance tracker built with plain **HTML/CSS/JavaScript** and **Fireba
 - **Quick templates** — save common records as one-tap chips
 - **Recurring transactions** — auto-add monthly bills/income; months missed while the app was closed are added when it next opens, and a rule on the 31st uses the last day of shorter months
 - **Subscriptions** tracking with renewal dates and billing cycles; a payment is recorded on its renewal date, also when you tap it days later
-- **Debts & lending** — track who owes you and what you owe
+- **Debts & lending** — track who owes you and what you owe, paid back at once or bit by bit
 - **Savings goals** with targets and deadlines; add deposits and withdrawals to each goal, see its history, and the amount needed per month to hit the deadline
 
 ### Insights & reporting

@@ -1,7 +1,7 @@
 // Records as a list: a line for each, those of a day together under what the day came to. The
 // Records page, a budget's records, a day's records and the Dashboard's latest ones are such
 // lists; tapping a record opens it (see [data-action="open-record"] in app.js).
-import { t, locale } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
+import { t, locale } from "../i18n.js?v=15"; // query must match app.js so both share one module instance
 import { addDays, dateFromISO, dateObjToISO, searchable } from "../../utils.js?v=15";
 import { sumUp } from "../totals.js?v=6";
 import { TRANSFER } from "../wallets.js?v=2";

@@ -1,5 +1,5 @@
 // Quick Templates feature module. Reads/writes the form via ctx.els.
-import { t as tr } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
+import { t as tr } from "../i18n.js?v=15"; // query must match app.js so both share one module instance
 import { isRealDate, doubleTapGuard } from "../../utils.js?v=15";
 
 export function createTemplates(ctx) {

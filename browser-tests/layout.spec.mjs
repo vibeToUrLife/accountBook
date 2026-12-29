@@ -24,7 +24,7 @@ const LONG = [
   [U + "targets/x1", { text: `${WORD} ${LINK}`, age: 35, done: true, achievedAge: 34, ...at }], [U + "targets/x2", { text: "House", age: 40, done: false, ...at }],
   [U + "recurring/r1", { categoryId: "c1", categoryName: WORD, type: "expense", amount: 123456.78, note: LINK, dayOfMonth: 28, startISO: "2026-11-01", ...at }],
   [U + "templates/p1", { label: LINK.slice(0, 40), categoryId: "c1", categoryName: WORD, type: "expense", amount: 123456.78, note: LINK, ...at }],
-  [U + "debts/d1", { person: WORD, direction: "owed_to_me", amount: 1234567.89, note: LINK, dueDate: "2026-10-01", dateISO: "2026-09-01", status: "outstanding", ...at }],
+  [U + "debts/d1", { person: WORD, direction: "owed_to_me", amount: 1234567.89, note: LINK, dueDate: "2026-10-01", dateISO: "2026-09-01", status: "outstanding", payments: { p1: { amount: 234567.89, dateISO: "2026-10-05", createdAtISO: "" } }, ...at }],
   [U + "subscriptions/s1", { name: WORD, amount: 123456.78, cycle: "month", nextRenewal: "2026-11-02", categoryId: "c1", categoryName: WORD, status: "active", walletId: "w1", ...at }],
   [U + "wallets/w1", { name: "WWWWWWWWWWWWWWWWWWWWWWWW", kind: "bank", opening: 99999999.99, since: "2026-10-01", ...at }], [U + "wallets/w2", { name: "CIMB Visa Signature Card", kind: "card", opening: -1234567.89, since: "2026-10-01", ...at }],
   tx(1234.5, "2026-10-31", { walletId: "w1", note: LINK }), tx(12.5, "2026-10-31", { walletId: "w2" }),
@@ -65,6 +65,7 @@ async function everythingFits(page, check, { width }) {
   await dialog("a wallet", "wallets", "#walletList .rec");
   await dialog("the form of a wallet", "wallets", "#walletList .rec", "#editWalletBtn");
   await dialog("a transfer", "wallets", "#walletList .rec", '#walletRecords [data-action="open-transfer"]');
+  await dialog("a part of a debt", "debts", '[data-action="add-payment"]');
   await view(page, "settings");
   const importing = async (name, file) => {
     await page.setInputFiles(await page.isVisible("#importModal") ? "#importBody [data-statement]" : '.view-section[data-view="settings"] [data-statement]', { name: `${WORD.replaceAll("/", "-")}-${LINK.length}.csv`, mimeType: "text/csv", buffer: Buffer.from(file) });
@@ -115,7 +116,7 @@ for (const theme of ["light", "dark"]) app(`every text can be read: ${theme}`, {
   for (const [name, ...buttons] of [
     ["records", "#recordList .rec"], ["records", "#recordList .rec", "#editTxDeleteBtn"], ["budget", ".budget-row", "#editCategoryBtn"],
     ["wallets", "#walletList .rec", "#editWalletBtn"], ["wallets", "#walletList .rec", '#walletRecords [data-action="open-transfer"]'], ["goals", '[data-action="toggle-history"]', '[data-action="open-contribute"]'],
-    ["settings", "#inviteBtn"], ["records", "#assistantBtn"],
+    ["debts", '[data-action="add-payment"]'], ["settings", "#inviteBtn"], ["records", "#assistantBtn"],
   ]) {
     await view(page, name);
     for (const button of buttons) { await page.locator(button).first().click(); await settle(page, 300); }
@@ -211,6 +212,7 @@ const nothingCovered = async (page, check) => {
     ["records", "receiptViewerModal", "#recordList .rec", "#editTxPhotosBtn"],
     ["records", "confirmToast", "#recordList .rec", "#editTxDeleteBtn"],
     ["stats", "dayDetailModal", '[data-date="2026-10-30"]'],
+    ["debts", "paymentModal", '[data-action="add-payment"]'],
     ["records", "assistantPanel", "#assistantBtn"],
   ]) {
     await view(page, name);
@@ -477,6 +479,7 @@ app("keyboard: Tab goes round inside a dialog, Escape goes back to where it was 
     ["records", "#editTxPhotosBtn", "receiptViewerModal", "#recordList .rec"],
     ["records", "#editTxDeleteBtn", "confirmToast", "#recordList .rec"],
     ["stats", '[data-date="2026-10-30"]', "dayDetailModal"],
+    ["debts", '[data-action="add-payment"]', "paymentModal"],
     ["settings", "#exportPdfBtn", "report"],
   ]) {
     await view(page, viewName); await settle(page, 100);

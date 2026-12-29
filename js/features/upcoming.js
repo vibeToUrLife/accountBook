@@ -1,9 +1,10 @@
 // Upcoming feature module. Gathers everything that is about to fall due
 // (subscription renewals, debt due dates, recurring rules) into one sorted
 // list for the dashboard. `computeUpcoming` is pure so it can be unit tested.
-import { t, locale } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
+import { t, locale } from "../i18n.js?v=15"; // query must match app.js so both share one module instance
 import { addDays, dateFromISO, dateObjToISO, daysBetween } from "../../utils.js?v=15";
-import { alreadyRecorded, monthAfter, occurrenceDate } from "./recurring.js?v=14";
+import { alreadyRecorded, monthAfter, occurrenceDate } from "./recurring.js?v=15";
+import { isOpen, leftOf } from "./debts.js?v=15";
 
 // The next date a rule falls on that isn't recorded yet: this month's, or next month's
 // once that has passed or is done (see recurring.js).
@@ -34,14 +35,14 @@ export function computeUpcoming({ subscriptions = [], debts = [], recurringRules
   }
 
   for (const d of debts) {
-    if (d.status === "settled") continue;
+    if (!isOpen(d)) continue;
     if (!d.dueDate || d.dueDate > horizonEnd) continue;
     items.push({
       kind: "debt",
       id: d.id,
       label: d.person || "Debt",
       dateISO: d.dueDate,
-      amount: d.amount || 0,
+      amount: leftOf(d),
       direction: d.direction === "owed_to_me" ? "in" : "out",
       overdue: d.dueDate < today,
       view: "debts",

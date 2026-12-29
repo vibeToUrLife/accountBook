@@ -15,7 +15,7 @@ const EVERYTHING = [
   [U + "savingsGoals/g1", { name: "Trip", target: 3000, deadline: "2027-06-30", contributions: [{ id: "k1", amount: 200, kind: "deposit", dateISO: "2026-09-01", note: "", createdAtISO: "2026-09-01T04:00:00.000Z" }], ...at("2026-09-01T00:00:00Z") }],
   [U + "targets/l1", { text: "Marathon", age: 35, done: true, ...at("2026-09-02T00:00:00Z") }],
   [U + "recurring/r1", { categoryId: "c1", categoryName: "Food", type: "revenue", amount: 1200, note: "", dayOfMonth: 5, startISO: "2026-08-15", lastPostedMonth: "2026-10", walletId: "w1", ...at("2026-08-15T00:00:00Z") }],
-  [U + "debts/d1", { person: "Ali", direction: "i_owe", amount: 50, note: "dinner", dateISO: "2026-10-02", dueDate: "2026-11-30", status: "outstanding", ...at("2026-10-02T00:00:00Z") }],
+  [U + "debts/d1", { person: "Ali", direction: "i_owe", amount: 50, note: "dinner", dateISO: "2026-10-02", dueDate: "2026-11-30", status: "outstanding", payments: { p1: { amount: 20, dateISO: "2026-10-05", createdAtISO: "2026-10-05T01:00:00.000Z" } }, ...at("2026-10-02T00:00:00Z") }],
   [U + "subscriptions/s1", { name: "Netflix", categoryId: "c1", categoryName: "Food", amount: 54.9, cycle: "month", nextRenewal: "2026-11-30", renewalDay: 31, lastPaidISO: "2026-10-31", status: "active", walletId: "w2", ...at("2026-08-31T00:00:00Z") }],
   [U + "templates/p1", { label: "Coffee", categoryId: "c1", categoryName: "Food", type: "expense", amount: 8, note: "coffee", walletId: "w1", ...at("2026-09-03T00:00:00Z") }],
   [U + "transactions/t2", { categoryId: "c1", categoryName: "Food", type: "expense", amount: 7.5, note: "Tea", noteLower: "tea", tags: [], dateISO: "2026-10-03", walletId: "w1", ...at("2026-10-03T04:00:00Z") }],
@@ -59,18 +59,22 @@ app("a backup restores everything it was made from, into an empty account and ov
   for (const c of COLLECTIONS) check(`the same ${c}`, JSON.stringify(sorted(after[c])) === JSON.stringify(sorted(before[c])), `${JSON.stringify(after[c])} instead of ${JSON.stringify(before[c])}`);
   await ctx.close();
 
-  // Changed since the backup: a later month's budget, a photo and a deposit. The budgets are
-  // as in the file again; the photo count, which the file doesn't have, and the deposit stay.
+  // Changed since the backup: a later month's budget, a photo, a deposit and a part of a debt
+  // paid back. The budgets are as in the file again; the photo count, which the file doesn't
+  // have, the deposit and that payment stay.
   const deposits = async (p) => (await docs(p, U + "savingsGoals/")).g1.contributions.map((c) => `${c.id} ${c.amount}`).join(", ");
   const since = { id: "k2", amount: 150, kind: "deposit", dateISO: "2026-10-20", note: "", createdAtISO: "2026-10-20T04:00:00.000Z" };
   await page.evaluate(([u, k1, k2]) => {
     window.__otherDevice(u + "categories/c1", { name: "Eating out", monthlyBudgets: { "2026-11": 900 } });
     window.__otherDevice(u + "transactions/t1", { amount: 99, receiptCount: 2 });
     window.__otherDevice(u + "savingsGoals/g1", { name: "Japan", contributions: [k1, k2] });
+    window.__otherDevice(u + "debts/d1", { amount: 99, payments: { p1: { amount: 25 }, p2: { amount: 5, dateISO: "2026-10-20", createdAtISO: "" } } });
   }, [U, before.savingsGoals.g1.contributions[0], since]);
   await restore(page, file.text);
   const again = await all(page);
   check("the goal too, with the deposit made since", again.savingsGoals.g1.name === "Trip" && (await deposits(page)) === "k1 200, k2 150", `${again.savingsGoals.g1.name}: ${await deposits(page)}`);
+  const { amount, payments } = again.debts.d1;
+  check("the debt too, with what was paid back since", amount === 50 && JSON.stringify(Object.entries(payments).map(([id, p]) => [id, p.amount])) === '[["p1",20],["p2",5]]', JSON.stringify(again.debts.d1));
   await page.evaluate(([u, k2]) => window.__otherDevice(u + "savingsGoals/g1", { contributions: [k2] }), [U, since]);
   await restore(page, file.text);
   check("a deposit deleted since is back", (await deposits(page)) === "k2 150, k1 200", await deposits(page));

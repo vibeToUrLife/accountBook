@@ -39,6 +39,12 @@ const deposits = (value) => (Array.isArray(value) ? value.filter((entry) => entr
   && ["number", "string"].includes(typeof entry.amount) && Math.abs(Number(entry.amount)) <= LARGEST
   && ["id", "kind", "dateISO", "note", "createdAtISO"].every((field) => entry[field] == null || typeof entry[field] === "string")) : []);
 
+/** What was paid back of a debt, by the id of each payment. One without an amount is left out. */
+const payments = (value) => (value && typeof value === "object" && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).filter(([id, payment]) => /^[\w-]{1,64}$/.test(id) && number(payment?.amount) > 0)
+    .map(([id, payment]) => [id, { ...payment, amount: number(payment.amount), dateISO: date(payment.dateISO), createdAtISO: text(payment.createdAtISO) }]))
+  : {});
+
 /** A field that not every item has: without it, that stays so. */
 const maybe = (kind) => (value) => (value === undefined ? undefined : kind(value));
 
@@ -56,7 +62,7 @@ const FIELDS = {
     ...PAYMENT, name: text, cycle: oneOf("month", "year"), nextRenewal: date, renewalDay: maybe(day),
     lastPaidISO: maybe(date), status: oneOf("active", "cancelled"), cancelledAt: time,
   },
-  debts: { person: text, direction: oneOf("i_owe", "owed_to_me"), amount: number, note: text, dateISO: date, dueDate: date, status: oneOf("outstanding", "settled"), settledAt: time },
+  debts: { person: text, direction: oneOf("i_owe", "owed_to_me"), amount: number, note: text, dateISO: date, dueDate: date, status: oneOf("outstanding", "settled"), settledAt: time, payments: maybe(payments) },
   savingsGoals: { name: text, target: number, deadline: date, contributions: deposits },
   targets: { text, age: number, done: yes },
   wallets: { name: text, kind: oneOf(...KINDS), opening: number, since: date, counted: maybe(ids) },

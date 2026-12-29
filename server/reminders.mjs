@@ -61,11 +61,17 @@ function renewalIn({ nextRenewal, cycle, renewalDay }, { from, to }) {
   return undefined;
 }
 
+/** The debts that aren't paid back yet, with what is `left` of each: see js/features/debts.js. */
+const stillOwed = (debts) => debts.filter((d) => d.status !== "settled").map((d) => {
+  const paid = Object.values(d.payments ?? {}).reduce((sum, payment) => sum + Math.max(0, amountOf(payment?.amount)), 0);
+  return { ...d, paid, left: Math.round((amountOf(d.amount) - paid) * 100) / 100 };
+}).filter(({ paid, left }) => left > 0 || !paid);
+
 /** What falls due in a book within these days and isn't paid yet, as [{ kind, id, name, amount, date }]. */
 export function dueIn({ subscriptions, debts }, days) {
   return [
     ...subscriptions.filter((s) => s.status !== "cancelled").map((s) => ({ kind: "subscription", id: s.id, name: s.name, amount: amountOf(s.amount), date: renewalIn(s, days) })),
-    ...debts.filter((d) => d.status !== "settled").map((d) => ({ kind: d.direction === "owed_to_me" ? "lent" : "borrowed", id: d.id, name: d.person, amount: amountOf(d.amount), date: d.dueDate })),
+    ...stillOwed(debts).map((d) => ({ kind: d.direction === "owed_to_me" ? "lent" : "borrowed", id: d.id, name: d.person, amount: d.left, date: d.dueDate })),
   ].filter(({ date }) => isDate(date) && date >= days.from && date <= days.to);
 }
 
@@ -166,7 +172,7 @@ export async function remindAll({ db, send, now = Date.now(), report = console.e
   const readBook = async (book) => {
     const [subscriptions, debts] = await Promise.all([
       db.between(`users/${book}`, "subscriptions", "nextRenewal", "1900-01-01", to, ["name", "amount", "status", "nextRenewal", "cycle", "renewalDay"]),
-      db.between(`users/${book}`, "debts", "dueDate", from, to, ["person", "amount", "status", "direction", "dueDate"]),
+      db.between(`users/${book}`, "debts", "dueDate", from, to, ["person", "amount", "status", "direction", "dueDate", "payments"]),
     ]);
     const items = dueIn({ subscriptions, debts }, { from, to });
     if (!items.length) return [];

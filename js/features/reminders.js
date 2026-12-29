@@ -2,9 +2,10 @@
 // needn't be open, for all books that one uses. Where to is in the list `devices`: the address
 // for messages that this phone's browser gave it, the language, the time zone, and how early
 // to remind.
-import { t, getLang, locale } from "../i18n.js?v=14";
+import { t, getLang, locale } from "../i18n.js?v=15";
 import { readSetting, saveSetting, todayISO } from "../../utils.js?v=15";
 import { asChoice } from "../choice.js?v=2";
+import { isOpen } from "./debts.js?v=15";
 import { isIosHomeScreenApp, randomId } from "../google-signin.js?v=1";
 
 const MINE_KEY = "accountBook.reminders"; // while they are on: { uid, id, key, sent, checkedAt }
@@ -170,7 +171,7 @@ export function createReminders(ctx) {
     button.disabled = testButton.disabled = days.disabled = busy;
     status.textContent = busy ? t("One moment…") : news?.() ?? stateText();
 
-    const due = ctx.subscriptions.some((s) => s.status !== "cancelled" && s.nextRenewal) || ctx.debts.some((d) => d.status !== "settled" && d.dueDate);
+    const due = ctx.subscriptions.some((s) => s.status !== "cancelled" && s.nextRenewal) || ctx.debts.some((d) => isOpen(d) && d.dueDate);
     const possible = SUPPORTED ? !allowed("denied") : IS_IOS && !isIosHomeScreenApp();
     const offer = due && server.key && !isOn() && possible;
     for (const link of document.querySelectorAll("[data-scroll-to='remindersPanel']")) link.hidden = !offer;

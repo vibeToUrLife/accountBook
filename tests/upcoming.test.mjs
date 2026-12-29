@@ -94,6 +94,13 @@ test("settled debts and debts without a due date are not listed", () => {
   assert.equal(result.items.length, 0);
 });
 
+test("a debt that is paid back bit by bit: what is left, and nothing once that is nothing", () => {
+  const debt = (id, payments) => ({ id, person: "A", direction: "i_owe", amount: 100, dueDate: "2026-09-13", status: "outstanding", payments });
+  const result = computeUpcoming({ debts: [debt("part", { a: { amount: 30 }, b: { amount: 20.5 } }), debt("all", { a: { amount: 30 }, b: { amount: 70 } })], today: TODAY });
+  assert.deepEqual(result.items.map((i) => [i.id, i.amount]), [["part", 49.5]]);
+  assert.equal(result.totalToPay, 49.5);
+});
+
 test("a debt past its due date is flagged overdue", () => {
   const result = computeUpcoming({
     debts: [{ id: "d1", person: "Ali", direction: "i_owe", amount: 50, dueDate: "2026-08-30", status: "open" }],

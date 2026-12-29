@@ -204,28 +204,36 @@ export function onSnapshot(target, ...callbacks) {
 }
 
 // Each write is prepared first (it may turn out to be impossible), then applied.
-// `merge` keeps every field that isn't in the data, inside maps too; `mergeFields` (all
-// the data's fields) replaces the fields it gets.
-const setOp = (r, data, opts = {}) => {
+// `merge` keeps every field that isn't in the data, inside maps too; `mergeFields` replaces the
+// fields it names.
+const setOp = (r, data, { merge = false, mergeFields } = {}) => {
   const v = norm(data);
-  const onTop = opts.merge || opts.mergeFields;
-  const op = () => { store.set(r.path, merged(onTop ? store.get(r.path) || {} : {}, v, !!opts.merge)); window.__writes.push(["set", r.path]); };
+  const named = mergeFields && Object.fromEntries(mergeFields.map((field) => [field, field.split(".").reduce((at, name) => at[name], v)]));
+  const op = () => {
+    const before = store.get(r.path) || {};
+    store.set(r.path, named ? withFields(before, named) : merged(merge ? before : {}, v, merge));
+    window.__writes.push(["set", r.path]);
+  };
   op.isNew = v.createdAt === ST && !/^(sub|rec)_/.test(r.id);
   return op;
 };
 const deleteOp = (r) => () => { store.delete(r.path); window.__writes.push(["delete", r.path]); };
-// Changes fields of a document that exists; "a.b" names a field inside a map.
+/** A document with these fields changed; "a.b" names a field inside a map. */
+function withFields(before, fields) {
+  const out = { ...before };
+  for (const [key, value] of Object.entries(fields)) {
+    const names = key.split(".");
+    let at = out;
+    for (const name of names.slice(0, -1)) at = at[name] = isPlain(at[name]) ? { ...at[name] } : {};
+    put(at, names[names.length - 1], value, false);
+  }
+  return out;
+}
+// Changes fields of a document that exists.
 const updateOp = (r, data) => {
   const v = norm(data);
   const op = () => {
-    const out = { ...store.get(r.path) };
-    for (const [key, value] of Object.entries(v)) {
-      const names = key.split(".");
-      let at = out;
-      for (const name of names.slice(0, -1)) at = at[name] = isPlain(at[name]) ? { ...at[name] } : {};
-      put(at, names[names.length - 1], value, false);
-    }
-    store.set(r.path, out);
+    store.set(r.path, withFields(store.get(r.path), v));
     window.__writes.push(["update", r.path]);
   };
   op.needs = r.path;

@@ -18,7 +18,7 @@ const COMPLETE = {
     name: "Netflix", categoryId: "fun", categoryName: "Fun", amount: 55, cycle: "year", nextRenewal: "2026-11-30", renewalDay: 31,
     lastPaidISO: "2026-10-31", walletId: "card", status: "cancelled", cancelledAt: time, createdAt: time,
   },
-  debts: { person: "Ali", direction: "owed_to_me", amount: 200, note: "tickets", dateISO: "2026-10-01", dueDate: "2026-11-01", status: "settled", settledAt: time, createdAt: time },
+  debts: { person: "Ali", direction: "owed_to_me", amount: 200, note: "tickets", dateISO: "2026-10-01", dueDate: "2026-11-01", status: "settled", settledAt: time, createdAt: time, payments: { "aB3x_-9": { amount: 50.5, dateISO: "2026-10-05", createdAtISO: "2026-10-05T01:00:00.000Z" } } },
   savingsGoals: {
     name: "Japan", target: 5000, deadline: "2027-03-01", createdAt: time, updatedAt: time,
     contributions: [{ id: "c1", amount: 100, kind: "withdraw", dateISO: "2026-10-31", note: "", createdAtISO: "2026-10-31T02:00:00.000Z" }],
@@ -41,6 +41,13 @@ test("a field that is missing stays missing where that means something", () => {
   assert.deepEqual(old.tags, []);
   assert.ok(!("monthlyBudgets" in cleaned("categories", "x", { name: "Food" })));
   assert.ok(!("lastPaidISO" in cleaned("subscriptions", "x", { name: "TV" })));
+  assert.ok(!("payments" in cleaned("debts", "x", { person: "Ali", amount: 5 })));
+});
+
+test("what was paid back of a debt: a payment without an amount, or that couldn't be changed by its id, is left out", () => {
+  const of = (payments) => cleaned("debts", "x", { person: "Ali", amount: 5, payments }).payments;
+  assert.deepEqual(of({ a: { amount: "2", dateISO: "soon" }, b: { amount: -3 }, c: null, d: "4", e: { amount: [4] }, "f.g": { amount: 1 }, "": { amount: 1 } }), { a: { amount: 2, dateISO: "", createdAtISO: "" } });
+  for (const odd of [null, "x", 7, [], [{ amount: 1 }]]) assert.deepEqual(of(odd), {});
 });
 
 test("a time that the server hasn't set yet stays null", () => {

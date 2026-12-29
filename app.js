@@ -39,30 +39,30 @@ import {
 } from "./utils.js?v=15";
 
 import { asChoice } from "./js/choice.js?v=2";
-import { cleaned } from "./js/clean.js?v=2";
-import { createRecordList } from "./js/features/record-list.js?v=2";
-import { createRecordsPage } from "./js/features/records-page.js?v=2";
-import { createCategoryPicker } from "./js/features/category-picker.js?v=2";
-import { createBudgets } from "./js/features/budgets.js?v=2";
-import { createWallets } from "./js/features/wallets.js?v=2";
-import { createStatistics } from "./js/features/statistics.js?v=2";
-import { createOverview } from "./js/features/overview.js?v=2";
-import { createReminders } from "./js/features/reminders.js?v=2";
-import { createSharing } from "./js/features/sharing.js?v=2";
-import { createDebts } from "./js/features/debts.js?v=14";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=14";
-import { createGoals } from "./js/features/goals.js?v=15";
-import { createTargets } from "./js/features/targets.js?v=14";
-import { createTemplates } from "./js/features/templates.js?v=15";
-import { createReceipts } from "./js/features/receipts.js?v=16";
+import { cleaned } from "./js/clean.js?v=3";
+import { createRecordList } from "./js/features/record-list.js?v=3";
+import { createRecordsPage } from "./js/features/records-page.js?v=3";
+import { createCategoryPicker } from "./js/features/category-picker.js?v=3";
+import { createBudgets } from "./js/features/budgets.js?v=3";
+import { createWallets } from "./js/features/wallets.js?v=3";
+import { createStatistics } from "./js/features/statistics.js?v=3";
+import { createOverview } from "./js/features/overview.js?v=3";
+import { createReminders } from "./js/features/reminders.js?v=3";
+import { createSharing } from "./js/features/sharing.js?v=3";
+import { createDebts } from "./js/features/debts.js?v=15";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=15";
+import { createGoals } from "./js/features/goals.js?v=16";
+import { createTargets } from "./js/features/targets.js?v=15";
+import { createTemplates } from "./js/features/templates.js?v=16";
+import { createReceipts } from "./js/features/receipts.js?v=17";
 import { createDraft } from "./js/features/draft.js?v=3";
-import { createRecurring } from "./js/features/recurring.js?v=14";
-import { createUpcoming } from "./js/features/upcoming.js?v=14";
-import { createAssistant } from "./js/features/assistant.js?v=11";
-import { createReport } from "./js/features/report.js?v=8";
+import { createRecurring } from "./js/features/recurring.js?v=15";
+import { createUpcoming } from "./js/features/upcoming.js?v=15";
+import { createAssistant } from "./js/features/assistant.js?v=12";
+import { createReport } from "./js/features/report.js?v=9";
 import { periodOf } from "./js/totals.js?v=6";
-import { t, initLang, getLang, setLang, setText, translateDom } from "./js/i18n.js?v=14";
-import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=10";
+import { t, initLang, getLang, setLang, setText, translateDom } from "./js/i18n.js?v=15";
+import { parseBackup, missingContributions, exportRecord, cleanCurrencySymbol } from "./js/backup.js?v=11";
 import { readReceipt } from "./js/receipt-text.js?v=2";
 import { createFollowRecords } from "./js/follow-records.js?v=3";
 import { isIosHomeScreenApp } from "./js/google-signin.js?v=1";
@@ -348,7 +348,8 @@ const ctx = {
 };
 
 // Feature modules (extracted from this file incrementally)
-const { renderDebts, addDebt, settleDebt, reopenDebt, deleteDebt } = createDebts(ctx);
+const debtsPage = createDebts(ctx);
+const { renderDebts, addDebt, settleDebt, reopenDebt, deleteDebt } = debtsPage;
 const { renderSubscriptions, addSubscription, paySubscription, cancelSubscription, reactivateSubscription, deleteSubscription } = createSubscriptions(ctx);
 const goals = createGoals(ctx);
 const { renderSavingsGoals, addSavingsGoal, deleteSavingsGoal, openContribute, cancelContribute, toggleHistory, captureDraft, submitContribution, deleteContribution } = goals;
@@ -422,7 +423,7 @@ function setAuthStatus(text) {
 // One at a time, for five seconds. While a form is open the toast would lie over its
 // buttons, so it hides with its clock stopped, and comes back when the form closes.
 const UNDO_MS = 5000;
-const FORM_DIALOGS = ["editTxModal", "categoryModal", "walletFormModal", "transferModal", "importModal", "sharingModal", "receiptModal", "receiptViewerModal"];
+const FORM_DIALOGS = ["editTxModal", "categoryModal", "walletFormModal", "transferModal", "paymentModal", "importModal", "sharingModal", "receiptModal", "receiptViewerModal"];
 let undoToast = null; // { message, onUndo, onExpire, adds, left, since, timer }
 let undoQueue = []; // toasts the app raised by itself, waiting for their turn
 
@@ -1869,7 +1870,7 @@ async function importDataFromJson(file) {
   // Records keep their ids from the file, so they link to their categories again and a
   // second import overwrites instead of duplicating. What the file has replaces what is
   // there; fields it doesn't have stay (such as a record's photo count), and so do the
-  // deposits made since: a goal's are one list.
+  // deposits made since: a goal's are one list. The payments of a debt are written one by one.
   const goals = parsed.savingsGoals.map((goal) => {
     const here = savingsGoals.find((g) => g.id === goal.id);
     if (!here) return goal;
@@ -1894,7 +1895,8 @@ async function importDataFromJson(file) {
   let writes = batch();
   let pending = 0;
   const put = (ref, data) => {
-    writes.set(ref, data, { mergeFields: Object.keys(data) });
+    const fields = Object.keys(data).flatMap((field) => (field === "payments" ? Object.keys(data.payments).map((id) => `payments.${id}`) : field));
+    writes.set(ref, data, { mergeFields: fields });
     if (++pending === 450) {
       commits.push(writes.commit());
       writes = batch();
@@ -1933,7 +1935,7 @@ let statementImport = null; // js/features/import.js: most launches do without i
 async function importStatement(file, walletId) {
   setAppError();
   try {
-    statementImport ??= (await import("./js/features/import.js?v=2")).createImport(ctx, { newCategory: (added) => budgets.openForm(null, added) });
+    statementImport ??= (await import("./js/features/import.js?v=3")).createImport(ctx, { newCategory: (added) => budgets.openForm(null, added) });
   } catch (err) {
     console.error("The import couldn't be loaded:", err);
     return setAppError(() => t("Couldn't load this part of the app. Check your connection and try again."));
@@ -2112,6 +2114,7 @@ function wireEvents() {
   recordsPage.wire();
   budgets.wire();
   walletsPage.wire();
+  debtsPage.wire();
   statistics.wire();
   document.getElementById("dashBudgetAlerts").addEventListener("click", (e) => {
     const alert = e.target.closest("[data-action='open-budget']");
@@ -2150,6 +2153,7 @@ function wireEvents() {
     ["walletModal", walletsPage.closeWindow, "closeWalletModal"],
     ["walletFormModal", walletsPage.closeForm, "closeWalletForm"],
     ["transferModal", walletsPage.closeTransfer, "closeTransfer"],
+    ["paymentModal", debtsPage.closePayment, "closePayment"],
     ["importModal", leaveImport, "closeImportModal"],
     ["sharingModal", sharing.close, "closeSharingModal"],
   ]) {
@@ -2172,7 +2176,7 @@ function wireEvents() {
   // Bank/TNG-style amount inputs
   if (els.txAmount) initBankAmountInput(els.txAmount);
   if (els.editTxAmount) initBankAmountInput(els.editTxAmount);
-  initBankAmountInput(document.getElementById("transferAmount"));
+  for (const id of ["transferAmount", "paymentAmount"]) initBankAmountInput(document.getElementById(id));
 
   // Duplicate detection and auto-categorization
   for (const field of [els.txCategory, els.txType, els.txAmount]) field.addEventListener("change", checkForm);
@@ -2334,8 +2338,9 @@ function wireEvents() {
     debtsContainer.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-action]");
       if (!btn) return;
-      const { action, id } = btn.dataset;
+      const { action, id, payment } = btn.dataset;
       if (action === "settle-debt") settleDebt(id);
+      else if (action === "add-payment" || action === "edit-payment") debtsPage.openPayment(id, payment);
       else if (action === "reopen-debt") reopenDebt(id);
       else if (action === "delete-debt") deleteDebt(id);
     });
@@ -2566,6 +2571,7 @@ const DIALOGS = [ // what lies on top first
   ["editTxModal", closeEditModal], // a record of a budget, a day or a wallet
   ["categoryModal", budgets.closeForm],
   ["transferModal", walletsPage.closeTransfer],
+  ["paymentModal", debtsPage.closePayment],
   ["walletFormModal", walletsPage.closeForm],
   ["importModal", leaveImport],
   ["sharingModal", sharing.close],

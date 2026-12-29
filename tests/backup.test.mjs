@@ -144,6 +144,22 @@ test("dates must be real YYYY-MM-DD dates; a missing record date becomes today",
   assert.equal(out.debts[0].data.dueDate, "");
 });
 
+test("what was paid back of a debt stays with it, and each payment keeps its id", () => {
+  const paid = { p1: { amount: 40, dateISO: "2026-10-05", createdAtISO: "2026-10-05T01:00:00.000Z" } };
+  const debts = [
+    { id: "d1", person: "Ali", amount: 100, payments: paid },
+    { id: "d2", person: "Mei", amount: 100, payments: { p1: { amount: "1,000.5" }, "a.b": { amount: 3, dateISO: "2026-10-06" }, p2: { amount: 0 }, p3: null } },
+    { id: "d3", person: "Tom", amount: 100, payments: {} },
+    { id: "d4", person: "Ann", amount: 100, payments: [paid.p1] },
+    { id: "d5", person: "Bob", amount: 100, payments: null },
+  ];
+  const [ali, mei, ...others] = parseBackup({ categories: [], transactions: [], debts }, opts).debts.map((d) => d.data);
+  assert.deepEqual(ali.payments, paid);
+  assert.deepEqual(mei.payments.p1, { amount: 1000.5, dateISO: "2026-10-31", createdAtISO: "" }, "without a day: today, but the money counts");
+  assert.deepEqual(Object.entries(mei.payments).filter(([id]) => id !== "p1").map(([id, p]) => [/^[\w-]+$/.test(id), p.amount]), [[true, 3]]);
+  assert.deepEqual(others.map((d) => [d.person, "payments" in d]), [["Tom", false], ["Ann", false], ["Bob", false]]);
+});
+
 test("a day that doesn't exist, a year the app can't show, and amounts below one cent are left out", () => {
   const out = parseBackup({
     categories: [{ id: "c1", name: "Food" }],

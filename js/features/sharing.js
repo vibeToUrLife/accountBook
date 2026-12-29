@@ -2,10 +2,10 @@
 // between the books one is in, and leaving. An invitation is a document named after its code,
 // which whoever knows the code can use up, once; who was let in is the list `members` of the
 // book. What they may do, and that nobody else gets in, is up to firestore.rules.
-import { t, setText, locale } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
+import { t, setText, locale } from "../i18n.js?v=15"; // query must match app.js so both share one module instance
 import { normalizeText, readSetting, saveSetting } from "../../utils.js?v=15";
 import { asChoice, fillChoice } from "../choice.js?v=2";
-import { cleaned } from "../clean.js?v=2";
+import { cleaned } from "../clean.js?v=3";
 
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 32 of them, without those that look alike
 const DAY = 24 * 60 * 60 * 1000;
