@@ -3,7 +3,7 @@
 // the caller says what day it is, so all of it is unit tested (tests/assistant.test.mjs).
 import { addDays, dateFromISO, dateObjToISO, isRealDate, roundMoney, startOfWeek } from "../utils.js?v=14";
 import { HAN, categoryAbout, categoryNamedIn, categoryOfGroup, findWord, isCategoryName, knownWords, mainWord } from "./assistant-words.js?v=3";
-import { asSearched, askedMoves, asksWhatIsLeft, asksWhatIsOwed, goesWith, isAboutWallet, isMoving, movedBetween, paidWith, walletsIn, withoutOwed, withoutPaidIn } from "./assistant-wallets.js?v=1";
+import { asSearched, askedMoves, asksWhatIsLeft, asksWhatIsOwed, goesWith, isAboutWallet, isBrand, isMoving, movedBetween, paidWith, walletsIn, withoutOwed, withoutPaidIn } from "./assistant-wallets.js?v=1";
 
 const MAX_AMOUNT = 999_999_999.99; // what an amount field takes
 
@@ -197,6 +197,15 @@ export function findDates(s, today, { past = false } = {}) {
   const isYear = (digits, at) => Math.abs(Number(digits) - thisYear) <= (past ? 50 : 5)
     && !isPriced(at) && !NOT_A_DAY.test(s.slice(at + digits.length));
 
+  // "hotel 800 from 24 to 26 dec", 12月24日到26日: the first of these days
+  for (const [re, read] of past ? [] : DAYS_OF_MONTH) {
+    each(new RegExp(`(?:from\\s)?(?:${re.source})`, "g"), (m) => {
+      const [year, month, first, last] = read(m);
+      if (/\s[-–~]|[-–~]\s/.test(m[0]) || !possible(Number(first), 1) || !possible(Number(last), Number(month))) return; // "lunch 12 - 26 dec" is lunch for 12
+      const end = dated(year, Number(month), Number(last));
+      add(m, (Number(first) > Number(last) ? monthFrom(end, -1) : end).slice(0, 8) + String(first).padStart(2, "0"), { unsure: true });
+    });
+  }
   // 2026-03-05, 2026年3月5日
   each(/(\d{4})(?:\s?[-/年]\s?|\.)(\d{1,2})(?:\s?[-/月]\s?|\.)(\d{1,2})(?:\s?[日号])?/g, (m) => {
     if (Number(m[1]) >= 1900 && Number(m[1]) <= 2100) add(m, dated(m[1], Number(m[2]), Number(m[3])));
@@ -270,7 +279,19 @@ export function findDates(s, today, { past = false } = {}) {
     else add(m, lastBefore(weekday, m[1] ? today : plusDays(today, 1)), { loose: !m[1] });
   });
 
-  return found.sort((a, b) => a.start - b.start);
+  found.sort((a, b) => a.start - b.start);
+  if (past) return found;
+  // "from 28 dec to 2 jan", 24号到26号: the first of these days
+  return found.reduce((list, d) => {
+    const first = list.at(-1);
+    if (first && /^\s?(?:to|until|till|[-–~到至])\s?$/.test(s.slice(first.end, d.start))) {
+      const from = /(?:^|\s)(from\s)$/.exec(s.slice(0, first.start));
+      Object.assign(first, { start: first.start - (from?.[1].length ?? 0), end: d.end });
+    } else {
+      list.push(d);
+    }
+    return list;
+  }, []);
 }
 
 // Months and years by themselves: "3月水费 50", "2026年车险 1200". Their numbers are no
@@ -302,7 +323,7 @@ const IN_PIECES = /^(?:小|大)?(?:蛋糕|炸鸡|鸡(?!饭|蛋|粥|丝)|牛(?!�
 // Shops with a number for a name.
 const NAMED = /^(?:1 ?utama(?![a-z])|99 ?speed ?mart|7 11(?!\.?\d))/;
 // What a number counts, if not money.
-const COUNTED = /^\s?(?:个|杯(?!面|子)|碗(?!面|粿)|份|包(?!子|包)|瓶|张|位|人(?!民币)|只|件|条|双(?!人)|本(?!田|地|月|周|子)|盒(?!饭|子)|箱(?!子)|袋(?!子)|罐(?!头)|盘|串(?!烧)|颗|粒|片|支(?!付|出)|套(?!餐|装)|次|天(?!猫|然|堂)|晚(?!餐|饭|上)|年(?!费|货|糕|夜)|岁|级|楼(?!下|上)|层(?!糕)|点(?!心|数)|分(?!期)|小时|分钟|公里|公斤|斤|克|升(?!级)|米(?!粉|饭|线)|寸|倍|折|期|%|(?:pax|pcs?|pieces?|x(?!\s?\d)|kg|kilos?|g|mg|km|m|cm|mm|ml|l|lit(?:re|er)s?|oz|lbs?|inch(?:es)?|ft|feet|sets|packs?|packets?|box(?:es)?|bottles?|cups?|bowls?|plates?|slices?|pairs?|persons?|people|adults?|kids|child(?:ren)?|tickets?|items?|units?|days?|nights?|hours?|hrs?|mins?|minutes?|weeks?|months?|years?|yrs?|times?|gb|mb|tb|mbps|am|pm|in 1|eleven)(?![a-z]))/;
+const COUNTED = /^\s?(?:个|杯(?!面|子)|碗(?!面|粿)|份|包(?!子|包)|瓶|张|位|人(?!民币)|只|件|条|双(?!人)|本(?!田|地|月|周|子)|盒(?!饭|子)|箱(?!子)|袋(?!子)|罐(?!头)|盘|串(?!烧)|颗|粒|片|支(?!付|出)|套(?!餐|装)|次|天(?!猫|然|堂)|晚(?!餐|饭|上)|年(?!费|货|糕|夜)|岁|级|楼(?!下|上)|层(?!糕)|点(?!心|数)|分(?!期)|小时|分钟|公里|公斤|斤|克|升(?!级)|米(?!粉|饭|线)|寸|倍|折|期|%|(?:pax|ppl|pcs?|pieces?|x(?!\s?\d)|kg|kilos?|g|mg|km|m|cm|mm|ml|l|lit(?:re|er)s?|oz|lbs?|inch(?:es)?|ft|feet|sets|packs?|packets?|box(?:es)?|bottles?|cups?|bowls?|plates?|slices?|pairs?|persons?|people|adults?|kids|child(?:ren)?|tickets?|items?|units?|days?|nights?|hours?|hrs?|mins?|minutes?|weeks?|months?|years?|yrs?|times?|gb|mb|tb|mbps|am|pm|in 1|eleven)(?![a-z]))/;
 // These may stand after the price as well: "kfc 25 set".
 const PERHAPS_COUNTED = /^\s(?:set|bungkus|biji|pkts?|orang|friends?|colleagues?|classmates?|cousins?|others?)(?![a-z])/;
 const PLURAL = /^\s(?!groceries)[a-z]+[^su\s]s(?![a-z])/; // 2 burgers
@@ -317,7 +338,8 @@ const SHARED = /(?:^|[^a-z])(?:for|on|x|by|split|share|of|unit|block|blk|lot|gat
 const BOUGHT_FOR = /(?:^|[^a-z])(?:bought|buy|got|get|sold|sell|paid|purchased?|ordered)(?![a-z])(?!.*(?:ticket|friend|people|person)).*[a-z]\sfor\s?$/;
 const SO_MANY_FOR = /^\s(?!(?:and|then|with|at|from|to|on|in|for|by)\s)(?:(?!\s(?:bought|paid|spent|got|add)\s)[^,.;、。+&=])+\sfor\s?(?:rm|\$)?\s?$/; // "2 kopi for 5", not "lunch 5 and parking for 8"
 const SPENT = /(?:(?:花|用|付)[了掉]|(?:^|[^a-z])(?:spen[dt]|paid|pay))\s?$/; // 花了12吃午餐和咖啡5块: no twelve of them
-const isPriceFor = (before, value) => /(?:^|[^a-z])for\s?$/.test(before) && (value > 20 || !Number.isInteger(value) || (BOUGHT_FOR.test(before) && !lastKnown(before)?.meal));
+const AFTER_FOR = /(?:^|[^a-z])for\s?$/;
+const isPriceFor = (before, value) => AFTER_FOR.test(before) && (value > 20 || !Number.isInteger(value) || (BOUGHT_FOR.test(before) && !lastKnown(before)?.meal));
 // "hall 5", "with 3 friends", "ss 15": a place or people, if small and there is another number.
 const BESIDE = /(?:^|[^a-z])(?:from|to|with|w|hall|table|pump|counter|zone|seat|row|basement|set|jalan|jln|lorong|lrg|ss|usj)\.?\s?$/;
 const SHOP = /(?:(?:^|[^a-z])(?:at|from|in|near|to)|[在去到])\s?$/; // at 711, 在99
@@ -348,12 +370,13 @@ function readSen(s, end) {
 
 /**
  * The numbers in a message that can be an amount: [{ start, end, value, rank, priced, plain,
- * plural, exact, spent }]. `rank` 3: it has a currency (RM12, 12块); 2: a number; 1.5: only if there
+ * plural, exact, isFor, spent }]. `rank` 3: it has a currency (RM12, 12块); 2: a number; 1.5: only if there
  * is no other for the same thing ("petrol 95 shell 50"); 1: only if there is no other at all
  * ("lunch 15 for 2"). Quantities, model numbers, times and phone numbers are left out, and
  * so are the `taken` ranges (dates). `isKnown` tells whether a word in small letters means
  * something: "lunch12" is lunch for 12, "PS5" no amount. `plain`: whole, without a currency;
- * `plural`: more than one of something may follow it (2 burgers); `exact`: written with sen.
+ * `plural`: more than one of something may follow it (2 burgers); `exact`: written with sen;
+ * `isFor`: after "for", so a price or how many share it.
  */
 function findAmounts(said, { taken, today, isKnown }) {
   const found = [];
@@ -440,6 +463,7 @@ function findAmounts(said, { taken, today, isKnown }) {
     const after = s.slice(end);
     const plain = !product && !one && rank === 2 && Number.isInteger(value) && !typed.includes(".") && !thousand && !number.units;
     const small = plain && value <= 20;
+    const isFor = plain && AFTER_FOR.test(before);
     let plural = false;
     if (product || one) {
       // sure to be a price
@@ -472,12 +496,12 @@ function findAmounts(said, { taken, today, isKnown }) {
 
     if (rank && roundMoney(value) > 0 && value <= MAX_AMOUNT) {
       const priced = rank === 3 || /^\s?(?:on|for)(?![a-z])/.test(after);
-      found.push({ start, end, value: roundMoney(value), rank, priced, plain, plural, exact, spent: SPENT.test(before) });
+      found.push({ start, end, value: roundMoney(value), rank, priced, plain, plural, exact, isFor, spent: SPENT.test(before) });
     }
     i = last = end;
   }
 
-  return found.reduce((list, b, i) => {
+  const amounts = found.reduce((list, b, i) => {
     const a = list.at(-1);
     const between = a && s.slice(a.end, b.start);
     const next = s.slice(b.end, found[i + 1]?.start);
@@ -493,6 +517,20 @@ function findAmounts(said, { taken, today, isKnown }) {
     }
     return list;
   }, []);
+  // "petrol for 60 and parking for 5": where one "for" says a price, so does the next with a thing of its own.
+  if (amounts.some((a) => a.isFor && a.rank === 1.5)) {
+    amounts.forEach((a, i) => {
+      const [own, next] = [s.slice(amounts[i - 1]?.end ?? 0, a.start), amounts[i + 1] && s.slice(a.end, amounts[i + 1].start)];
+      if (a.isFor && a.rank === 1 && saysAThing(own, isKnown) && (next === undefined || saysAThing(next, isKnown))) a.rank = 1.5;
+    });
+  }
+  return amounts;
+}
+
+/** Whether what stands before an amount is a thing of its own: ", parking for", but not " for" or " at mcd for". */
+function saysAThing(text, isKnown) {
+  const words = text.replace(/(?:^|[^a-z])(?:for|and|then|rm)(?![a-z])/g, " ");
+  return /\p{L}/u.test(words) && (/^\s*(?:[,;.、。&+]|(?:and|then)(?![a-z]))/.test(text) || (isKnown(words) && !/^\s*(?:at|with|in|on|from|near|by)(?![a-z])/.test(words)));
 }
 
 // ── What the money was for ──────────────────────────────────────────────────
@@ -528,7 +566,8 @@ function noteFrom(text, range, amounts, dates) {
     .replace(BEFORE_AMOUNT, "")
     .replace(BEFORE_AMOUNT_EN, "$1")
     .replace(/([\u3400-\u9fff])\u0001(?:\s?的)?(?=[\u3400-\u9fff])/g, "$1") // 买了三百八的鞋子, 交了两百块电费
-    .replace(/[(（]\s*\u0001\s*[)）]|\u0001(?:\s?的)?/g, " ")
+    .replace(/[(（][\s\u0001]*[)）]|\u0001(?:\s?的)?/g, " ")
+    .replace(/^\s*[(（]([^)）]*)$|^([^(（]*)[)）]\s*$/, "$1$2") // "total 17 (lunch 12, coffee 5)"
     .replace(/\s+/g, " ")
     .replace(/^ ?(?:(?:on|for) |的)/i, "")
     .replace(/(\bbank(?:ed)? in)?(?:(?:^| )(?:on|for|at|in))* ?$/i, "$1") // "mum bank in 200" says what it is
@@ -540,19 +579,34 @@ function noteFrom(text, range, amounts, dates) {
 const AFTER_TAX = /(?:after|before)[- ]tax|税[后前]/g;
 // Whom the money was for in 给我妈, 还我朋友, 给我的猫: nobody gave or returned it to "me".
 const SOMEBODY = "\\s?(?:的\\s?)?(?:[妈爸爹娘哥姐弟妹嫂婆爷叔姨舅姑伯婶侄甥孙岳女孩猫狗]|儿子?|老[婆公爸妈师]|男[友朋]|朋友|同[学事]|外[婆公甥孙]|公公|奶奶|小(?:孩|弟|妹|姨|舅|姑|叔)|[大二三四][哥姐嫂弟妹伯叔舅姨姑]|家(?!用)|房东|员工|工人|学生|客户|阿|表|堂|干[妈爸儿女]|父|母|太太|先生|丈夫|媳妇|宝|自己|邻居|亲戚|宠物|手机|车(?![钱费]))";
-const RECEIVED = new RegExp("(?:^|[^a-z])(?:refund(?:ed)?(?! to)|rebate|cash\\s?back|reimburse\\w*|received?(?!.{0,20}(?:bill|invoice|saman|summons))|(?:got|get|was|been) paid|(?:paid|g[ai]ve[sn]?|sen[dt]s?|transfer(?:red|s)?|returned|lent) me|got (?:rm ?)?\\d[\\d.,]* (?:ringgit )?from|(?:take[- ]home|overtime|ot|monthly) pay)(?![a-z])"
+const RECEIVED = new RegExp("(?:^|[^a-z])(?:refund(?:ed)?(?! to)|rebate|cash\\s?back|reimburse\\w*|received?(?!.{0,20}(?:bill|invoice|saman|summons))|(?:got|get|was|been) paid|(?:(?:re)?pa(?:id|ys?)|g[ai]ve[sn]?|sen[dt]s?|transfer(?:red|s)?|return(?:ed|s)?|lent) me|got back (?:my |the )?(?:rm ?)?(?:\\d|deposit|money|cash|change|loan)|got (?:my |the )?(?:deposit|money|cash|loan) back|deposit (?:was |is |got )?(?:returned|back(?! (?:in|to|into)(?![a-z])))|returned (?:my|the) deposit|got (?:rm ?)?\\d[\\d.,]* (?:ringgit )?from|(?:take[- ]home|overtime|ot|monthly) pay)(?![a-z])"
   + "|退(?:款(?!给)|税|钱|回|还|了|货|押金|票)|返现|报销|收到(?!.{0,8}(?:账单|罚单|saman|bill))|收了|收回|入账|到账|进账|[跟向问](?!我\\s?借).{1,6}借"
-  + `|给了?我(?!${SOMEBODY}|\\s?买(?!菜?.{0,2}钱))|还了?钱?给?我(?!${SOMEBODY}|\\s?(?:的\\s?)?(?:欠|信用|[卡房贷债]))|借了?我(?!${SOMEBODY})|朋友还[了钱]`);
-const PAYING = /(?:^|[^a-z])(?:tax(?:es)?|cukai|paid|pay|paying|gave|give|hire[ds]?|hiring|loan|mortgage|repay|bought|buy|spent|spend|donat\w*|overdue|(?:maid|helper|cleaner|nanny|babysitter|staff|worker|employee)s?(?:'s?)? (?:salary|salaries|wages?|bonus|allowance)|(?:salary|salaries|wages?|bonus|allowance)s? (?:for|to)|(?:credit card|cc|late|overdue).{0,12} interest|interest (?:charge[sd]?|on credit|on card))(?![a-z])|(?:ang\s?(?:pao|pau|pow)|red packet)s?(?![a-z]).* (?:for|to) (?!\s|$|me(?![a-z]))|税|付(?!宝)|给|请|还(?!有|是|剩|没|要|可|不|好)|贷|买|花[了费掉]|用了|捐|借给|借出|[跟向问]我\s?借|信用卡.{0,4}利息|卡债|(?:女佣|佣人|保姆|员工|工人|钟点工|帮佣)的?(?:工资|薪|奖金|花红)|交(?=了|[租费税保学])|缴|[发包送]了?个?.{0,3}红包|发(?!了?(?:工资|薪)).{1,3}(?:工资|薪)|(?:wedding|婚礼|结婚|喜酒).*(?:ang\s?p|red packet|红包)/;
-const EARNED = /(?:^|[^a-z])(?:salar(?:y|ies)|gaji|wages?|paycheck|bonus(?:es)?|dividends?|commission|income|revenue|earn(?:ed|s|ings)?|pension|allowance|(?:ang\s?(?:pao|pau|pow)|red packet)s?|sold|won(?![- ]?ton)|freelance|part[- ]?time|side (?:job|income|hustle)|interest|profit)(?![a-z])|^\W*(?:(?:rm\s?)?[\d.,]+\s*)?pay\s?day(?!\s*[a-z]{3})|工资|薪水|薪资|薪金|月薪|出粮|发薪|奖金|花红|股息|分红|佣金|收入|收益|赚|赢|红包|利息|兼职|副业|退休金|养老金|津贴|中了?(?:奖|大奖|彩|马票|万字|4d|toto)|(?:^|[^外烧小专大热特甩义售贩叫买])卖(?![场单部店家点相机])/;
+  + `|给了?我(?!${SOMEBODY}|\\s?买(?!菜?.{0,2}钱))|还了?钱?给?我(?!${SOMEBODY}|\\s?(?:的\\s?)?(?:欠|信用|[卡房贷债]))|借了?我(?!${SOMEBODY})|(?:[转付汇打]了?[账帐钱]?|[转付汇打还交]给)我(?=\\s*(?:$|[\\d零一二两三四五六七八九十百千,，.。了钱]|rm))`
+  + "|(?:^|[\\s,，。;；、\\d我又刚经]|[今昨前]天)收(?:房租|租金?|钱|款(?![机码])|学费|[押定订]金|利息|工钱|尾款|货款)");
+// Who else gives, pays or returns something: the business that pays, and people.
+const PAYERS = "(?:boss|company|employer|client|customer|buyer|tenant)s?";
+const PEOPLE = "(?:parents?|m[ou]m(?:my)?|mother|dad(?:dy)?|father|grandma|grandpa|aunt(?:y|ie)?|uncle|in-?laws?|husband|hubby|wife|sis(?:ter)?|bro(?:ther)?|cousin|friend|neighbou?r)s?";
+const HAN_PAYERS = "(?:老板|公司|雇主|客户|顾客|买家|[租房]客)";
+const HAN_PEOPLE = "(?:老[公婆]|朋友|同[事学]|亲戚|长辈|邻居|爸妈|父母|爹|娘|爸爸?|妈妈?|公公|婆婆|[外家][公婆]|爷爷|奶奶|[岳伯][父母]|伯伯|大伯|干[爹妈]|叔叔?|舅舅?|[姑姨]妈|姑姑?|婶婶?|哥哥|姐姐|弟弟|妹妹|[大二三表堂]?[哥姐弟妹]|[大二嫂]?嫂|阿[\\u3400-\\u9fff]|小(?![学费店孩吃贩时号米车巴区组])[\\u3400-\\u9fff])";
+const A_GIFT = "(?:(?:ang\\s?(?:pao|pau|pow)|red packet)s?(?![a-z])|红包|利是)";
+const ENDS = "(?=\\s*(?:$|[\\d零一二两三四五六七八九十百千,，.。钱款]|rm|房租|租金|[押定订]金|尾款|货款))";
+/** Somebody gives it to the user: "boss gave angpow 100", 老板派红包100, 阿明还50, "tenant paid 1200". */
+const FROM_SOMEBODY = new RegExp(`(?:^|[^a-z])(?:my )?(?:(?:${PAYERS}|${PEOPLE}) (?:just |already |has |have |also )*(?:(?:g[ai]ve[sn]?|sen[dt]s?) (?:me )?(?:an? |some )?${A_GIFT}(?!.* (?:for|to) (?!me(?![a-z])))|repaid|repays?|(?:paid|pays?) back)`
+  + `|${PAYERS} (?:just |already |has |have |also )*(?:(?:g[ai]ve[sn]?|paid|pays|sent) (?:me )?(?:an? |the |my |some )?(?:bonus|salary|commission|allowance|overtime|ot|claims?)(?![a-z])|paid(?=\\s*(?:$|\\d|rm|(?:the |his |her |their )?(?:rent|deposit|balance)(?![a-z])))))`
+  + `|(?:^|[\\s,，。;；]|[今昨前]天|[过新]年|我的?)(?:(?:${HAN_PAYERS}|${HAN_PEOPLE})(?:今年|刚刚?|又|也|已经?|们)*(?:[派发包封塞送给]了?(?:我)?(?:.{0,2}个)?.{0,3}(?:红包|利是)(?!.{0,3}给(?!我))|[转汇还]了?${ENDS})`
+  + `|${HAN_PAYERS}(?:今年|刚刚?|又|也|已经?|们)*(?:[付交]了?${ENDS}|[给付发]了?我?(?:工资|薪水|奖金|花红|加班费|年终奖|双薪|津贴|佣金)))`);
+const BORROWED = /(?:^|[^a-z])borrow(?:ed|s)?(?![a-z]).* from (?!me(?![a-z]))|^\s*(?:i |we |just )*borrow(?:ed)? (?:rm ?)?\d(?!.* from me)/;
+const PAYING = /(?:^|[^a-z])(?:tax(?:es)?|cukai|paid|pay|paying|gave|give|hire[ds]?|hiring|loan|mortgage|repay|bought|buy|spent|spend|donat\w*|overdue|(?:maid|helper|cleaner|nanny|babysitter|staff|worker|employee)s?(?:'s?)? (?:salary|salaries|wages?|bonus|allowance)|(?:salary|salaries|wages?|bonus|allowance)s? (?:for(?! (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|this|last|the month|my work))|to(?! my))|(?:credit card|cc|late|overdue).{0,12} interest|interest (?:charge[sd]?|on credit|on card))(?![a-z])|(?:ang\s?(?:pao|pau|pow)|red packet)s?(?![a-z]).* (?:for|to) (?!\s|$|me(?![a-z]))|税|付(?!宝)|给|请|还(?!有|是|剩|没|要|可|不|好)|贷|买|花[了费掉]|用了|捐|借给|借出|[跟向问]我\s?借|信用卡.{0,4}利息|卡债|(?:女佣|佣人|保姆|员工|工人|钟点工|帮佣)的?(?:工资|薪|奖金|花红)|交(?=了|[租费税保学])|缴|[发包送派封塞]了?个?.{0,3}红包|发(?!了?(?:工资|薪)).{1,3}(?:工资|薪)|(?:wedding|婚礼|结婚|喜酒).*(?:ang\s?p|red packet|红包)/;
+const GIVING = new RegExp(`(?:^|[^a-z])(?:g[ia]ve[sn]?|giving|sen[dt]s?|sending|gift(?:ed)?)(?: out)? (?!me(?![a-z]))(?:\\S+ ){0,2}?${A_GIFT}`);
+const EARNED = /(?:^|[^a-z])(?:salar(?:y|ies)|gaji|wages?|paycheck|bonus(?:es)?|dividends?|commission|hibah|income|revenue|(?:overtime|ot)(?=\s*(?:$|[\d,.]|rm|claims?|allowance))|earn(?:ed|s|ings)?|pension|allowance|(?:ang\s?(?:pao|pau|pow)|red packet)s?|sold|won(?![- ]?ton)|freelance|part[- ]?time|side (?:job|income|hustle)|interest|profit)(?![a-z])|^\W*(?:(?:rm\s?)?[\d.,]+\s*)?pay\s?day(?!\s*[a-z]{3})|工资|薪水|薪资|薪金|月薪|双薪|[十0-9]三薪|加班费|年终奖|全勤奖|出粮|发薪|奖金|花红|股息|分红|佣金|收入|收益|赚|赢|红包|利息|兼职|副业|退休金|养老金|津贴|中了?(?:奖|大奖|彩|马票|万字|4d|toto)|(?:^|[^外烧小专大热特甩义售贩叫买])卖(?![场单部店家点相机])/;
 
 const CAME_BACK = /(?:^|[^a-z])(?:refund|rebate|cash\s?back|reimburse)|退|返现|报销/;
 
 /** "revenue" or "expense", or null when the words don't say. */
 function typeOf(s) {
   const text = s.replace(AFTER_TAX, " ");
-  if (RECEIVED.test(text)) return "revenue";
-  if (PAYING.test(text)) return "expense"; // income tax, 给员工工资, car loan interest
+  if ([FROM_SOMEBODY, RECEIVED, BORROWED].some((said) => said.test(text))) return "revenue";
+  if (PAYING.test(text) || GIVING.test(text)) return "expense"; // income tax, 给员工工资, car loan interest
   return EARNED.test(text) ? "revenue" : null;
 }
 
@@ -564,10 +618,11 @@ const isKindOf = (category, categories) => knownWords(normalize(category.name)).
 /**
  * The category for a record: { id, guessed }. In this order: one named in the message, the
  * one a record with the same note is in, the one that stands for what was bought. Else a
- * guess: the one used last for this type.
+ * guess: the one used last for this type. `about`: the note without the wallet it was paid
+ * with ("tng tea" is tea).
  */
-function categoryFor(note, type, { categories, transactions, lastCategoryId }) {
-  const text = normalize(note);
+function categoryFor(note, about, type, { categories, transactions, lastCategoryId }) {
+  const text = normalize(about);
   const income = categoryOfGroup(categories, "income");
   const usual = type === "expense" ? categories.filter((c) => c !== income) : categories; // income tax isn't Salary
   const has = (id) => usual.some((c) => c.id === id);
@@ -583,7 +638,7 @@ function categoryFor(note, type, { categories, transactions, lastCategoryId }) {
     return sure((kind || named.category).id);
   }
 
-  const same = text && transactions.find((tx) => tx.type === type && has(tx.categoryId) && normalize(String(tx.note || "")).trim() === text);
+  const same = note && transactions.find((tx) => tx.type === type && has(tx.categoryId) && normalize(String(tx.note || "")).trim() === normalize(note));
   if (same) return sure(same.categoryId);
 
   // Money that came in is income, unless it came back: "shopee refund" goes to Shopping.
@@ -600,6 +655,12 @@ function categoryFor(note, type, { categories, transactions, lastCategoryId }) {
 const SEPARATORS = /[,、;\n。]|\.(?=\s|$)|\s(?:and|then)(?=\s)|而且|并且|还有|以及|和(?!牛|风)|[跟且及&+]/g;
 const COMMA = /^[,、;\n。.]$/;
 const TOTAL = /^(?:一共|总共|共|总|合计|总计|总数|总额|加起来|(?:in |grand )?total|jumlah|altogether)\s?(?:是|为|is)?$/;
+// What stands before the sum of what was said: 17 in "lunch 12 + coffee 5 = 17", "so total paid 17", 一共花了17.
+const SUM_BEFORE = new RegExp("(?:(?:^|[\\s,，.。;；、]+)(?:(?:so|then|i|we|spent|spend|paid|pay)\\s+)+|[\\s,，.。;；、]*(?:我们?|[是就都]|花了|用了|付了|全部|所有)*)\\s*"
+  + "(?:=|\\b(?:(?:in |grand )?total|jumlah|altogether|all together)\\b|一共|总共|合计|总计|总数|总额|加起来|全部|所有|(?:^|[\\s,，.。;；、])[共总])"
+  + "(?:\\s|\\b(?:is|are|was|paid|pay|spent|costs?|bill|price|amount)\\b|[=:：是为要就]|花了|用了|付了)*$");
+const SEPARATED = /^\s*[,，.。;；、]/;
+const ALONE = /^(?:\s|\b(?:paid|pay|by|with|using|via|from|on|in)\b|[用付刷从])*(?:$|[,，.。;；、\n])/;
 // "shoes 100, after discount 80", "原价100现在80": what it came to in the end.
 const IN_THE_END = /^(?:(?:but |and )?(?:after(?: (?:discount|disc|tax|[sg]st|voucher|rebate|promo))?|now|nett?|finally|discounted)(?![a-z])|折后|打折后?|优惠后?|减后|税后|现在|实付)/;
 // "16 lunch and bought shoes for 104": a new sentence, not "2 fish and chips 30".
@@ -615,6 +676,32 @@ const best = (amounts) => amounts.reduce((a, b) => (b.rank >= a.rank ? b : a));
 /** Whether a price is what the one before it came to in the end: "now dinner 20" isn't. */
 const endsUp = (text, isAbout) => IN_THE_END.test(text) && !isAbout(text.replace(IN_THE_END, ""));
 const sumOf = (list) => roundMoney(list.reduce((sum, { amount }) => sum + amount.value, 0));
+
+/**
+ * Where a message says again what the amounts in it come to: ", total 17" in "lunch 12, coffee
+ * 5, total 17 cash", and 一共17 before or after 午餐12，咖啡5. That is no record of its own, and
+ * neither is a total with something on top (", total 18.50"). `s`: without wallets and dates.
+ */
+function sumsIn(s, amounts) {
+  const found = [];
+  const isBill = /sub[- ]?total|小计/.test(s); // "subtotal 30 sst 1.80 total 31.80" is one
+  let [all, since] = [0, 0];
+  amounts.forEach((a, i) => {
+    const from = i ? amounts[i - 1].end : 0;
+    const words = SUM_BEFORE.exec(s.slice(from, a.start));
+    const before = words && !(isBill && !SEPARATED.test(words[0])) ? words : null;
+    const isAlone = before && SEPARATED.test(before[0]) && ALONE.test(s.slice(a.end)) && amounts.slice(0, i).some((b) => !b.plain || b.value > 10); // "2 nasi lemak, 3 teh, total 15"
+    const isSum = before && (i ? [all, since].includes(a.value) || (i > 1 && isAlone)
+      : amounts.length > 2 && !s.slice(0, before.index).replace(EDGES, "") && a.value === roundMoney(amounts.slice(1).reduce((sum, b) => sum + b.value, 0)));
+    if (isSum) {
+      found.push({ start: from + before.index, end: a.end });
+      since = 0;
+    } else {
+      [all, since] = [roundMoney(all + a.value), roundMoney(since + a.value)];
+    }
+  });
+  return found;
+}
 
 /** The known word that ends last in `text`, of those that name a thing or a place. */
 const lastKnown = (text) => knownWords(text).filter((w) => w.level > 1)
@@ -654,6 +741,33 @@ function withoutCounts(s, start, amounts, isAbout) {
   return amounts.map((a, i) => (a.rank === ranks[i] ? a : { ...a, rank: ranks[i] }));
 }
 
+const AND = /(?:[,，、&+和跟]|(?:^|\s)(?:and|n))\s*$/;
+
+/**
+ * The amounts without those that say how many in a list with one price at its end: "2 nasi
+ * lemak and 1 teh 9". "5 parking and 2 kopi 6" and "kopi 2, 3 roti 5" are none.
+ */
+function withoutLists(s, amounts) {
+  const ranks = amounts.map((a) => a.rank);
+  const after = (i) => s.slice(amounts[i].end, amounts[i + 1].start);
+  const isCount = (i) => {
+    const thing = after(i).replace(AND, "").trim();
+    const [known] = knownWords(thing).filter((w) => w.level > 1).sort((a, b) => a.at - b.at);
+    return thing && amounts[i].plain && !amounts[i].spent && amounts[i].value <= 10 && (!known || (!known.meal && ["food", "groceries", "shopping"].includes(known.group)));
+  };
+  for (let i = 0; i < amounts.length - 2; i++) {
+    let j = i;
+    while (j < amounts.length - 2 && isCount(j) && AND.test(after(j))) j++;
+    if (j === i || !isCount(j) || /[,，、;；。&+]|\s(?:and|then)\s/.test(after(j))) continue;
+    const before = lastKnown(s.slice(i ? amounts[i - 1].end : 0, amounts[i].start));
+    const [price, count] = [amounts[j + 1], amounts.slice(i, j + 1).reduce((sum, a) => sum + a.value, 0)];
+    if ((before && !before.meal && before.level !== 2) || price.value < (price.plain ? 1.2 : 1) * count) continue;
+    ranks.fill(1, i, j + 1);
+    i = j;
+  }
+  return amounts.map((a, i) => (a.rank === ranks[i] ? a : { ...a, rank: ranks[i] }));
+}
+
 /** Whether a number before `text` says how many: 2 in "2 fish and chips", but not 16 in "16 parking and lunch". */
 function saysHowMany({ value, plain, plural, spent }, text) {
   if (!plain || spent || value > 20) return false;
@@ -664,13 +778,14 @@ function saysHowMany({ value, plain, plural, spent }, text) {
 /**
  * Cuts a message into one part per record: [{ start, end, amount }]. A separator only
  * counts between two parts that each have an amount ("fish and chips 15" stays whole).
- * `words(range, amounts)` gives what a range says without them.
+ * `words(range, amounts)` gives what a range says without them, and `unnamed` is `s` without
+ * the names of wallets.
  */
-function splitRecords(s, amounts, dates, words, isAbout) {
+function splitRecords(s, amounts, dates, words, isAbout, unnamed) {
   const least = Math.max(...amounts.map((a) => a.rank)) > 1 ? 1.5 : 1;
   const likely = (list) => (list.some((a) => a.rank >= 2) ? list.filter((a) => a.rank >= 2) : list.filter((a) => a.rank >= least));
   const cuts = [...s.matchAll(SEPARATORS)].filter((m) => !amounts.some((a) => a.start <= m.index && m.index < a.end));
-  const textOf = (range, own) => (s.slice(range.start, own.start) + s.slice(own.end, range.end)).replace(EDGES, "");
+  const textOf = (range, own) => (unnamed.slice(range.start, own.start) + unnamed.slice(own.end, range.end)).replace(EDGES, "");
 
   let parts = [];
   let waiting = null; // where text without an amount began: it goes with the next amount
@@ -698,9 +813,9 @@ function splitRecords(s, amounts, dates, words, isAbout) {
         if (counts && parts.reduce((sum, p) => sum + p.amounts[0].value, 0) !== own.at(-1).value) parts = [{ ...part, start: parts[0].start }];
       } else if (previous && endsUp(text, isAbout)) {
         Object.assign(previous, { end, amounts: own });
-      } else if (previous && !text && last.plain && last.value <= 10 && own[0].value >= 2 * last.value && (last.rank < 2 || words({ start: last.end, end: previous.end }, []))) {
+      } else if (previous && !text && last.plain && (last.value <= 10 || last.isFor) && own[0].value >= 2 * last.value && (last.rank < 2 || words({ start: last.end, end: previous.end }, []))) {
         const together = withoutCounts(s, previous.start, [...previous.amounts, ...own], isAbout);
-        Object.assign(previous, { end, amounts: likely(together) }); // "2 chicken rice, 17", "bought cake for 2, 17"
+        Object.assign(previous, { end, amounts: likely(together) }); // "2 chicken rice, 17", "bought cake for 2, 17", "team lunch for 25, 600"
       } else if (previous && plain && !text) {
         previous.end = end; // "lunch 12, 5": it doesn't say what the 5 is for
       } else if (previous?.leading && !comma && !part.leading && !BEGINS_ANEW.test(s.slice(part.start, end))
@@ -771,8 +886,9 @@ function splitAmounts(s, part, dates, words, isAbout) {
 
 /**
  * The wallets each record was paid with, as { paid, said }. A wallet's name counts at the end
- * of what is said for a record ("kopi 3.50 tng"), at its beginning, and with a "by" or 用
- * anywhere. Before or after everything else it counts for every record that names none.
+ * of what is said for a record ("kopi 3.50 tng"), at its beginning, right after the amount
+ * ("lunch 12 cash with ali"), and with a "by" or 用 anywhere. Before or after everything else
+ * it counts for every record that names none.
  * `paid`: a list for each, mostly of one ("lunch 12 maybank" may be one of two).
  * `said`: what stands for it in the message and so doesn't belong in a note. (A name alone
  * does if there is nothing else: "grab 15".) `used`: the names that count.
@@ -787,17 +903,19 @@ function walletsOf(s, records, named, words) {
     const record = records.find((r) => within(name, r));
     if (!record) continue;
     const by = paidWith(s, name);
-    const nothing = (start, end) => !words({ start, end }, [record.amount]);
+    const nothing = (start, end) => !words({ start, end }, [record.amount]).replace(/[()（）]/g, "").trim();
     const last = nothing(name.end, record.end);
-    const first = name.level > 2 && nothing(record.start, name.start) && !isAboutWallet(s, name);
-    if (!by && (name.level < 2 || !(last || first))) continue;
+    const isOther = isAboutWallet(s, name); // Grab in "lunch 12 grab food"
+    const first = name.level > 2 && !isOther && nothing(record.start, name.start);
+    const next = (name.level > 2 || isBrand(name.word)) && !isOther && record.amount.end <= name.start && !/[^\s(（]/.test(s.slice(record.amount.end, name.start));
+    if (!by && (name.level < 2 || !(last || first || next))) continue;
 
     const i = records.indexOf(record);
     if (!by && sure[i]) continue; // "transfer 50 from maybank to ali tng"
     [paid[i], sure[i]] = [name.wallets, !!by];
     used.push(name);
     const { start, end } = by ?? name;
-    if (by || last || /^\s*:/.test(s.slice(end))) said.push({ start, end, by: !!by });
+    if (by || last || next || /^\s*:/.test(s.slice(end))) said.push({ start, end, by: !!by });
     if (!s.slice(end).replace(EDGES, "")) all = name.wallets;
     else if (!s.slice(0, start).replace(EDGES, "")) all ??= name.wallets;
   }
@@ -826,13 +944,15 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId,
     return knownWords(lower).some((w) => w.level > 1) || !!categoryNamedIn(lower, categories) || (wallets.length > 0 && isMoving(lower));
   };
   const year = yearAsked(s);
-  const others = MONTHS_AND_YEARS.flatMap((re) => [...s.matchAll(re)].map(span));
+  // "rent dec 2025", but "rent 1 dec 2000" is what was paid
+  const isYear = (y) => Math.abs(y - today.slice(0, 4)) <= (MAY_ASK.test(s) ? 15 : 5);
+  const others = MONTHS_AND_YEARS.flatMap((re) => [...s.matchAll(re)].filter((m) => /年|月/.test(m[0]) || isYear(/20\d\d/.exec(m[0])[0])).map(span));
   // "laptop for 2050" has a price, "report for 2024" a year.
   const ago = year && Number(today.slice(0, 4)) - year.year;
   if (year && (Math.abs(ago) <= 1 || (year.report && ago > 0 && ago < 15))) others.push(year);
   let dates = findDates(s, today);
   // The number in the name of a wallet or a category is no amount, unless it's the only one: "rent 500" for "Rent 500".
-  const unnamed = without(s, named);
+  let unnamed = without(s, named);
   const numbers = numbersInNames(unnamed, categories);
   const amountsIn = (said) => findAmounts(said, { taken: [...dates, ...others], today, isKnown: isAbout });
   const amountsBeside = () => {
@@ -848,25 +968,41 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId,
   const bad = dates.find((d) => d.bad);
   if (bad) return { kind: "unclear", why: "date", text: text.slice(bad.start, bad.end) };
 
+  const sums = sumsIn(without(unnamed, dates), amounts);
+  amounts = amounts.filter((a) => !sums.some((sum) => within(a, sum)));
+  [text, s, unnamed] = [text, s, unnamed].map((said) => without(said, sums));
+
   const words = (range, taken) => noteFrom(text, range, taken, dates);
-  const records = splitRecords(s, amounts, dates, words, isAbout);
+  const records = splitRecords(s, withoutLists(s, amounts), dates, words, isAbout, unnamed);
   records.forEach((r, i) => { // "lunch 12 tng coffee 5", "transfer 50 from tng to maybank fee 1"
     const next = records[i + 1];
     for (const n of next && r.end === next.start ? named : []) {
       const between = s.slice(r.end, n.start);
-      if (n.start >= r.end && n.end <= next.amount.start && goesWith(between) && (between.trim() || !isAboutWallet(s, n))) r.end = next.start = n.end;
+      const isThing = isAbout(s.slice(n.start, n.end)) && !words({ start: n.end, end: next.end }, [next.amount]); // Grab in "lunch 12 grab 15"
+      const isLeft = between.trim() || (!isAboutWallet(s, n) && !isThing);
+      if (n.start >= r.end && n.end <= next.amount.start && goesWith(between) && isLeft) r.end = next.start = n.end;
     }
+  });
+
+  // "lunch 20 yesterday dinner 30 today": there the days come after the amounts.
+  const dayAfter = (r) => dates.find((d) => d.start >= r.amount.end && !s.slice(r.amount.end, d.start).trim());
+  const areAfter = records.length > 1 && records.every(dayAfter);
+  records.forEach((r, i) => {
+    const [next, day] = [records[i + 1], dayAfter(r)];
+    if (next && day?.start >= r.end && r.end === next.start && (areAfter || dates.some((d) => d !== day && within(d, next)))) r.end = next.start = day.end;
   });
 
   // Money moved between wallets is neither spending nor income.
   const rest = without(s, [...dates, ...amounts, ...named]);
-  const moves = records.map((r) => {
+  let moves = records.map((r) => {
     const only = amounts.filter((a) => within(a, r)).length === 1;
     return wallets.length > 0 && only ? movedBetween(s, r, { named: named.filter((n) => within(n, r)), rest, wallets, isIncome: typeOf(unnamed.slice(r.start, r.end)) === "revenue" }) : null;
   });
   if (moves.some((move) => move?.missing)) return { kind: "unclear", why: "wallet" };
+  const theirs = moves.flatMap((move) => move?.theirs ?? []);
+  moves = moves.map((move) => (move?.theirs ? null : move));
   const moving = named.filter((n) => records.some((r, i) => moves[i] && within(n, r)));
-  const { paid, said, used } = walletsOf(s, records, named.filter((n) => !moving.includes(n)), words);
+  const { paid, said, used } = walletsOf(s, records, named.filter((n) => !moving.includes(n) && !theirs.includes(n)), words);
   const names = [...said, ...moving.map((n) => paidWith(s, n) ?? n)];
   const ids = (list) => list.map((w) => w.id);
   const lastUsed = (list) => (list.length > 1 && transactions.find((tx) => ids(list).includes(tx.walletId))?.walletId) || list[0].id;
@@ -893,7 +1029,7 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId,
     if (type) listed = /收到|收入[:：]|received/.test(said) ? type : null;
     if (move) type = move.from ? "expense" : "revenue"; // taken out, or somebody paid it in
     type ??= (!isAbout(note) && listed) || "expense";
-    const category = categoryFor(note, type, { categories, transactions, lastCategoryId });
+    const category = categoryFor(note, noteWithout([...names, ...used]) || note, type, { categories, transactions, lastCategoryId });
     const own = move ? move.from ?? move.to : paid[i];
     return {
       type, amount: record.amount.value, dateISO: date, note: note.slice(0, 80).trim(), categoryId: category.id, guessed: category.guessed,
@@ -907,7 +1043,7 @@ function readRecords(text, s, { today, categories, transactions, lastCategoryId,
 
 const ASKS = /多少|几多|(?:^|[^十好])几(?:块钱?|钱|元|毛钱?)\s*(?:$|[^\u3400-\u9fff\d\s]|[了啊呀呢吗])|how\s?much|how\s?many|(?:^|[^a-z])(?:what (?:did|do|have|has|was|is|were|are)|what'?s|did i|have i|who (?:still )?owes?)(?![a-z])|谁.{0,2}欠|\?|吗\s*$/;
 // These ask only in a message without an amount: "这个月支出" does, "停车花费 5" doesn't.
-const MAY_ASK = /花了|用了|花费|支出|开销|开支|消费|收入|总|一共|合计|查|看看|什么|(?:^|[^a-z])(?:what|spent|spend|spending|expenses?|total|sum|summary|report|income|earn(?:ed)?|balance|costs?|ow(?:ed?s?|ing)|debts?)(?![a-z])|欠/;
+const MAY_ASK = /花了|用了|花费|支出|开销|开支|消费|收入|总|一共|合计|查|看看|什么|(?:^|[^a-z])(?:what|spent|spend|spending|expenses?|total|sum|summary|report|income|earn(?:ed)?|balance|left|remaining|costs?|ow(?:ed?s?|ing)|debts?)(?![a-z])|欠|剩/;
 const NO_SUCH_PERIOD = /季度|第[一二三四1-4]季|quarter|(?:^|[^a-z])q[1-4](?![a-z\d])|半年|half[- ]year|周末|weekend|几个?(?:天|周|星期|礼拜|月)|(?:few|couple of) (?:day|week|month)s?/;
 const LATELY = new RegExp(`(?:过去|最近|近|前|上|这|(?:last|past|previous|recent)\\s)\\s?${SPAN}`);
 const MONTH_IN_WORDS = new RegExp(`(?:(20\\d\\d|今年|去年|前年)年?的?\\s?)?(1[0-2]|0?[1-9]|${HAN_MONTH})\\s?月份?`);
@@ -925,7 +1061,8 @@ const DAYS_OF_MONTH = [
  * that say so; this month if it names none. { unknown } for a time that can't be added up,
  * { bad } for a day there isn't.
  */
-function findPeriod(s, today) {
+function findPeriod(words, today) {
+  const s = words.replace(/目前(?=\s?[\d一二两三四五六七八九十])/g, "  "); // 目前3月 aren't the last three months (前3月)
   return someDaysOfMonth(s, today) || fromOneToAnother(s, today) || upToNow(s, today);
 }
 
@@ -1047,7 +1184,7 @@ function onePeriod(s, today) {
     const mon = monthOfName(m[2]);
     const said = m[1] || m[3];
     const y = { "last year": year - 1, "this year": year }[said] ?? Number(said || 0);
-    if (!y && /^ (?:i|we|be|not|have)(?![a-z])/.test(s.slice(m.index + m[0].length))) continue; // how much may I spend
+    if (!y && mon === 5 && /^ (?:i|we|be|not(?! (?:by|in|with|from|using|including|counting)(?![a-z]))|have)(?![a-z])/.test(s.slice(m.index + m[0].length))) continue; // how much may I spend
     const last = /last $/.test(before); // the one before this month, if it is the same
     const { start, end } = span(m);
     return named(y || (last && mon === month ? year - 1 : 0), mon, [{ start: last ? start - 5 : start, end }]);
@@ -1072,14 +1209,17 @@ function onePeriod(s, today) {
 
 const INCOME_ASKED = /收入|赚|进账|入账|(?:^|[^a-z])(?:income(?! tax)|earn(?:ed|ings)?|revenue|make(?![ -]?up)|made|(?:get|got|been|was i) paid)(?![a-z])/;
 const SPENDING_ASKED = /花|支出|开销|开支|消费|(?:^|[^a-z])(?:spen[dt]|spending|expenses?)(?![a-z])/;
-const FILLER_BEFORE = /^(?:[和跟与及从自]|你好|之间|早上|上午|中午|下午|晚上|我们?|在|花(?=[多几])|多少钱?|几多钱?|到底|究竟|请问|想(?:知道|问|看)|帮我|告诉我|看看|看一下|查询|查一下|查查|查|一共|总共|花了|花费|花在|用在|用了|买了?|吃了?|喝了?|的)/;
-const FILLER_AFTER = /(?:早上|上午|中午|下午|晚上|多少钱?|几多钱?|几(?:块钱?|钱|元)|花了|花费了?|花掉了?|花|用了|用掉了?|用|支出|开销|开支|消费|收入|赚了?|总共|一共|合计|总计|总|共|了|的|在|上面?|钱|吗|呢|啊|呀|吧|过|都|是|有|也|和|跟|与|及|到底|究竟|什么|还?剩下?|余额|结余|从|我们?)$/;
-const FILLER = new Set("hi hey hello ok okay what what's whats which how how's much many did do does have has had i i've i'm we we've my our me the a an is was are were been be to of on in at for from by with and so far until now total sum summary report altogether all money cash rm ringgit between left remaining spend spent spending expense expenses cost costs pay paid pays get got buy bought use used earn earned make made income revenue tell show give check see please can could may you this that it balance eat ate during month months year time times".split(" "));
+const FILLER_BEFORE = /^(?:[和跟与及从自]|(?:到)?(?:目前|现在)(?:为止)?|截[至止]|已经?|大概|大约|差不多|其实|实际上?|具体|你好|之间|早上|上午|中午|下午|晚上|我们?|在|还(?=$|[花用买吃喝])|花(?=[多几])|多少钱?|几多钱?|到底|究竟|请问|想(?:知道|问|看)|帮我|告诉我|看看|看一下|查询|查一下|查查|查|一共|总共|花了|花费|花在|用在|用了|买了?|吃了?|喝了?|的)/;
+const FILLER_AFTER = /(?:(?:到)?(?:目前|现在)(?:为止)?|为止|已经?|大概|大约|差不多|其实|实际上?|具体|左右|东西|[啦咯喔哦嘛]|早上|上午|中午|下午|晚上|多少钱?|几多钱?|几(?:块钱?|钱|元)|花了|花费了?|花掉了?|花|用了|用掉了?|用|支出|开销|开支|消费|收入|赚了?|总共|一共|合计|总计|总|共|了|的|在|上面?|钱|吗|呢|啊|呀|吧|过|都|是|有|也|和|跟|与|及|到底|究竟|什么|还?剩下?|余额|结余|从|我们?)$/;
+const FILLER = new Set("hi hey hello ok okay pls plz lah la leh lor already currently right just only exactly about roughly approximately actually overall altogether again list some any everything anything most 's what what's whats which how how's much many did do does have has had i i've i'm we we've my our me the a an is was are were been be to of on in at for from by with and so far until now total sum summary report altogether all money cash rm ringgit between left remaining spend spent spending expense expenses cost costs pay paid pays get got buy bought use used earn earned make made income revenue tell show give check see please can could may you this that it balance eat ate during month months year time times".split(" "));
+
+// The "ah" of "today how much ah" isn't the one of Ah Meng, nor is a "hand cream" cash in hand.
+const FILLER_AT_END = /(^|\s)(?:ah|(?:in|on)\shand)(?=\s\s|\s*$)/g;
 
 /** `s` with the words that every question has blanked out: what is left is what it is about. */
 function withoutFiller(s) {
   const blank = (word) => " ".repeat(word.length);
-  return s.replace(/[^\s\p{L}\p{N}&'-]/gu, blank).replace(/\S+/g, (word) => {
+  return s.replace(/[^\s\p{L}\p{N}&'-]/gu, blank).replace(FILLER_AT_END, blank).replace(/\S+/g, (word) => {
     let [start, end] = [0, word.length];
     for (let length = -1; length !== end - start;) {
       length = end - start;
@@ -1088,7 +1228,7 @@ function withoutFiller(s) {
     }
     const kept = word.slice(start, end);
     return FILLER.has(kept) ? blank(word) : " ".repeat(start) + kept + " ".repeat(word.length - end);
-  });
+  }).replace(FILLER_AT_END, blank);
 }
 
 function readQuestion(text, s, { today, categories, transactions, wallets, named }) {
@@ -1096,19 +1236,26 @@ function readQuestion(text, s, { today, categories, transactions, wallets, named
   if (unknown) return { kind: "unclear", why: "period", text: unknown };
   if (bad) return { kind: "unclear", why: "date", text: text.slice(bad.start, bad.end) };
   const asked = named.filter((n) => n.level > 1 || paidWith(s, n));
-  const walletIds = [...new Set(asked.flatMap((n) => n.wallets.map((w) => w.id)))];
-  const rest = without(s, [...at, ...asked.map((n) => paidWith(s, n) ?? n)]);
-  const subject = withoutFiller(rest);
+  const idsOf = (names) => [...new Set(names.flatMap((n) => n.wallets.map((w) => w.id)))];
+  const notWith = asked.map((n) => ({ n, start: NOT_WITH.exec(without(s, asked).slice(0, n.start))?.index })).filter(({ start }) => start != null);
+  const leftOut = notWith.map(({ n }) => n);
+  const [walletIds, notWalletIds] = [idsOf(asked.filter((n) => !leftOut.includes(n))), idsOf(leftOut)];
+  const rest = without(s, [...at, ...asked.map((n) => paidWith(s, n) ?? n), ...notWith.map(({ n, start }) => ({ start, end: n.end }))]);
   const income = INCOME_ASKED.test(rest) && !SPENDING_ASKED.test(rest);
   const owed = !asked.length && !income && asksWhatIsOwed(rest);
   if (owed) return { kind: "owed", ...owed, who: asTyped(text, withoutFiller(withoutOwed(rest))) };
   if (wallets.length && !income) {
-    const nothingElse = !at.length && !withoutFiller(rest.replace(/(^|[^a-z])(?:owed?|(?:right )?now|currently|wallets?)(?![a-z])|钱包|里面?|还|现在|目前|手[上头]/g, "$1 ")).trim();
-    if (asksWhatIsLeft(without(s, asked), { named: asked.length > 0, nothingElse })) return { kind: "balance", walletIds };
+    const nothingSaid = !withoutFiller(rest.replace(/(^|[^a-z])(?:owed?|(?:right )?now|currently|wallets?)(?![a-z])|钱包|里面?|还|现在|目前|手[上头]/g, "$1 ")).trim();
+    const nothingElse = nothingSaid && !at.length;
+    const isNow = nothingElse || (nothingSaid && period.unit === "day" && period.from === today);
+    if (asksWhatIsLeft(without(s, asked), { named: asked.length > 0, nothingElse, isNow })) {
+      const others = wallets.map((w) => w.id).filter((id) => !notWalletIds.includes(id));
+      return { kind: "balance", walletIds: notWalletIds.length && !walletIds.length ? others : walletIds };
+    }
   }
   const moved = wallets.length > 0 && !income && askedMoves(s, { named: asked, rest: withoutFiller(without(s, [...at, ...asked])), wallets });
   if (moved) return { kind: "moved", period, from: moved.from?.map((w) => w.id), to: moved.to?.map((w) => w.id) };
-  return aboutRecords(text, { rest, subject, categories, transactions }, { kind: "question", period, income, about: null, ...(walletIds.length && { walletIds }) });
+  return aboutRecords(text, rest, { categories, transactions }, { kind: "question", period, income, about: null, ...(walletIds.length && { walletIds }), ...(notWalletIds.length && { notWalletIds }) });
 }
 
 /** "total from 1 to 4 may", "expenses in 2027-11": whether the only numbers are those of the time asked about. */
@@ -1121,25 +1268,39 @@ function asksAboutDays(text, s, context) {
 /** What is left of `words` with the rest blanked out, the way it was typed in `text`. */
 const asTyped = (text, words) => words.replace(/\S+/g, (word, start) => text.slice(start, start + word.length)).trim().replace(/\s+/g, " ");
 
-/** The `question` with the records it is `about`: those in a category, those whose notes say it, or null for all. */
-function aboutRecords(text, { rest, subject, categories, transactions }, question) {
-  const inCategory = (...list) => ({ ...question, about: { categoryIds: list.map((c) => c.id), name: list.map((c) => c.name).join(" + ") } });
-  const searching = (word, thing, category) => ({ ...question, about: { word, thing, categoryIds: category ? [category.id] : [], name: category?.name ?? null } });
-  const typed = (w) => text.slice(w.at, w.at + w.length);
+/** Whether the note, the tags or the category's name of a record say `word` (`thing`: all the words for it). */
+function mentions(tx, { word, thing }, nameOf = () => "") {
+  const text = normalize([tx.note, ...(Array.isArray(tx.tags) ? tx.tags : []), nameOf(tx)].filter(Boolean).join(" | "));
+  if (!thing) return normalize(word).split(" ").every((part) => findWord(text, part, { anywhere: true }));
+  // 奶茶 isn't 茶, so not only whether one of the words is there
+  return thing.some((w) => findWord(text, w)) && knownWords(text).some((w) => w.thing === thing);
+}
 
-  const several = new Set(rest.split(/\s(?:and|&)\s|[&,、+和跟与及]/).map((part) => categoryNamedIn(part, categories)?.category).filter(Boolean));
-  if (several.size > 1) return inCategory(...several); // food and transport
+/** What `rest` of a question is about: a category, or what the notes say. Null for everything. */
+function aboutOne(text, rest, { categories, transactions }) {
+  const subject = withoutFiller(rest);
+  const inCategory = (category) => ({ categoryIds: [category.id], name: category.name });
+  const searching = (word, thing, category) => ({ word, thing, categoryIds: category ? [category.id] : [], name: category?.name ?? null });
+  const typed = (w) => text.slice(w.at, w.at + w.length);
+  const phraseIn = (words) => words.trim().replace(/\s+/g, " ");
 
   const things = (words) => words.filter((w) => w.level > 1 && !INCOME_ASKED.test(w.word));
   const inName = categoryNamedIn(rest, categories) || categoryNamedIn(subject, categories);
   // "收入" asks for all of it, even with a category of that name.
   if (inName && !INCOME_ASKED.test(inName.category.name.toLowerCase())) {
-    // "phone bill" and "birthday food" say more than the names of Bills and Food.
-    const more = things(knownWords(rest)).find((w) => w.at <= inName.at && w.at + w.length >= inName.at + inName.length && w.length > inName.length);
+    // "phone bill", "electricity bill" and "birthday food" say more than the names of Bills and Food.
+    const [from, to] = [inName.at, inName.at + inName.length];
+    const known = things(knownWords(rest));
+    const more = known.find((w) => w.at <= from && w.at + w.length >= to && w.length > inName.length)
+      || known.find((w) => (w.at + w.length <= from || w.at >= to) && !isCategoryName(w) && categoryOfGroup(categories, w.group) === inName.category);
     if (more) return searching(typed(more), more.thing, inName.category);
-    const phrase = subject.trim().replace(/\s+/g, " ");
-    const isNote = phrase.length > inName.length && transactions.some((tx) => normalize(String(tx.note || "")).includes(phrase));
-    return isNote ? searching(phrase, null, inName.category) : inCategory(inName.category);
+    const phrase = phraseIn(subject);
+    if (phrase.length > inName.length && transactions.some((tx) => normalize(String(tx.note || "")).includes(phrase))) return searching(phrase, null, inName.category);
+    // "food with ali": the records for food that mention Ali, if there are any
+    const others = phraseIn(without(subject, [{ start: from, end: to }]));
+    const inside = { ...searching(others, null, inName.category), inside: true };
+    const isSaid = (others.length > 2 || HAN.test(others)) && transactions.some((tx) => tx.categoryId === inName.category.id && mentions(tx, inside));
+    return isSaid ? inside : inCategory(inName.category);
   }
 
   let words = things(knownWords(rest));
@@ -1154,36 +1315,83 @@ function aboutRecords(text, { rest, subject, categories, transactions }, questio
   }
   if (subject.trim()) return searching(asTyped(text, subject), null, null);
   const verb = categoryAbout(knownWords(rest).filter((w) => w.level === 1), categories); // 这个月吃了多少
-  return verb ? inCategory(verb) : question;
+  return verb ? inCategory(verb) : null;
+}
+
+/** The same for several things: "parking and toll", "petrol and food" are { any: [about, …], name }. */
+function aboutAll(text, rest, context) {
+  const cuts = [...rest.matchAll(/\s(?:and|&|n|plus)\s|[&,，、+和跟与及]|加(?![油班])/g)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+  const parts = [...cuts, { start: rest.length }].map((cut, i) => ({ start: cuts[i - 1]?.end ?? 0, end: cut.start }));
+  const each = parts.map((part) => aboutOne(text, without(rest, [{ start: 0, end: part.start }, { start: part.end, end: rest.length }]), context)).filter(Boolean);
+  const different = each.filter((a, i) => each.findIndex((b) => JSON.stringify(b) === JSON.stringify(a)) === i);
+  if (different.length < 2 || !different.every((about) => about.thing || !about.word)) return aboutOne(text, rest, context);
+  const name = different.map((about) => about.word || about.name).join(" + ");
+  return different.some((about) => about.word) ? { any: different, name } : { categoryIds: different.flatMap((about) => about.categoryIds), name };
+}
+
+// "without rent", 除了房租, 不算房租
+const LEAVING_OUT = /(?:^|[^a-z])(?:without|exclud(?:es?|ing)|except(?:\sfor)?|other\sthan|apart\sfrom|aside\sfrom|besides|not\s(?:counting|including|on|for)|(?:but|and)\snot|minus)(?![a-z])|除[了去掉开]|除(?=[^\s夕草湿虫]{1,8}外)|不(?:算|包括|包含|含|计)|没算|扣[除掉]|撇开|去掉|减[去掉]/;
+const NOT_WITH = new RegExp(`(?:${LEAVING_OUT.source}|(?:^|[^a-z])not(?![a-z])|不是?(?=用)|不(?=从)|非)(?:\\s|[,，、&和跟或用从以]|(?:and|or|by|in|with|from|using|the|my)(?![a-z]))*$`);
+const MINUS = /minus|扣|减/; // "salary minus rent" asks for the two together
+// Where that ends, if the question goes on: "without rent, how much…", 除了房租我还花了…
+const GOES_ON = /[,，]|(?:以外|之外|外)(?=\s|[,，]|$)|(?:^|\s)(?:how|what|did|do|i|we|my|the|this|total|spen[dt]|is|was)(?=\s|$)|一共|总共|我|还(?!钱|款|债|贷)|花(?!生|菜|茶|店|呗)|多少|几多/;
+const THE_REST = /其[他它余]的?|别的|(?:^|[^a-z])(?:else|(?:the\s)?(?:rest|others?))(?![a-z])/g;
+
+/** The `question` with the records it is `about` (null: all), and those it leaves out. */
+function aboutRecords(text, rest, context, question) {
+  const but = LEAVING_OUT.exec(rest);
+  if (!but) return { ...question, about: aboutAll(text, rest, context) };
+  const [start, end] = [but.index, but.index + but[0].length];
+  const from = end + /^\s*(?:(?:for|the|my|our|all|any)\s|我们?的?)*\s*/.exec(rest.slice(end))[0].length;
+  const on = GOES_ON.exec(rest.slice(from));
+  const to = on ? from + on.index : rest.length;
+  const after = on ? to + (/^(?:以外|之外|外)/.exec(on[0])?.[0].length ?? 0) : to;
+  const blank = (word) => " ".repeat(word.length);
+  const others = without(rest, [{ start, end: after }]).replace(THE_REST, blank);
+  const about = aboutAll(text, others, context);
+  if (about && MINUS.test(but[0])) return { ...question, about: aboutAll(text, `${rest.slice(0, start)},${blank(rest.slice(start + 1, end))}${rest.slice(end)}`, context) };
+  const leftOut = aboutAll(text, without(rest, [{ start: 0, end: from }, { start: to, end: rest.length }]), context);
+  return { ...question, about, ...(leftOut && { without: leftOut }) };
 }
 
 /**
  * Adds up what a question asks for: { expense, revenue, net, count, by }. `by`: "all",
- * "category" (with its `name`) or "words" (with the `word` the notes were searched for, and
- * `all`, the same sums for everything in that time). When no note has the word, the answer
- * is the whole category it belongs to, with the word as `unsaid`.
+ * "category" (with its `name`) or "words" (with the `word` the notes were searched for, the
+ * `name` of the category if only that was searched, and `all`, the same sums for everything
+ * in that time). When no note has the word, the answer is the whole category it belongs to,
+ * with the word as `unsaid`. `leftOut`: the name of what doesn't count, if the question says
+ * so. `unknown`: the words no note has, of several.
  */
-export function answerQuestion({ period, income, about, walletIds }, { transactions, nameOf = (tx) => tx.categoryName || "" }) {
+export function answerQuestion({ period, income, about, without: butNot, walletIds, notWalletIds }, { transactions, nameOf = (tx) => tx.categoryName || "" }) {
   const inPeriod = transactions.filter((tx) =>
-    period.from <= tx.dateISO && tx.dateISO <= period.to && (!income || tx.type === "revenue") && (!walletIds || walletIds.includes(tx.walletId)));
-  const sum = (list) => {
-    const of = (type) => roundMoney(list.reduce((total, tx) => total + (tx.type === type ? tx.amount : 0), 0));
-    const [expense, revenue] = [of("expense"), of("revenue")];
-    return { expense, revenue, net: roundMoney(revenue - expense), count: list.length };
+    period.from <= tx.dateISO && tx.dateISO <= period.to && (!income || tx.type === "revenue")
+    && (!walletIds || walletIds.includes(tx.walletId)) && !notWalletIds?.includes(tx.walletId));
+  const inCategory = ({ categoryIds }) => inPeriod.filter((tx) => categoryIds.includes(tx.categoryId));
+  const matching = (one) => {
+    if (!one.word) return inCategory(one);
+    return (one.inside ? inCategory(one) : inPeriod).filter((tx) => mentions(tx, one, nameOf));
   };
-  if (!about) return { ...sum(inPeriod), by: "all" };
-  const inCategory = () => sum(inPeriod.filter((tx) => about.categoryIds.includes(tx.categoryId)));
-  if (!about.word) return { ...inCategory(), by: "category", name: about.name };
 
-  const parts = normalize(about.word).split(" ");
-  const said = inPeriod.filter((tx) => {
-    const text = normalize([tx.note, ...(Array.isArray(tx.tags) ? tx.tags : []), nameOf(tx)].filter(Boolean).join(" | "));
-    if (!about.thing) return parts.every((part) => findWord(text, part, { anywhere: true }));
-    // 奶茶 isn't 茶, so not only whether one of the words is there
-    return about.thing.some((word) => findWord(text, word)) && knownWords(text).some((w) => w.thing === about.thing);
-  });
-  if (!said.length && about.categoryIds.length) return { ...inCategory(), by: "category", name: about.name, unsaid: about.word };
-  return { ...sum(said), by: "words", word: about.word, all: sum(inPeriod) };
+  const except = butNot ? (butNot.any ?? [butNot]).map((one) => ({ one, list: matching(one) })) : [];
+  const sum = (list) => {
+    const counted = list.filter((tx) => !except.some((e) => e.list.includes(tx)));
+    const of = (type) => roundMoney(counted.reduce((total, tx) => total + (tx.type === type ? tx.amount : 0), 0));
+    const [expense, revenue] = [of("expense"), of("revenue")];
+    return { expense, revenue, net: roundMoney(revenue - expense), count: counted.length };
+  };
+  const unheard = (list) => list.filter(({ one, list: found }) => one.word && !found.length).map(({ one }) => one.word);
+  const more = butNot ? { leftOut: butNot.word || butNot.name, unknown: unheard(except) } : {};
+
+  if (!about) return { ...sum(inPeriod), by: "all", ...more };
+  const each = (about.any ?? [about]).map((one) => ({ one, list: matching(one) }));
+  const found = inPeriod.filter((tx) => each.some(({ list }) => list.includes(tx)));
+  const names = [...new Set(each.map(({ one }) => one.name).filter(Boolean))].join(" + ");
+  if (!found.length && names && each.every(({ one }) => one.word)) {
+    const whole = each.flatMap(({ one }) => inCategory(one));
+    return { ...sum(inPeriod.filter((tx) => whole.includes(tx))), by: "category", name: names, unsaid: each.map(({ one }) => one.word).join(" + "), ...more };
+  }
+  if (about.word) return { ...sum(found), by: "words", word: about.word, ...(about.inside && { name: about.name }), all: sum(inPeriod), ...more };
+  return { ...sum(found), by: "category", name: about.name, ...more, ...(about.any && { unknown: [...(more.unknown ?? []), ...unheard(each)] }) };
 }
 
 /**
@@ -1194,8 +1402,9 @@ export function answerQuestion({ period, income, about, walletIds }, { transacti
  *   `walletId` only if a wallet is named). Money moved between two wallets is an item, too:
  *   { type: "transfer", amount, dateISO, note, from, to }, with the ids of the wallets it can
  *   be at each end, the likeliest first
- * - { kind: "question", period: { unit, from, to }, income, about, walletIds }, for
- *   answerQuestion (`walletIds` only if it is about certain wallets)
+ * - { kind: "question", period: { unit, from, to }, income, about, without, walletIds,
+ *   notWalletIds }, for answerQuestion (`walletIds` only if it is about certain wallets;
+ *   `without` and `notWalletIds` only if something is to be left out)
  * - { kind: "balance", walletIds }: how much is left in them, or in all if there are none
  * - { kind: "moved", period, from, to }: how much was moved between these wallets, given by
  *   their ids; either is undefined if any will do

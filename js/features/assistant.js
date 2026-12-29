@@ -162,7 +162,7 @@ export function createAssistant(ctx, { wallets }) {
   }
 
   function answer(question) {
-    const { expense, revenue, net, count, by, name, word, unsaid, all } = answerQuestion(question, {
+    const { expense, revenue, net, count, by, name, word, unsaid, all, leftOut, unknown = [] } = answerQuestion(question, {
       transactions: ctx.transactions,
       nameOf: categoryLabel,
     });
@@ -179,12 +179,14 @@ export function createAssistant(ctx, { wallets }) {
       details.push(t("{n} record(s) found", { n: count }));
       if (by === "words") details.push(t('Only records that mention "{word}" count.', { word }));
       if (unsaid) details.push(t('No record mentions "{word}", so this is all of {category}.', { word: unsaid, category: name }));
+      for (const missing of unknown) details.push(t('No record mentions "{word}".', { word: missing }));
     }
 
-    const about = by === "category" ? name : by === "words" ? word : "";
+    const about = [name, by === "words" && word].filter(Boolean).join(" · ");
     const paidWith = (question.walletIds ?? []).map(wallets.nameOf).join(" + ");
+    const isWithout = [leftOut, ...(question.notWalletIds ?? []).map(wallets.nameOf)].filter(Boolean).join(" + ");
     addBubble("chat-bot",
-      make("span", "", [periodLabel(question.period), about, paidWith].filter(Boolean).join(" · "), "chart"),
+      make("span", "", [periodLabel(question.period), about, paidWith, isWithout && t("without {what}", { what: isWithout })].filter(Boolean).join(" · "), "chart"),
       make("span", "chat-amount", income ? t("{amount} income", { amount: money(revenue) }) : t("{amount} expense", { amount: money(expense) })),
       ...details.map((text) => make("span", "chat-detail", text)));
   }
@@ -212,16 +214,23 @@ export function createAssistant(ctx, { wallets }) {
       make("span", "chat-detail", t("{n} transfer(s) between wallets", { n: count })));
   }
 
-  /** What is still to be paid back: the open debts, with one person if one is named, and what is owed on cards. */
+  /**
+   * What is still to be paid back: the open debts, with one person if one is named, and what is
+   * owed on cards. If there is none with that person, it says so and shows what there is.
+   */
   function answerOwed({ toMe, who }) {
     const open = ctx.debts.filter((d) => d.status !== "settled" && (d.direction === "owed_to_me") === toMe);
     const [asked, person] = [who.toLowerCase(), (d) => d.person.toLowerCase()];
-    const debts = open.filter((d) => person(d).includes(asked) || (person(d) && asked.includes(person(d))));
-    if (who && !debts.length) return say(t("There is no open debt with {person}.", { person: who }), "card");
-    const cards = toMe || who ? [] : wallets.left().each.filter((w) => w.owed);
+    const theirs = open.filter((d) => person(d).includes(asked) || (person(d) && asked.includes(person(d))));
+    const isNobody = who && !theirs.length;
+    const debts = isNobody ? open : theirs;
+    const cards = toMe || (who && !isNobody) ? [] : wallets.left().each.filter((w) => w.owed);
+    const nobody = isNobody ? t("There is no open debt with {person}.", { person: who }) : "";
+    if (isNobody && !debts.length && !cards.length) return say(nobody, "card");
     const total = debts.reduce((sum, d) => sum + d.amount, 0) - cards.reduce((sum, w) => sum + w.balance, 0);
     addBubble("chat-bot",
-      make("span", "", [toMe ? t("Owed to me") : t("I owe"), who].filter(Boolean).join(" · "), "card"),
+      ...(nobody ? [make("span", "chat-detail", nobody)] : []),
+      make("span", "", [toMe ? t("Owed to me") : t("I owe"), isNobody ? t("In all") : who].filter(Boolean).join(" · "), "card"),
       make("span", "chat-amount", money(total)),
       ...debts.map((d) => make("span", "chat-detail", `${[d.person, d.note].filter(Boolean).join(" · ")}: ${money(d.amount)}`)),
       ...cards.map((w) => make("span", "chat-detail", `${w.name}: ${w.amount}`)));
