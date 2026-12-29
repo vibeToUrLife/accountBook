@@ -222,16 +222,16 @@ export function createWallets(ctx, { recordList }) {
     const typed = roundMoney(form.amount.value); // left empty: nothing
     const amount = kind === "card" ? 0 - typed : typed;
     const { wallets } = userCollections(ctx.uid);
+    // What there is of today is in the amount: so it has to be there first.
+    const isHere = ctx.arrived("transactions") && ctx.arrived("transfers");
+    if (!isHere && (!editing || amount !== editing.balance)) return showFormError(ctx.stillLoading, form.error);
     if (!editing) {
       addItem(wallets, { name, kind, ...startingWith(amount, data()) });
       return closeForm();
     }
     // Only what was changed: another device may have changed the rest meanwhile.
     const patch = { ...(name !== editing.name && { name }), ...(kind !== editing.kind && { kind }) };
-    if (amount !== editing.balance) {
-      if (!ctx.arrived("transactions") || !ctx.arrived("transfers")) return showFormError(ctx.stillLoading, form.error);
-      Object.assign(patch, startingWith(amount, data()));
-    }
+    if (amount !== editing.balance) Object.assign(patch, startingWith(amount, data()));
     // An update, unlike a set, can't bring back a wallet deleted on another device.
     if (Object.keys(patch).length) saveInBackground(updateDoc(doc(wallets, editing.id), { ...patch, updatedAt: serverTimestamp() }));
     closeForm();

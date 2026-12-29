@@ -456,6 +456,15 @@ app("the wallet picked for a half-typed record is still picked when the app come
   check("as it was", (await page.inputValue("#txAmount")) === "7.00" && (await picked(page, "#txWallet")) === "tng", `${await page.inputValue("#txAmount")} ${await picked(page, "#txWallet")}`);
 });
 
+app("a new wallet waits for the records of the day: they are in its amount already", { seed: [RM, FOOD, tx("lunch", 12, "2026-10-31")], init: `window.__HELD = ["${U}transactions"];` }, async (page, check) => {
+  const stored = async () => Object.values(await docs(page, U + "wallets/"));
+  await view(page, "wallets"); await page.click("#addWalletBtn"); await page.fill("#walletAmount", "100"); await page.click("#walletSubmitBtn"); await settle(page, 200);
+  check("not before they are there", (await text(page, "#walletError")).startsWith("Your data is still loading.") && !(await stored()).length, await text(page, "#walletError"));
+  await page.evaluate(() => window.__arrive()); await settle(page, 600);
+  await page.click("#walletSubmitBtn"); await settle(page, 200);
+  check("then with them", (await stored())[0]?.opening === 100 && (await stored())[0].counted.join() === "lunch", JSON.stringify(await stored()));
+});
+
 app("wallets that arrive after the records leave what is typed alone", { seed: [RM, FOOD, ...WALLETS], init: `window.__HELD = ["${U}wallets"];` }, async (page, check) => {
   await view(page, "record"); await page.fill("#txAmount", "7.00");
   check("not there yet", await page.isHidden("#txWalletRow"));
