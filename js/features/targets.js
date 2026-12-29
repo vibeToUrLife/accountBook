@@ -10,6 +10,7 @@ export function createTargets(ctx) {
 
   // Id of the target being edited inline (null when nothing is being edited).
   let editingId = null;
+  let asOpened = null; // what its fields said then: { text, age }
   // In-progress edit values, preserved so a background re-render (e.g. a
   // Firestore snapshot) doesn't wipe what the user has typed.
   let editDraft = null;
@@ -206,6 +207,8 @@ export function createTargets(ctx) {
     if (!ctx.targets.some((t) => t.id === targetId)) return;
     if (editingId === targetId) { focusEditInput(); return; }
     editingId = targetId;
+    const { text, age } = ctx.targets.find((t) => t.id === targetId);
+    asOpened = { text, age };
     clearDraft();
     renderTargets();
     focusEditInput();
@@ -230,14 +233,14 @@ export function createTargets(ctx) {
     // Invalid input: keep editing so the user can fix it.
     if (!text || !Number.isFinite(age) || age < 1) return;
 
-    // Back to a plain row straight away, whatever the snapshot does: saving without
-    // having changed anything is a no-op write that raises none at all.
+    // Only what was changed: the other may have been changed on another phone meanwhile.
+    const changes = Object.fromEntries(Object.entries({ text, age }).filter(([name, value]) => value !== asOpened[name]));
     const local = ctx.targets.find((t) => t.id === targetId);
-    if (local) { local.text = text; local.age = age; }
+    if (local) Object.assign(local, changes);
     cancelEditTarget();
 
     const { targets: targetsCol } = userCollections(ctx.uid);
-    saveInBackground(updateDoc(doc(targetsCol, targetId), { text, age }));
+    if (Object.keys(changes).length) saveInBackground(updateDoc(doc(targetsCol, targetId), changes));
   }
 
   function toggleTarget(targetId) {
