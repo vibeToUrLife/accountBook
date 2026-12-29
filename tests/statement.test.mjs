@@ -401,11 +401,26 @@ test("names over two lines on a page, and a title or the account close above the
     "the account above": [[110, [40, "Savings Account"], [200, "Account number 123-456789-025"], [520, "MYR"]], [125, [40, "Date"], [110, "Transaction details"], [360, "Deposit"], [440, "Withdrawal"], [520, "Balance"]]],
     "a title in the middle": [[110, [230, "Penyata Akaun Simpanan"]], [125, [40, "Tarikh / Date"], [110, "Butiran / Details"], [360, "Kredit"], [440, "Debit"], [520, "Baki"]]],
     "in two languages": [[120, [40, "Date"], [110, "Particulars"], [360, "Deposit"], [440, "Withdrawal"], [520, "Balance"]], [131, [40, "Tarikh"], [110, "Butiran"], [360, "Kredit"], [440, "Debit"], [520, "Baki"]]],
+    "the noun first, as in Malay": [[120, [360, "Amaun"], [440, "Amaun"], [520, "Baki"]], [131, [40, "Tarikh"], [110, "Diskripsi"], [360, "Kredit"], [440, "Debit"], [520, "Penyata"]]],
+    "in two languages, each over two lines": [[98, [40, "Entry"], [360, "Deposit"]], [109, [40, "Date"], [360, "(RM)"]], [120, [40, "Tarikh"], [110, "Details"], [360, "Simpanan"], [520, "Balance"]], [131, [40, "Masuk"], [110, "Butiran"], [360, "(RM)"], [440, "Debit"], [520, "Baki"]]],
+    "one of them in the line between": [[120, [40, "Tarikh"], [360, "Kredit"], [440, "Wang"], [520, "Baki"]], [125.5, [110, "Butiran Transaksi"]], [131, [40, "Transaksi"], [360, "(RM)"], [440, "Keluar"], [520, "Semasa"]]],
   };
   for (const [label, above] of Object.entries(names)) {
     const read = pdf(page([60, [40, "SOME BANK BERHAD"]], ...above, ...rows));
     assert.deepEqual([lines(read), read.adds], [AS_MOVED, true], label);
   }
+});
+
+test("beside the date, or where it isn't printed: the number of a line, of a cheque, the time", () => {
+  const moved = [["2,987.50", "KFC SS2", "", "12.50"], ["5,987.50", "SALARY ACME", "3,000.00", ""], ["5,978.60", "GRAB", "", "8.90"], ["5,900.00", "TNB BILL", "", "78.60"]];
+  const is = ["2024-10-01 -12.50 KFC SS2", "2024-10-01 +3000.00 SALARY ACME", "2024-10-02 -8.90 GRAB", "2024-10-02 -78.60 TNB BILL"];
+  const rows = (first, x = 110) => moved.map(([left, said, come, gone], i) => [150 + i * 15, ...first(i), [x, said], ...(come ? [[400, `>${come}`]] : []), ...(gone ? [[480, `>${gone}`]] : []), [560, `>${left}`]]);
+  const names = (...first) => [130, ...first, [370, "Kredit"], [450, "Debit"], [530, "Baki"]];
+  const cheque = pdf(page(names([40, "Tarikh"], [75, "No Cek"], [120, "Butiran"]), ...rows((i) => [...(i % 2 ? [] : [[40, i ? "02 Oct" : "01 Oct"]]), [78, ["280484", "311069", "150199", "021024"][i]]], 120)));
+  assert.deepEqual(lines(cheque).map((line) => line.replace(/ \d{6}\b/, "")), is, "280484 is no day");
+  for (const no of ["Bil.", "No."]) assert.deepEqual(lines(pdf(page(names([40, no], [56, "Tarikh"], [110, "Butiran"]), ...rows((i) => [[40, `${i + 1}`], ...(i % 2 ? [] : [[56, i ? "02/10/2024" : "01/10/2024"]])])))), is, no);
+  const time = page([124.5, [40, "Tarikh"]], names([75, "Masa"], [110, "Butiran"]), [135.5, [40, "Masuk"]], ...rows((i) => [[40, i > 1 ? "02/10/24" : "01/10/24"], [82, `0${i + 1}:20`]]));
+  assert.deepEqual(lines(pdf(time)), is, "a date beside the time");
 });
 
 test("the date is printed once a day, and the opening balance without one", () => {

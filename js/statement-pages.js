@@ -75,6 +75,9 @@ function stacked(lines) {
   const base = lines.reduce((a, _, i) => (roles[i] - roles[a] || lines[i].cells.length - lines[a].cells.length) >= 0 ? i : a, 0);
   const names = lines[base].cells.map(({ x1, x2, text: said }) => ({ x1, x2, text: said }));
   let grew = false;
+  const isNew = ({ text: said }) => roleOf(said) && !names.some((name) => roleOf(name.text) === roleOf(said));
+  const add = (cells) => names.push(...cells.filter(({ text: said }) => roleOf(said) || isName(said)));
+  const known = []; // what stands alone in a line that says nothing new
   // From the line that names most to those around it, first to those below.
   const others = [...lines.keys()].filter((i) => i !== base).sort((a, b) => (b > base) - (a > base) || Math.abs(a - base) - Math.abs(b - base));
   for (const i of others) {
@@ -93,10 +96,10 @@ function stacked(lines) {
       }
     }
     // Above a gap: the name of a column in one line, unless it is a title. That says nothing new.
-    const isNew = ({ text: said }) => roleOf(said) && !names.some((name) => roleOf(name.text) === roleOf(said));
-    isNames ||= alone.some(isNew);
-    if (isNames) names.push(...alone.filter(({ text: said }) => roleOf(said) || isName(said)));
+    if (isNames || alone.some(isNew)) add(alone); else known.push(alone);
   }
+  // Now it may: "Butiran Transaksi", since the other "Transaksi" turned out to be a "Tarikh Transaksi".
+  for (const alone of known) if (alone.some(isNew)) add(alone);
   return Object.assign(names.sort((a, b) => a.x1 - b.x1), { grew });
 }
 
@@ -180,18 +183,22 @@ function tablesOf(lines, how) {
  * Takes the dates out of the cells of a line: [{ date, x1, x2 }], at most two. They stand under
  * the names of their columns, or at the start of the line when there are no names.
  */
-function takeDates(cells, columns, short) {
+function takeDates(cells, columns, { short, packed }) {
   const found = [];
   const near = columns?.filter(({ role }) => role === "date") ?? [];
+  const isNear = (place) => { // and not under the name of another column: 280484 may be the number of a cheque
+    const off = Math.min(...near.map((column) => distance(column, place)));
+    return off < 25 && !columns.some((column) => distance(column, place) < off);
+  };
   for (let c = 0; c < cells.length && found.length < 2; c++) {
     let { words } = cells[c];
     while (words.length && found.length < 2) {
       const said = words.map((word) => word.text).join(" ");
-      const date = readDate(said, { short, packed: near.length > 0 });
+      const date = readDate(said, { short, packed: packed && near.length > 0 });
       const taken = date && said.slice(0, date.length).trim().split(" ").length;
       const place = date && { x1: words[0].x1, x2: words[taken - 1].x2 };
       const more = date && said.slice(date.length).split(" ")[0]; // 20261005CIBBMYKL010 is no date
-      if (!date || (more && /^[\p{L}\d]/u.test(more) && !isClock(more)) || (near.length && !near.some((column) => distance(column, place) < 25))) break;
+      if (!date || (more && /^[\p{L}\d]/u.test(more) && !isClock(more)) || (near.length && !isNear(place))) break;
       found.push({ date, ...place });
       words = words.slice(taken);
       while (words.length && isClock(words[0].text.replace(/^[ap]\.?m\.?$/i, "0:00"))) words = words.slice(1);
@@ -283,21 +290,25 @@ function cutCells({ cells, size }, columns, { space, starts }) {
 }
 
 /** A line of a table taken apart: with its `dates`, its `amounts`, and the `cells` that are left. */
-function takeApart(line, columns, { short, space, starts }) {
+function takeApart(line, columns, { space, starts, ...how }) {
   const cells = columns ? cutCells(line, columns, { space, starts }) : line.cells.map((cell) => ({ ...cell }));
-  const dates = takeDates(cells, columns, short);
+  const dates = takeDates(cells, columns, how);
   const amounts = takeAmounts(cells, line.size, columns);
-  // Something else where the date should be: better no date than the one of the line above.
-  const unread = !dates.length && !!columns?.some((column) => column.role === "date" && line.cells.some((cell) => distance(column, cell) === 0 && /\d/.test(cell.text) && !isClock(cell.text)));
+  // Something else where the date should be, and not only the number of the line: better no date
+  // than the one of the line above.
+  const unread = !dates.length && !!columns?.some((column) => column.role === "date" && line.cells.some((cell) => distance(column, cell) === 0 && /\d/.test(cell.text) && !/^\d{1,3}\.?$/.test(cell.text) && !isClock(cell.text)));
   return { ...line, dates, amounts, cells, unread };
 }
 
-/** Whether two digits after the name of a month are the year. Else a text starts with them: 04 OCT 99 SPEEDMART. */
-function yearsAreShort(tables, today) {
-  const dates = tables.flatMap(({ columns, lines }) => lines.flatMap(({ cells }) => takeDates(cells.map((cell) => ({ ...cell })), columns, true).map(({ date }) => date)));
+/**
+ * How the dates are written: { short, packed }. `short`: two digits after the name of a month are
+ * the year; else a text starts with them: 04 OCT 99 SPEEDMART. `packed`: six digits are a date.
+ */
+function writtenAs(tables, today) {
+  const dates = tables.flatMap(({ columns, lines }) => lines.flatMap(({ cells }) => takeDates(cells.map((cell) => ({ ...cell })), columns, { short: true, packed: true }).map(({ date }) => date)));
   const year = Number(today.slice(0, 4));
-  const named = dates.filter((date) => date.named || date.short);
-  return named.filter((date) => date.short && date.y <= year + 1 && date.y > year - 15).length >= named.length * 0.9;
+  const mostly = (list, form) => list.filter((date) => date[form] && date.y <= year + 1 && date.y > year - 15).length >= list.length * 0.9;
+  return { short: mostly(dates.filter((date) => date.named || date.short), "short"), packed: mostly(dates, "packed") };
 }
 
 // ── Which lines are about one transaction ───────────────────────────────────
@@ -502,8 +513,8 @@ function asStep({ anchor, lines, date, numbers, guess, table }, columns) {
   const near = columns?.filter(({ role }) => role && role !== "date" && !isMoney({ role })) ?? [];
   const texts = { text: [], kind: [], status: [], side: [], category: [] };
   // Column by column, so that what is written over several lines stays together. A number under a
-  // name that says nothing ("S/N") is left out.
-  const placed = lines.flatMap((line) => line.cells).filter((cell) => /\D/.test(cell.text) || !columns || nearest(columns, cell).role).map((cell) => ({ cell, column: nearest(near, cell) }));
+  // name that says nothing ("S/N"), or under the date, is left out.
+  const placed = lines.flatMap((line) => line.cells).filter((cell) => /\D/.test(cell.text) || !columns || ![null, "date"].includes(nearest(columns, cell).role)).map((cell) => ({ cell, column: nearest(near, cell) }));
   for (const column of near.length ? near : [null]) {
     for (const { cell } of placed.filter((p) => p.column === column)) texts[column?.role ?? "text"]?.push(cell.text);
   }
@@ -524,7 +535,7 @@ export function stepsOfPages(pages, { today }) {
   if (!tables.some(ofMoves)) tables = tablesOf(lines, { space, dateless: true });
   const named = tables.some(ofMoves);
   if (!named) tables = [{ columns: null, names: [], lines }];
-  const how = { short: yearsAreShort(tables.slice(named ? 1 : 0), today), space };
+  const how = { ...writtenAs(tables.slice(named ? 1 : 0), today), space };
   const start = named ? lines.indexOf(tables.find(ofMoves).names[0]) : lines.findIndex((line) => {
     const { dates, amounts } = takeApart(line, null, how);
     return dates.length && amounts.length;
