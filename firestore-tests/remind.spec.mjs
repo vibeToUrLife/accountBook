@@ -78,12 +78,14 @@ test("a day's reminders, from the phones in the database to the note that they w
   const send = async ({ id }, { title, body }) => { sent[id] = `${title}|${body}`; return id === "old" ? "gone" : "sent"; };
   assert.deepEqual(await remindAll({ db, send, now }), { phones: 3, sent: 2, gone: 1, failed: 0 });
   assert.equal(sent.ben, "2 笔快到期|今天：还 Ali RM200.00\n明天：Netflix RM54.90");
-  const phones = await db.list("devices", ["told"]);
-  assert.deepEqual(phones.map(({ id }) => id), ["ann", "ben"]);
-  for (const { told } of phones) assert.match(told, /^[\w-]{10}! [\w-]{10}$/, "of one on its day, of the other in advance");
+  const phones = await db.list("devices", ["endpoint", "told"]);
+  assert.deepEqual(phones.map(({ id, endpoint }) => [id, !!endpoint]), [["ann", true], ["ben", true], ["old", false]]);
+  for (const { told } of phones.slice(0, 2)) assert.match(told, /^[\w-]{10}! [\w-]{10}$/, "of one on its day, of the other in advance");
   assert.deepEqual(await remindAll({ db, send, now }), { phones: 2, sent: 0, gone: 0, failed: 0 });
   assert.deepEqual(await remindAll({ db, send, now: now + 24 * 3600000 }), { phones: 2, sent: 2, gone: 0, failed: 0 });
   assert.equal(sent.ann, "今天到期|Netflix RM54.90");
+  await remindAll({ db, send, now: Date.now() + 9 * 24 * 3600000 });
+  assert.deepEqual((await db.list("devices", ["uid"])).map(({ id }) => id), ["ann", "ben"], "one that doesn't come back is forgotten after a week");
 });
 
 test("what somebody has filled their list of phones or their book with keeps nobody else from their reminders", async () => {
