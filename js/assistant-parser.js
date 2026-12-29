@@ -369,6 +369,9 @@ function readSen(s, end) {
   return { sen: m[2] ? HAN_DIGITS[m[2]] * 10 : Number(m[1].padEnd(2, "0")), end: end + m[0].length };
 }
 
+// What follows an amount in words that is paid from a wallet, or put into one: 房租一千二从Maybank扣. Not 三十到五十.
+const SPENT_FROM = /^(?:[从用刷付扣]|[进到去存转入汇](?![\d零一二两三四五六七八九十百千万]))/;
+
 /**
  * The numbers in a message that can be an amount: [{ start, end, value, rank, priced, plain,
  * plural, exact, isFor, spent }]. `rank` 3: it has a currency (RM12, 12块); 2: a number; 1.5: only if there
@@ -473,7 +476,7 @@ function findAmounts(said, { taken, today, isKnown }) {
       // it is a single digit that ends a name (张三, 统一), and after 花了 (花了三十打车).
       let run = end;
       while (NUMERAL.test(s[run] || "")) run++;
-      const ends = !/[\u3400-\u9fffa-z0-9]/.test(s[end] || "") || (number.units && (after[0] === "的" || (/(?:花|用|付|给|交)了?$/.test(before) && !COUNTED.test(after))));
+      const ends = !/[\u3400-\u9fffa-z0-9]/.test(s[end] || "") || (number.units && (after[0] === "的" || SPENT_FROM.test(after) || (/(?:花|用|付|给|交)了?$/.test(before) && !COUNTED.test(after))));
       if (run > end || !ends || typed === "两" || /[第初双]$/.test(before) || (!number.units && HAN.test(s[i - 1] || ""))) rank = 0;
       end = run;
     } else if (rank === 2) {

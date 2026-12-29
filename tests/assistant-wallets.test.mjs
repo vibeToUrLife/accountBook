@@ -170,6 +170,16 @@ test("how something was paid, said behind it: not how the next one was", () => {
   }, (m) => read(m));
 });
 
+test("an amount in words, without a currency, right before how it was paid", () => {
+  each({
+    "房租一千二从Maybank扣": "1200 房租 bank",
+    "加油五十用TNG付": "50 加油 tng",
+    "工资四千五进Maybank": "+4500 工资 bank",
+    "从Maybank转五百到TNG": "500 bank > tng",
+    "发工资四千五，存进Maybank，房租一千二从Maybank扣": "+4500 发工资 bank, 1200 房租 bank",
+  }, (m) => read(m));
+});
+
 test("what was earned and goes into a wallet is no payment to somebody", () => {
   each({
     "salary 3000 to maybank": "+3000 salary bank",
