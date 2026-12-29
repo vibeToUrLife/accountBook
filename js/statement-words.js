@@ -123,7 +123,7 @@ const NAMES = [
   ["balance", /balance|\bbaki\b|余额|餘額|[结結][余餘]|存[余餘]/],
   ["status", /status|[状狀][态態]/],
   ["category", /categor|kategori|分[类類]|[类類][别別]/],
-  ["side", /^(?:dr|d) ?\/ ?(?:cr|c)\b|^(?:cr|c) ?\/ ?(?:dr|d)\b|收 ?\/? ?支|indicator|direction|\bin ?\/ ?(?:money )?out\b|\bout ?\/ ?(?:money )?in\b/],
+  ["side", /^(?:dr|d) ?\/ ?(?:cr|c)\b|^(?:cr|c) ?\/ ?(?:dr|d)\b|收 ?\/? ?支|借 ?\/? ?[贷貸]|indicator|direction|\bin ?\/ ?(?:money )?out\b|\bout ?\/ ?(?:money )?in\b/],
   ["kind", /type|jenis|[类類]型/],
   // Wise: from whom and to whom, and how much in the currency of each.
   ["source", /^source amount/],

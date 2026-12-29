@@ -4,8 +4,8 @@ import { oddsOf } from "./statement-ways.js?v=2";
 
 export const cents = (amount) => Math.round(amount * 100);
 
-const OUT = /^(?:d|dr|debit|expenses?|out|withdrawals?|sent|spent|(?:transfer(?:red)?|money|paid) out|支出|[转轉]出|出)$/i;
-const IN = /^(?:c|cr|credit|income|revenue|in|deposits?|received?|(?:transfer(?:red)?|money|paid) in|收入|[转轉]入|入)$/i;
+const OUT = /^(?:d|dr|debit|expenses?|out|withdrawals?|sent|spent|(?:transfer(?:red)?|money|paid) out|支出?|借方?|[转轉]?出)$/i;
+const IN = /^(?:c|cr|credit|income|revenue|in|deposits?|received?|(?:transfer(?:red)?|money|paid) in|收入?|[贷貸]方?|[转轉]?入)$/i;
 export const inOrOut = (word) => (OUT.test(word.trim()) ? -1 : IN.test(word.trim()) ? 1 : 0);
 
 /** Whether the columns for money out and in count down: most amounts there have a minus. */
