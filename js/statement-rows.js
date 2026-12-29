@@ -3,14 +3,17 @@ import { check, inOrOut, orderOf, plainOf, signed } from "./statement-check.js?v
 import { cardIn, wayOf } from "./statement-ways.js?v=2";
 import { clean, columnsNamed, isMoney, isName, isOpening, isSum, joinNames, readAmount, readDate, roleOf, saysMuch } from "./statement-words.js?v=2";
 
-/** The rows of a CSV file, each a list of texts. The separator is the one that splits most lines alike. */
+/**
+ * The rows of a CSV file, each a list of texts. The separator is the one that splits most lines alike,
+ * into most: 03/10/2026;SALARY;3,000.00;5,120.40 is no list with commas.
+ */
 export function readCsv(text) {
   const s = text.replace(/^\ufeff/, "");
   const head = s.split(/\r?\n/, 60).map((line) => line.replace(/"[^"]*"/g, ""));
   const splits = (separator) => {
     const counts = new Map();
     for (const line of head) counts.set(line.split(separator).length, (counts.get(line.split(separator).length) ?? 0) + 1);
-    return Math.max(0, ...[...counts].map(([n, lines]) => (n > 1 ? lines * 100 + n : 0)));
+    return Math.max(0, ...[...counts].map(([n, lines]) => lines * (n - 1)));
   };
   const separator = [",", ";", "\t", "|"].reduce((a, b) => (splits(b) > splits(a) ? b : a));
 

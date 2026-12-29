@@ -300,6 +300,13 @@ test("CSV files that aren't quite as they should be", () => {
   for (const text of ["DUITNOW TO ALI BAKI BULAN LEPAS", "TRANSFER AWALUDDIN BAKI SEWA", "上期房租结清"]) assert.deepEqual(rows(`Date,Description,Amount\n01/10/2024,KFC,-12.50\n02/10/2024,${text},-300.00\n03/10/2024,GRAB,-8.90`)[1], `2024-10-02 -300.00 ${text}`, "no balance, but what somebody wrote");
 });
 
+test("semicolons or tabs between the columns, and commas in the amounts", () => {
+  for (const [name, at] of [["semicolons", ";"], ["tabs", "\t"], ["bars", "|"]]) {
+    const rows = [["Opening Balance", "2,000.00"], ["Closing Balance", "4,978.60"], ["Available Balance", "4,978.60"], ["Date", "Description", "Debit", "Credit", "Balance"], ["01/10/2024", "KFC KLCC", "12.50", "", "1,987.50"], ["02/10/2024", "SALARY ACME", "", "3,000.00", "4,987.50"], ["03/10/2024", "GRAB RIDES", "8.90", "", "4,978.60"]];
+    assert.deepEqual(lines(csv(rows.map((cells) => cells.join(at)).join("\n"))), READ, name);
+  }
+});
+
 test("another column before the date", () => {
   for (const [name, one, two] of [["Status", "Completed", "Completed"], ["Reference No", "20241005123456", "20241006123456"], ["No.", "1", "12345"], ["Day", "Mon", "Tue"]]) {
     const read = pdf(page([100, [40, name], [130, "Date"], [220, "Description"], [420, ">Amount (RM)"], [555, ">Balance (RM)"]], [114, [40, one], [130, DAY(5)], [220, "KFC KLCC"], [420, ">-12.50"], [555, ">987.50"]], [128, [40, two], [130, DAY(6)], [220, "SALARY"], [420, ">3,000.00"], [555, ">3,987.50"]]));
