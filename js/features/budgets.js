@@ -1,6 +1,6 @@
 // Categories and their budgets: the Budget page (what is left to spend, of all budgets and of
 // each), the window with a budget's records, and the one to add or change a category.
-import { t, locale, setText, monthName } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { t, locale, setText, monthName } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
 import { currentMonthValue, dateFromISO, daysBetween, debounce, monthlyBudgetFor, perDay, percentOf, roundMoney, todayISO } from "../../utils.js?v=15";
 import { periodOf, recordsIn, sumUp } from "../totals.js?v=6";
 import { searcher } from "./record-list.js?v=2";

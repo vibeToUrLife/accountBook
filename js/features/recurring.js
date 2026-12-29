@@ -7,7 +7,7 @@
 // on the 31st lands on the last day of shorter months. The record for one month
 // has a fixed id, written inside a transaction that first checks the server, so
 // two tabs or devices never record the same month twice.
-import { t, setText } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { t, setText } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
 import { fillBox } from "../../utils.js?v=15";
 import { cleaned } from "../clean.js?v=2";
 

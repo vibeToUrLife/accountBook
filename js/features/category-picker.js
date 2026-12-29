@@ -1,6 +1,6 @@
 // The category of a record, picked with one tap. With many categories only those used most
 // show at first, always in the same order, so that each stays where the finger expects it.
-import { t } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { t } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
 import { addDays, dateFromISO, dateObjToISO } from "../../utils.js?v=15";
 import { asChoice, fillChoice } from "../choice.js?v=2";
 

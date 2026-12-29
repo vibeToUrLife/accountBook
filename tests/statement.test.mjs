@@ -441,6 +441,15 @@ test("the date is printed once a day, and the opening balance without one", () =
   assert.deepEqual([lines(read), read.adds], [["2024-10-01 -12.50 KFC SS2", "2024-10-01 -8.90 GRAB", "2024-10-02 +3000.00 SALARY ACME", "2024-10-03 -60.00 TNB BILL", "2024-10-03 -40.00 SHELL SS2"], true]);
 });
 
+test("the date is printed once a day, and only the last day has more than one: what stands below it is named", () => {
+  const card = (...below) => pdf(page([60, [40, "CREDIT CARD STATEMENT"]], [100, [40, "Date"], [120, "Description"], [555, ">Amount (RM)"]], [114, [40, "05/10/2024"], [120, "SHOPEE"], [555, ">45.60"]],
+    [126, [40, "12/10/2024"], [120, "GUARDIAN KLCC"], [555, ">72.28"]], ...below));
+  const read = card([138, [120, "CASH WITHDRAWAL"], [555, ">71.86"]], [150, [120, "KFC SS2"], [555, ">12.50"]], [174, [120, "MINIMUM PAYMENT"], [555, ">50.00"]], [186, [120, "TOTAL"], [555, ">202.24"]]);
+  assert.deepEqual([lines(read), read.leftOut], [["2024-10-05 -45.60 SHOPEE", "2024-10-12 -72.28 GUARDIAN KLCC"], [{ text: "CASH WITHDRAWAL", amount: 71.86 }, { text: "KFC SS2", amount: 12.5 }]]);
+  for (const said of ["YOUR STATEMENT BALANCE", "AMOUNT DUE", "BAKI PENYATA", "AVAILABLE CREDIT", "SUB-TOTAL", "合计", "本期应还款额"]) assert.deepEqual(card([150, [120, said], [555, ">1,234.50"]]).leftOut, [], said);
+  assert.deepEqual(csv("Date,Description,Amount\n01/10/2024,KFC,-12.50\n02/10/2024,GRAB,-8.90\n,TOTAL,-21.40").leftOut, []);
+});
+
 test("the day of the purchase, rather than the one it was booked on", () => {
   for (const names of ["Post Date,Trans Date", "Posting Date,Trans. Date", "Posting Date,Transaction Date"]) assert.deepEqual(lines(csv(`${names},Description,Amount\n01/11/2024,30/10/2024,KFC,-12.50\n03/11/2024,31/10/2024,GRAB,-8.90`)), ["2024-10-30 -12.50 KFC", "2024-10-31 -8.90 GRAB"], names);
 });
