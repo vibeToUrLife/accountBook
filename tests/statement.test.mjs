@@ -423,6 +423,12 @@ test("beside the date, or where it isn't printed: the number of a line, of a che
   assert.deepEqual(lines(pdf(time)), is, "a date beside the time");
 });
 
+test("a dash in the column that is empty is no minus of what stands beside it", () => {
+  const read = pdf(page([100, [40, "Date"], [110, "Details"], [370, "Withdrawal"], [446, "Credit"], [505, "Balance"]],
+    [120, [40, "01/10/2024"], [110, "KFC SS2"], [438, ">12.50"], [500, ">-"], [570, ">987.50"]], [135, [40, "02/10/2024"], [110, "SALARY ACME"], [438, ">-"], [500, ">3,000.00"], [570, ">3,987.50"]], [150, [40, "03/10/2024"], [110, "GRAB"], [438, ">8.90"], [500, ">-"], [570, ">3,978.60"]]));
+  assert.deepEqual([lines(read), read.adds], [["2024-10-01 -12.50 KFC SS2", "2024-10-02 +3000.00 SALARY ACME", "2024-10-03 -8.90 GRAB"], true]);
+});
+
 test("the date is printed once a day, and the opening balance without one", () => {
   const names = [100, [40, "Date"], [110, "Details"], [400, "Out"], [470, "In"], [540, "Balance"]];
   const read = pdf(page(names, [115, [110, "Opening balance"], [560, ">1,000.00"]], [130, [40, "01/10/2024"], [110, "KFC SS2"], [420, ">12.50"]], [145, [110, "GRAB"], [420, ">8.90"], [560, ">978.60"]],
