@@ -390,7 +390,15 @@ app("the assistant: several in one message, what was moved and what is owed", {
   answer = await say("who owes me money");
   check("to me", answer === "Owed to me RM30.00 Mei: RM30.00", answer);
   answer = await say("how much does Sam owe me");
-  check("nobody", answer === "There is no open debt with Sam.", answer);
+  check("nobody: it says so, and shows who does", answer === "There is no open debt with Sam. Owed to me · In all RM30.00 Mei: RM30.00", answer);
+  answer = await say("how much do i owe right now");
+  check("no name in there", answer === "I owe RM280.00 Ali · tickets: RM80.00 Visa: RM200.00", answer);
+  await page.evaluate((path) => window.__otherDevice(path, null), U + "debts/mei"); await settle(page, 250);
+  answer = await say("how much does Sam owe me");
+  check("nobody at all", answer === "There is no open debt with Sam.", answer);
+  await say("kopi 4 tng, lunch 20 cash with ali");
+  answer = await say("how much without tng this month");
+  check("spent with any other", answer === "October 2026 · without TNG RM32.00 expense 2 record(s) found", answer);
 });
 
 app("the assistant doesn't take money out of the wallet that gets it", { seed: [RM, FOOD, WALLETS[3]] }, async (page, check) => {

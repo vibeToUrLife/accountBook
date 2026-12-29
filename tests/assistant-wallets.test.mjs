@@ -72,6 +72,35 @@ test("a name at the beginning counts, and nothing that was typed gets lost", () 
   }, (m) => items(m));
 });
 
+test("a name right after the amount counts, whatever follows", () => {
+  each({
+    "lunch 12 cash with ali": ["12 lunch with ali cash"],
+    "lunch 12 cash just now": ["12 lunch just now cash"],
+    "lunch 12 tng qr": ["12 lunch tng"],
+    "parking 5 tng at klcc": ["5 parking at klcc tng"],
+    "petrol 50 visa shell": ["50 petrol shell visa"],
+    "rent 1200 maybank for december": ["1200 rent for december bank"],
+    "transfer 100 maybank to ali": ["100 transfer to ali bank"],
+    "lunch 12 cash with ali, dinner 20 visa": ["12 lunch with ali cash", "20 dinner visa"],
+    "lunch 12 (cash)": ["12 lunch cash"],
+    "lunch 12, coffee 5, total 17 cash": ["12 lunch cash", "5 coffee cash"],
+    "birthday 10 card for mum": ["10 birthday card for mum -"],
+  }, (m) => items(m));
+  each({ "买菜85 现金 在永旺": ["85 买菜 在永旺 cash"], "午餐12（tng）": ["12 午餐 tng"], "午餐12，咖啡5，一共17现金": ["12 午餐 cash", "5 咖啡 cash"] }, (m) => items(m, CHINESE));
+});
+
+test("a wallet named like a shop doesn't take the next record's only word, or the category", () => {
+  const grab = [WALLETS[0], WALLETS[1], wallet("grab", "Grab", "ewallet")];
+  each({
+    "lunch 12 grab 15": ["12 lunch -", "15 grab grab"],
+    "coffee 9 grab 12 dinner 30": ["9 coffee -", "12 grab grab", "30 dinner -"],
+    "lunch 12 cash grab 15": ["12 lunch cash", "15 grab grab"],
+    "lunch 12 grab": ["12 lunch grab"],
+  }, (m) => items(m, grab));
+  const category = (m) => parse(m).items.map((i) => i.categoryId).join("+");
+  each({ "tng tea 3": "Food", "tng 3 tea": "Food", "tng咖啡3": "Food", "tng toll 3": "Transport", "tng 3": "Transport" }, category);
+});
+
 test("what only sounds like a wallet isn't one", () => {
   each({
     "birthday card 10": ["10 birthday card -"],
@@ -165,7 +194,26 @@ test("a deposit that is paid is spending, one that goes into the bank is not", (
     "refund deposit 500 maybank": "+500 refund deposit bank",
     "mum deposit 500 maybank": "+500 mum deposit bank",
     "ali deposit 500 to maybank": "+500 ali deposit bank",
+    // One's own, whenever and in whatever form
+    "this month bank in 500": "500 cash > bank",
+    "this month deposit 500 to maybank": "500 cash > bank",
+    "coins bank in 50": "50 cash > bank",
+    "deposit 500 to maybank for son": "500 cash > bank (son)",
+    "boss bank in 5000": "+5000 boss bank in bank",
+    "bank in cheque 500": "+500 bank in cheque bank",
   }, (m) => read(m));
+  each({
+    "存500": "500 cash > bank",
+    "这个月存了200": "200 cash > bank",
+    "妈妈存200": "+200 妈妈存 bank",
+    // Something else has 存 in it, or it is for somebody
+    "买了储存盒20": "20 买了储存盒 -",
+    "谷歌储存8.90": "8.9 谷歌储存 -",
+    "寄存行李10": "10 寄存行李 -",
+    "内存条120": "120 内存条 -",
+    "午餐12，储存盒20": "12 午餐 -, 20 储存盒 -",
+    "给孩子存钱200": "200 给孩子存钱 -",
+  }, (m) => read(m, CHINESE));
 });
 
 test("money moved between two wallets is a transfer, not spending", () => {
@@ -309,6 +357,39 @@ test("paying somebody, or with a wallet, is spending; what comes from somebody i
   each({ "转50给妈妈": "50 转给妈妈 -", "取包裹 5": "5 取包裹 -", "还朋友 50 现金": "50 还朋友 cash" }, (m) => read(m, CHINESE));
 });
 
+test("a top-up for somebody else is spending", () => {
+  each({
+    "reload tng 50 for mum": "50 reload tng for mum -",
+    "top up tng 50 for ali": "50 top up tng for ali -",
+    "help mum topup tng 50": "50 help mum topup tng -",
+    "phone reload 30 tng": "30 phone reload tng",
+  }, (m) => read(m));
+  assert.equal(read("帮妈妈充tng 50", CHINESE), "50 帮妈妈充tng -");
+});
+
+test("a bank that isn't among the wallets: money never comes out of another one instead", () => {
+  const cimb = [WALLETS[0], wallet("cimb", "CIMB", "bank"), WALLETS[3]];
+  each({
+    "reload tng 50 from maybank": "unclear wallet",
+    "topup tng 50 maybank": "unclear wallet",
+    "transfer 50 maybank to tng": "unclear wallet",
+    "用maybank充tng 50": "unclear wallet",
+    "transfer 500 from rhb to cimb": "unclear wallet",
+    "reload tng 50": "50 cimb > tng",
+  }, (m) => read(m, cimb));
+  // A bank account that is named after none may be the one.
+  assert.equal(read("reload tng 50 from maybank", [WALLETS[0], wallet("own", "Salary account", "bank"), WALLETS[3]]), "50 own > tng");
+  // Paid in, but there is no wallet for it
+  each({
+    "mum bank in 200": "+200 mum bank in -",
+    "妈妈存200": "+200 妈妈存 -",
+    "买了储存盒20": "20 买了储存盒 -",
+    "withdraw 200": "unclear wallet",
+    "atm 200": "unclear wallet",
+    "deposit 500 to maybank": "500 deposit to maybank -",
+  }, (m) => read(m, [WALLETS[0], WALLETS[3]]));
+});
+
 test("money that can't come from anywhere: the wallet is missing", () => {
   assert.equal(read("reload tng 50", [WALLETS[3]]), "unclear wallet");
   assert.equal(read("deposit 500 to maybank", WALLETS.slice(1)), "unclear wallet");
@@ -332,6 +413,15 @@ test("asked how much is left, in one wallet or in all", () => {
     "how much do I have": "all",
     "how much money do i have left?": "all",
     "how much do i have right now": "all",
+    "how much money i have": "all",
+    "how much money do i have today": "all",
+    "how much cash in hand": "cash",
+    "cash left": "cash",
+    "how much do i have without tng": "cash+bank+visa",
+    "how much i have spent": "question",
+    "how much do i have to pay": "question",
+    "today how much": "question",
+    "tng today how much": "question",
     "what's in my wallets": "all",
     "balance": "all",
     "how much did I spend with tng": "question",
@@ -375,6 +465,13 @@ test("asked what was spent with a wallet", () => {
     "TNG 上个月花了多少": ["tng", 11, 1],
     "how much on food": [undefined, 25, 2],
     "how much did i pay in cash this month": ["cash", 20, 1],
+    "how much did i spend with tng except food": ["tng", 7, 2],
+    // Everything but what was paid with it
+    "how much without tng this month": [undefined, 20, 1],
+    "how much not by cash this month": [undefined, 12, 3],
+    "how much on food without cash": [undefined, 5, 1],
+    "这个月不用现金花了多少": [undefined, 12, 3],
+    "除了TNG和现金花了多少": [undefined, 0, 0],
   }, sum);
 });
 
@@ -415,6 +512,19 @@ test("asked how much is owed, with wallets or without", () => {
       "欠多少": "by me",
       "谁欠我钱": "to me",
       "阿明欠我多少": "to me 阿明",
+      // Nobody is named
+      "how much do i owe right now": "by me",
+      "do i owe any money": "by me",
+      "do i have any debts": "by me",
+      "list my debts": "by me",
+      "how much do they owe me": "to me",
+      "who owes me the most": "to me",
+      "how much does ah meng owe me": "to me ah meng",
+      "有没有人欠我钱": "to me",
+      "哪些人欠我钱": "to me",
+      "谁欠我最多": "to me",
+      "我欠人多少钱": "by me",
+      "我欠了阿明多少钱": "by me 阿明",
     }, owed(wallets));
   }
   assert.equal(owed(WALLETS)("how much do i owe on my credit card"), "balance");
