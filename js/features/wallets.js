@@ -45,13 +45,23 @@ export function createWallets(ctx, { recordList }) {
 
   /**
    * The wallets as buttons in `row`, which only shows when there are any. Until one is picked
-   * by hand it is the one that `suggest()` returns.
+   * by hand it is the likely one for the category that `category`, a field of the form, has.
    */
-  function createPicker(row, suggest) {
+  function createPicker(row, category) {
     const box = asChoice(row.querySelector("fieldset"));
     let byHand;
-    const show = () => { box.value = byHand ?? suggest() ?? ""; };
-    box.addEventListener("input", () => { byHand = box.value; }); // before the form hears of it, and keeps the draft
+    let suggested = {}; // { walletId, categoryId, sure }: for which category, and whether the records were there to tell
+    let inUse = false; // something was typed or picked in the form: a record that arrives from another phone changes nothing in it now
+    const show = () => {
+      const categoryId = category?.value;
+      const stays = inUse && suggested.sure && suggested.categoryId === categoryId && (suggested.walletId === "" || walletOf(suggested.walletId));
+      if (category && !stays) suggested = { walletId: likely(categoryId), categoryId, sure: ctx.arrived("transactions") };
+      box.value = byHand ?? suggested.walletId ?? "";
+    };
+    const pickedByHand = () => { byHand = box.value; };
+    box.addEventListener("input", pickedByHand); // before the form hears of it, and keeps the draft
+    box.addEventListener("click", (e) => { if (e.target.matches("input")) pickedByHand(); }); // also the one that was suggested
+    row.closest("form").addEventListener("input", () => { inUse = true; }, true);
     return {
       box,
       fill() {
@@ -63,6 +73,7 @@ export function createWallets(ctx, { recordList }) {
       show,
       pick(id) {
         byHand = id;
+        inUse = false;
         show();
       },
       /** The wallet picked, "" for none; undefined while there is nothing to pick from. */

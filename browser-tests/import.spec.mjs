@@ -367,6 +367,8 @@ app("while it is open: records from another device, and a category that is delet
   await settle(page, 300);
   check("found among the rows", !(await rows(page, "ready")).some((r) => r.includes("SHOPEE")) && (await text(page, "[data-group=there] summary")) === "Recorded already 1", (await rows(page, "ready")).join());
   check("what was picked stays", (await rows(page, "open"))[0].endsWith("Shopping"));
+  await page.evaluate((path) => window.__otherDevice(path, { categoryId: "food", categoryName: "Food", type: "expense", amount: 9, note: "petronas", dateISO: "2026-10-31", createdAt: { __ts: Date.parse("2026-10-31T01:59:00Z") } }), U + "transactions/snack"); await settle(page, 300);
+  check("what a row says already stays, whatever others record meanwhile", (await rows(page, "ready")).some((r) => r.includes("PETRONAS") && r.endsWith("Petrol")), (await rows(page, "ready")).join());
   await page.evaluate((path) => window.__otherDevice(path, null), U + "categories/shop"); await settle(page, 300);
   check("a category that is gone is asked for again", (await rows(page, "open")).slice(0, 2).every((r) => r.endsWith("Pick a category.")), (await rows(page, "open")).join());
 });

@@ -21,6 +21,8 @@ test("each row has a key of its own, the same whenever the file is read again", 
   assert.deepEqual(keysOf([rows[2], rows[0]]), [keys[2], keys[0]], "in another file, with other rows");
   assert.notEqual(keysOf([{ ...rows[0], type: "revenue" }])[0], keys[0]);
   assert.deepEqual(keys.map((key) => key.slice(0, 6)), ["261001", "261001", "261002"], "it starts with the day");
+  // They are stored with the records: if they were others in a new version, all of a statement would be added once more.
+  assert.deepEqual(keysOf([row("2026-10-05", 12.5, "KFC KLCC"), row("2026-10-05", 12.5, "KFC KLCC"), row("2026-10-06", 3000, "工资 ACME", "revenue")]), ["26100522h7tf4e704", "2610051srzxenji9d", "2610061kef5ezyjzr"]);
 });
 
 test("a row that was imported before is there, whatever became of its record", () => {
