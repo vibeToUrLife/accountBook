@@ -1,7 +1,7 @@
 // Upcoming feature module. Gathers everything that is about to fall due
 // (subscription renewals, debt due dates, recurring rules) into one sorted
 // list for the dashboard. `computeUpcoming` is pure so it can be unit tested.
-import { t, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { t, locale } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
 import { addDays, dateFromISO, dateObjToISO, daysBetween } from "../../utils.js?v=15";
 import { alreadyRecorded, monthAfter, occurrenceDate } from "./recurring.js?v=14";
 

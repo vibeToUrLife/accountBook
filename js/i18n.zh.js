@@ -459,6 +459,7 @@ export const zh = {
   "In": "入账",
   "Every amount fits the balances in the statement.": "每笔金额都和账单上的余额对得上。",
   "Not every amount fits the balances in the statement. Compare these with it before you add them.": "有些金额和账单上的余额对不上。加入之前，请先和账单核对。",
+  "Not in the list, since the statement prints no date beside them: {list}. If these aren't sums, add them yourself.": "账单里这几笔旁边没有日期，所以没有列进来：{list}。如果它们不是合计，请自己补记。",
   "Look at the signs: - is money that went out, + is money that came in.": "请看看正负号对不对：- 是出账，+ 是入账。",
   "Swap them all": "全部对调",
   "Which category?": "选分类",

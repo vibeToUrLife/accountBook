@@ -349,6 +349,12 @@ app("a file that doesn't tell in from out: the signs can be turned round", { see
   check("all", (await amounts()) === "ALI -RM20.00,KFC +RM12.50,SALARY -RM3000.00", await amounts());
 });
 
+app("lines without a date that aren't in the list are named, beside what else is to be looked at", { seed: [RM, ...CATS] }, async (page, check) => {
+  await pickFile(page, csv("Date,Description,Amount\n05/10/2026,KFC,12.50\n06/10/2026,ALI,20.00\n,PAR <B>SON,71.86\n,TOTAL,104.36\n"));
+  const says = (await page.locator(".import-check").allInnerTexts()).map((said) => said.replace(/\s+/g, " ").trim());
+  check("both", says.length === 2 && says[0].startsWith("Look at the signs: - is money that went out") && says[1] === "Not in the list, since the statement prints no date beside them: PAR <B>SON RM71.86. If these aren't sums, add them yourself.", says);
+});
+
 app("what was picked isn't lost by a tap beside the window", { seed: [RM, ...CATS] }, async (page, check) => {
   await pickFile(page, PDF);
   await give(page, "DUITNOW TO ALI", "Food");

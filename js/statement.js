@@ -67,6 +67,8 @@ function dayMade(text, today) {
 // ── What moved ──────────────────────────────────────────────────────────────
 
 const LEFT = /\bbal(?:ance)?\b|\bbaki\b|\blimit\b|\btotal\b|\bjumlah\b|[余餘结結][余餘额額]|[额額]度/i;
+// What a statement asks for or adds up, below the last transaction.
+const SUM = /\bdue\b|\bminimum\b|\bsub-?total\b|\bavailable\b|\bturnover\b|\boverdue\b|\bno\.? of\b|合[计計]|[总總小][计計额額]|[应應][还還]|最低/i;
 const FAILED = /fail|cancel|declin|reject|unsuccess|void|expired|gagal|batal|失[败敗]|取消|[关關][闭閉]/i;
 
 /** The numbers of accounts and cards in a text. */
@@ -80,9 +82,10 @@ const goesOn = (a, b) => {
 };
 
 /**
- * What of the lines with amounts is a transaction. Statements print sums below the last one, and
- * limits above the first, without a date. So a line without a date is only one if there are more
- * of them between those with a date (it is printed once a day), or if the balances tell.
+ * What of the lines with amounts is a transaction: { list, leftOut }. Statements print sums below
+ * the last one, and limits above the first, without a date. So a line without a date is only one if
+ * there are more of them between those with a date (it is printed once a day), or if the balances
+ * tell. `leftOut`: those below the last date that nothing tells about, neither this nor their words.
  */
 function withoutSums(all) {
   const dateless = (raw) => !raw.date && !raw.unread && !raw.opening;
@@ -104,22 +107,27 @@ function withoutSums(all) {
   const each = alike > 0 && alike >= within;
   const daily = !each && within > 0;
   let [above, begun] = [null, false];
-  return all.filter((raw, i) => {
+  const leftOut = [];
+  const list = all.filter((raw, i) => {
     if (raw.out?.value && raw.in?.value) return false; // of both columns
     if (raw.late && !raw.date && !/\p{L}/u.test(raw.words)) return false; // the numbers in a box below the sums
     const sum = dateless(raw) && (raw.balance
       ? !daily && !!above?.balance && !goesOn(above, raw)
       : each || !begun || raw.late || !raw.words || !(daily || i <= tables.get(raw.table)?.end));
-    if (sum) return false;
+    if (sum) {
+      if (!raw.balance && !each && begun && !raw.late && raw.words && movedBy(raw) && !LEFT.test(raw.words) && !SUM.test(raw.words)) leftOut.push(raw);
+      return false;
+    }
     begun ||= !!raw.date;
     above = raw;
     return true;
   });
+  return { list, leftOut };
 }
 
 /** Sorts out directions and days, and checks the balances. */
 function finish({ steps: found, card, head, above, names }, today) {
-  const list = withoutSums(found.map((raw) => {
+  const { list, leftOut } = withoutSums(found.map((raw) => {
     const words = `${raw.kind ?? ""} ${raw.text ?? ""}`.trim();
     return { ...raw, words, opening: isOpening(words) };
   }));
@@ -195,6 +203,7 @@ function finish({ steps: found, card, head, above, names }, today) {
     adds: rows.length < moves.length ? false : adds,
     certain: told || (!!checked.good && !checked.either),
     closing: adds && !account && lastDay ? { amount: (left / 100) * (checked.owed ? -1 : 1), dateISO: lastDay } : null,
+    leftOut: leftOut.map((raw) => ({ text: noteOf(raw), amount: movedBy(raw) / 100 })),
     heads,
   };
 }
@@ -231,6 +240,7 @@ function noteOf({ text = "", kind = "" }) {
  * - `adds`: whether all amounts fit the balances in it, or null when it has none
  * - `certain`: whether columns or balances told what came in and what went out, not marks alone
  * - `closing`: what was left at the end, { amount, dateISO }, when the balances fit
+ * - `leftOut`: [{ text, amount }], lines below the last one with a date that may be transactions
  * - `heads`: what it says above the transactions of each account that it covers; `account` is
  *   the place of a row's
  */

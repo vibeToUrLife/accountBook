@@ -186,9 +186,9 @@ function tablesOf(lines, how) {
 function takeDates(cells, columns, { short, packed }) {
   const found = [];
   const near = columns?.filter(({ role }) => role === "date") ?? [];
-  const isNear = (place) => { // and not under the name of another column: 280484 may be the number of a cheque
+  const isNear = (place, isNumber) => { // 280484 nearer to the name of another column: the number of a cheque
     const off = Math.min(...near.map((column) => distance(column, place)));
-    return off < 25 && !columns.some((column) => distance(column, place) < off);
+    return off < 25 && !(isNumber && columns.some((column) => distance(column, place) < off));
   };
   for (let c = 0; c < cells.length && found.length < 2; c++) {
     let { words } = cells[c];
@@ -198,7 +198,7 @@ function takeDates(cells, columns, { short, packed }) {
       const taken = date && said.slice(0, date.length).trim().split(" ").length;
       const place = date && { x1: words[0].x1, x2: words[taken - 1].x2 };
       const more = date && said.slice(date.length).split(" ")[0]; // 20261005CIBBMYKL010 is no date
-      if (!date || (more && /^[\p{L}\d]/u.test(more) && !isClock(more)) || (near.length && !isNear(place))) break;
+      if (!date || (more && /^[\p{L}\d]/u.test(more) && !isClock(more)) || (near.length && !isNear(place, /^\d+$/.test(said.slice(0, date.length))))) break;
       found.push({ date, ...place });
       words = words.slice(taken);
       while (words.length && isClock(words[0].text.replace(/^[ap]\.?m\.?$/i, "0:00"))) words = words.slice(1);

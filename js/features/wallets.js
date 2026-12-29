@@ -1,7 +1,7 @@
 // Wallets: where the money is. The page with what is left in each, the window with what moved
 // through one, the forms for a wallet and for a transfer, and the row of wallets to pick from
 // in other forms. js/wallets.js does the sums.
-import { t, locale, setText } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { t, locale, setText } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
 import { dateFromISO, isRealDate, roundMoney } from "../../utils.js?v=15";
 import { asChoice, fillChoice } from "../choice.js?v=2";
 import { KINDS, balancesOf, startingWith, totalOf, walletOfMaker, likelyWallet, likelyEnds, movementsOf } from "../wallets.js?v=2";

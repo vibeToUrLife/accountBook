@@ -1,6 +1,6 @@
 // The Statistics page, for a week, a month or a year: what came in and went out beside the
 // periods before it, where the money went, and for a month what each day cost.
-import { t, locale, monthName } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { t, locale, monthName } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
 import { addDays, dateFromISO, dateObjToISO, daysBetween, percentOf, roundMoney } from "../../utils.js?v=15";
 import { forecastSpending, periodBefore, periodOf, recordsIn, sumUp } from "../totals.js?v=6";
 import { asChoice } from "../choice.js?v=2";

@@ -1,7 +1,7 @@
 // Imports the statement of a bank, a card or an e-wallet: the window that shows what is in the
 // file. What is recorded already is left out, the others get the category they most likely have,
 // and nothing is saved before the button at the end. Loaded by app.js when a file is picked.
-import { t, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { t, locale } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
 import { dateFromISO, doubleTapGuard, readSetting, saveSetting } from "../../utils.js?v=15";
 import { asChoice, fillChoice } from "../choice.js?v=2";
 import { balancesOf, startingWith } from "../wallets.js?v=2";
@@ -242,12 +242,17 @@ export function createImport(ctx, { newCategory }) {
     window.scrollTop = before.top;
   }
 
-  /** Whether the file itself says that all of this is right. */
+  /** Whether the file itself says that all of this is right, and what of it isn't in the list. */
   function checkHtml() {
     const line = (good, html) => `<div class="import-check${good ? " good" : ""}">${icon(good ? "check" : "warn")}<span>${html}</span></div>`;
-    if (found.adds) return line(true, t("Every amount fits the balances in the statement."));
-    if (found.adds === false) return line(false, t("Not every amount fits the balances in the statement. Compare these with it before you add them."));
-    return found.certain ? "" : line(false, `${t("Look at the signs: - is money that went out, + is money that came in.")} <button type="button" class="link-btn" data-action="swap-all">${t("Swap them all")}</button>`);
+    const { adds, certain, leftOut } = found;
+    const list = leftOut.slice(0, 5).map(({ text, amount }) => `${escapeHtml(text)} ${money(amount)}`).join(", ") + (leftOut.length > 5 ? " …" : "");
+    return [
+      adds ? line(true, t("Every amount fits the balances in the statement."))
+        : adds === false ? line(false, t("Not every amount fits the balances in the statement. Compare these with it before you add them."))
+          : certain ? "" : line(false, `${t("Look at the signs: - is money that went out, + is money that came in.")} <button type="button" class="link-btn" data-action="swap-all">${t("Swap them all")}</button>`),
+      list && line(false, t("Not in the list, since the statement prints no date beside them: {list}. If these aren't sums, add them yourself.", { list })),
+    ].join("");
   }
 
   function groupHtml({ name, list }, opened) {

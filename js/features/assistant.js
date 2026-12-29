@@ -1,6 +1,6 @@
 // Assistant feature module: the chat that records what is typed or said, and answers
 // questions about it. js/assistant-parser.js reads the messages.
-import { t, getLang, locale } from "../i18n.js?v=13"; // query must match app.js so both share one module instance
+import { t, getLang, locale } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
 import { isComposingKey } from "../../utils.js?v=15";
 import { answerQuestion, parseMessage } from "../assistant-parser.js?v=9";
 import { movedIn } from "../wallets.js?v=2";
