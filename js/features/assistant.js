@@ -1,9 +1,10 @@
 // Assistant feature module: the chat that records what is typed or said, and answers
 // questions about it. js/assistant-parser.js reads the messages.
-import { t, getLang, locale } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
+import { t, getLang, locale } from "../i18n.js?v=15"; // query must match app.js so both share one module instance
 import { isComposingKey } from "../../utils.js?v=15";
 import { answerQuestion, parseMessage } from "../assistant-parser.js?v=9";
 import { movedIn } from "../wallets.js?v=2";
+import { isOpen, leftOf } from "./debts.js?v=15";
 
 export function createAssistant(ctx, { wallets }) {
   const { els, money, icon, todayISO, categoryLabel, saveTransaction, saveInBackground, deletion, openEditModal, showUndoToast } = ctx;
@@ -219,7 +220,7 @@ export function createAssistant(ctx, { wallets }) {
    * owed on cards. If there is none with that person, it says so and shows what there is.
    */
   function answerOwed({ toMe, who }) {
-    const open = ctx.debts.filter((d) => d.status !== "settled" && (d.direction === "owed_to_me") === toMe);
+    const open = ctx.debts.filter((d) => isOpen(d) && (d.direction === "owed_to_me") === toMe);
     const [asked, person] = [who.toLowerCase(), (d) => d.person.toLowerCase()];
     const theirs = open.filter((d) => person(d).includes(asked) || (person(d) && asked.includes(person(d))));
     const isNobody = who && !theirs.length;
@@ -227,12 +228,12 @@ export function createAssistant(ctx, { wallets }) {
     const cards = toMe || (who && !isNobody) ? [] : wallets.left().each.filter((w) => w.owed);
     const nobody = isNobody ? t("There is no open debt with {person}.", { person: who }) : "";
     if (isNobody && !debts.length && !cards.length) return say(nobody, "card");
-    const total = debts.reduce((sum, d) => sum + d.amount, 0) - cards.reduce((sum, w) => sum + w.balance, 0);
+    const total = debts.reduce((sum, d) => sum + leftOf(d), 0) - cards.reduce((sum, w) => sum + w.balance, 0);
     addBubble("chat-bot",
       ...(nobody ? [make("span", "chat-detail", nobody)] : []),
       make("span", "", [toMe ? t("Owed to me") : t("I owe"), isNobody ? t("In all") : who].filter(Boolean).join(" · "), "card"),
       make("span", "chat-amount", money(total)),
-      ...debts.map((d) => make("span", "chat-detail", `${[d.person, d.note].filter(Boolean).join(" · ")}: ${money(d.amount)}`)),
+      ...debts.map((d) => make("span", "chat-detail", `${[d.person, d.note].filter(Boolean).join(" · ")}: ${money(leftOf(d))}`)),
       ...cards.map((w) => make("span", "chat-detail", `${w.name}: ${w.amount}`)));
   }
 

@@ -165,7 +165,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=27" />
+    <link rel="stylesheet" href="./styles.css?v=28" />
     <!-- Start downloading the Firebase SDK right away; otherwise it is only found
          after app.js and firebase.js have been fetched and parsed. -->
     <link rel="modulepreload" href="./firebase.js?v=12" />
@@ -1156,6 +1156,7 @@
             <ul class="help-steps">
               <li data-i18n-html>Add the person, choose <strong>Owes me</strong> or <strong>I owe</strong>, the amount, and a due date if there is one.</li>
               <li data-i18n>The summary shows how much is owed to you, how much you owe, and the difference.</li>
+              <li data-i18n-html>Paid back bit by bit: tap <strong>Add payment</strong> each time. It is taken off, and you see what is left. Tap the line with what was paid back to see each payment, and a payment to change or delete it.</li>
               <li data-i18n-html>Tap <strong>Mark paid</strong> once it is settled. Overdue debts show in red here and on the Dashboard.</li>
             </ul>
             <button data-i18n type="button" class="btn btn-secondary btn-small" data-open-view="debts">Open Debts</button>
@@ -1312,6 +1313,31 @@
             <div class="form-actions">
               <button data-i18n id="transferSubmitBtn" class="btn" type="submit">Save</button>
               <button data-i18n id="deleteTransferBtn" class="btn btn-danger" type="button" hidden>Delete</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- A part of a debt that was paid back (js/features/debts.js) -->
+      <div id="paymentModal" class="edit-modal-overlay" hidden>
+        <div class="edit-modal" role="dialog" aria-modal="true" aria-labelledby="paymentTitle">
+          <form id="paymentForm" class="stack" autocomplete="off" novalidate>
+            <div class="edit-modal-header">
+              <h3 id="paymentTitle"></h3>
+              <button id="closePayment" class="btn btn-secondary btn-small end" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
+            </div>
+            <label class="amount-field">
+              <span class="amount-symbol" data-currency aria-hidden="true"></span>
+              <input id="paymentAmount" type="text" inputmode="numeric" placeholder="0.00" aria-label="Amount" required autocomplete="off" />
+            </label>
+            <div id="paymentLeft" class="muted small"></div>
+            <div class="form-rows">
+              <label class="form-row"><span data-i18n>Date</span><input id="paymentDate" type="date" min="1900-01-01" max="2100-12-31" required /></label>
+            </div>
+            <div id="paymentError" class="form-error small" role="alert" hidden></div>
+            <div class="form-actions">
+              <button data-i18n id="paymentSubmitBtn" class="btn" type="submit">Save</button>
+              <button data-i18n id="deletePaymentBtn" class="btn btn-danger" type="button" hidden>Delete</button>
             </div>
           </form>
         </div>
@@ -1521,8 +1547,8 @@
       <div id="reportPage" class="report-page"></div>
     </div>
 
-    <script type="module" src="./js/boot.js?v=13"></script>
-    <script type="module" src="./app.js?v=37"></script>
+    <script type="module" src="./js/boot.js?v=14"></script>
+    <script type="module" src="./app.js?v=38"></script>
     <script>
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./sw.js").catch(() => {});

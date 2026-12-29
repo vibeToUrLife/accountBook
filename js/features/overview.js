@@ -1,6 +1,6 @@
 // The Dashboard: this month in one card, then what needs attention, what falls due soon and
 // the latest records. Looking back is what the Statistics page is for.
-import { t, monthName } from "../i18n.js?v=14"; // query must match app.js so both share one module instance
+import { t, monthName } from "../i18n.js?v=15"; // query must match app.js so both share one module instance
 import { dateObjToISO, daysBetween, perDay } from "../../utils.js?v=15";
 import { forecastMonth, periodOf, recordsIn, sumUp } from "../totals.js?v=6";
 

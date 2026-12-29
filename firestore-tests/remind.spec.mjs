@@ -12,11 +12,15 @@ const HOST = `http://${process.env.FIRESTORE_EMULATOR_HOST}`;
 const db = database(PROJECT, () => "owner", { host: HOST }); // "owner": past the rules, as a service account is
 const now = Date.parse("2026-11-02T01:20:00Z");
 
-const typed = (value) => (typeof value === "number" ? (Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value }) : { stringValue: value });
+const typed = (value) => {
+  if (typeof value === "number") return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
+  return typeof value === "object" ? { mapValue: { fields: allTyped(value) } } : { stringValue: value };
+};
+const allTyped = (data) => Object.fromEntries(Object.entries(data).map(([name, value]) => [name, typed(value)]));
 /** Puts documents in place: { path: fields }. */
 async function seed(docs) {
   const root = `projects/${PROJECT}/databases/(default)/documents`;
-  const writes = Object.entries(docs).map(([path, fields]) => ({ update: { name: `${root}/${path}`, fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, typed(v)])) } }));
+  const writes = Object.entries(docs).map(([path, fields]) => ({ update: { name: `${root}/${path}`, fields: allTyped(fields) } }));
   for (let i = 0; i < writes.length; i += 400) {
     const answer = await fetch(`${HOST}/v1/${root}:commit`, { method: "POST", headers: { Authorization: "Bearer owner" }, body: JSON.stringify({ writes: writes.slice(i, i + 400) }) });
     assert.ok(answer.ok, await answer.text());
@@ -72,12 +76,13 @@ test("a day's reminders, from the phones in the database to the note that they w
     "devices/ann": phone("ann", "ann"), "devices/ben": phone("ben", "ben"), "devices/old": phone("ann", "ann"),
     "users/ann/members/ben": { name: "Ben" }, "users/ben/books/ann": { name: "Ann" }, "users/ann/settings/preferences": { currencySymbol: "RM" },
     "users/ann/subscriptions/s": { name: "Netflix", amount: 54.9, nextRenewal: "2026-09-03", cycle: "month", renewalDay: 3, status: "active" },
-    "users/ann/debts/d": { person: "Ali", amount: 200, dueDate: "2026-11-02", direction: "i_owe", status: "outstanding" },
+    "users/ann/debts/d": { person: "Ali", amount: 200, dueDate: "2026-11-02", direction: "i_owe", status: "outstanding", payments: { p1: { amount: 50 }, p2: { amount: 0.5 } } },
+    "users/ann/debts/e": { person: "Tom", amount: 30, dueDate: "2026-11-02", direction: "i_owe", status: "outstanding", payments: { p1: { amount: 30 } } },
   });
   const sent = {};
   const send = async ({ id }, { title, body }) => { sent[id] = `${title}|${body}`; return id === "old" ? "gone" : "sent"; };
   assert.deepEqual(await remindAll({ db, send, now }), { phones: 3, sent: 2, gone: 1, failed: 0 });
-  assert.equal(sent.ben, "2 笔快到期|今天：还 Ali RM200.00\n明天：Netflix RM54.90");
+  assert.equal(sent.ben, "2 笔快到期|今天：还 Ali RM149.50\n明天：Netflix RM54.90");
   const phones = await db.list("devices", ["endpoint", "told"]);
   assert.deepEqual(phones.map(({ id, endpoint }) => [id, !!endpoint]), [["ann", true], ["ben", true], ["old", false]]);
   for (const { told } of phones.slice(0, 2)) assert.match(told, /^[\w-]{10}! [\w-]{10}$/, "of one on its day, of the other in advance");

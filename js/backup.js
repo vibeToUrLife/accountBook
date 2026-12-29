@@ -104,6 +104,18 @@ function contributions(value, newId) {
   return out;
 }
 
+/** What was paid back of a debt: { [id]: { amount, dateISO, createdAtISO } }. */
+function payments(value, { newId, today }) {
+  const out = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [id, payment] of Object.entries(value)) {
+    const amount = payment && positiveAmount(payment.amount);
+    if (amount == null) continue;
+    out[isId(id) ? id : newId()] = { amount, dateISO: isoDate(payment.dateISO) || today, createdAtISO: timestamp(payment.createdAtISO)?.toISOString() || "" };
+  }
+  return out;
+}
+
 /**
  * The deposits a goal has in the file (`inFile`, from parseBackup) and not in the account
  * (`here`). Only these are added: the deposits made since the backup stay.
@@ -269,6 +281,7 @@ export function parseBackup(raw, { today, newId, into, me }) {
     const person = d && text(d.person, 100);
     const amount = d && positiveAmount(d.amount);
     if (!person || amount == null) { skipped++; continue; }
+    const paidBack = payments(d.payments, { newId, today });
     debts.push(record(d, {
       person,
       direction: d.direction === "i_owe" ? "i_owe" : "owed_to_me",
@@ -277,6 +290,7 @@ export function parseBackup(raw, { today, newId, into, me }) {
       dateISO: isoDate(d.dateISO) || today,
       dueDate: isoDate(d.dueDate),
       status: d.status === "settled" ? "settled" : "outstanding",
+      ...(Object.keys(paidBack).length ? { payments: paidBack } : {}),
     }));
   }
 
