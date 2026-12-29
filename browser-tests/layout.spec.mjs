@@ -372,7 +372,8 @@ app("on a computer: the menu stays beside the page, without a bar at the bottom;
   check("× closes it", !(await menu()));
   await page.click('[data-open-view="help"]:visible'); await settle(page, 200);
   check("it stays closed", !(await menu()));
-  await page.click("#menuBtn"); await settle(page, 400);
+  await page.click("#menuBtn");
+  for (let i = 0; i < 20 && !(await menu()); i++) await settle(page, 100);
   check("the button opens it again", (await menu()) && !(await page.isVisible("#sidebarOverlay")));
 });
 
