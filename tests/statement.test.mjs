@@ -280,6 +280,15 @@ test("the year, where rows have none", () => {
   assert.deepEqual(card([[50, [40, "Statement for December 2022"]]], one), ["2022-10-05"], "an old one");
 });
 
+test("rows dated a few days ahead don't make it last year's statement", () => {
+  // What was done on a Saturday has the date of the next working day. Around New Year, too.
+  const days = (today, ...dates) => readStatement({ sheets: [[["Date", "Description", "Amount"], ...dates.map((date, i) => [date, `SHOP ${"ABC"[i]}`, `-${i + 5}.00`])]] }, { today }).rows.map((row) => row.dateISO);
+  assert.deepEqual(days("2026-12-29", "24/12", "28/12", "30/12"), ["2026-12-24", "2026-12-28", "2026-12-30"]);
+  assert.deepEqual(days("2026-12-31", "30 Dec", "31 Dec", "04 Jan"), ["2026-12-30", "2026-12-31", "2027-01-04"]);
+  assert.deepEqual(days("2027-01-02", "04/01", "31/12", "24/12"), ["2026-12-24", "2026-12-31", "2027-01-04"], "the newest first");
+  assert.deepEqual(days("2027-01-10", "30/11", "15/12", "28/12"), ["2026-11-30", "2026-12-15", "2026-12-28"], "months ago");
+});
+
 test("CSV files that aren't quite as they should be", () => {
   const rows = (text) => lines(csv(text));
   assert.deepEqual(rows('Date,Description,Amount,Balance\n01/10/2024,KFC,-12.50,987.50\n02/10/2024,LG MONITOR 27" IPS,-600.00,387.50\n03/10/2024,GRAB,-8.90,378.60'), ["2024-10-01 -12.50 KFC", '2024-10-02 -600.00 LG MONITOR 27" IPS', "2024-10-03 -8.90 GRAB"], "a quote in a text");
