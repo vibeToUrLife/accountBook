@@ -19,7 +19,8 @@ import { clean, daysIn, iso, isOpening, last } from "./statement-words.js?v=2";
  * The days that dates in a statement mean, in its order. Whether 01/10 is in October is told by
  * the others (01/25 can't be the 1st of a month), and by none being in the future. Where the year
  * isn't there, a date is in the year nearest to the one before it, and the last of all is no later
- * than the statement, which was made on the day `made`.
+ * than the statement, which was made on the day `made`, or than a few days from now: what is done
+ * on a Saturday can have the date of the next working day.
  */
 function daysMeant(dates, made, today) {
   const either = dates.filter((x) => x?.either);
@@ -37,7 +38,7 @@ function daysMeant(dates, made, today) {
     if (!latest || years * 372 + at > latest.at) latest = { at: years * 372 + at, m, d, years };
     return { m, d, years };
   });
-  const limit = latest && [today, dateObjToISO(addDays(dateFromISO(made), 45))].sort()[0];
+  const limit = latest && [soon, dateObjToISO(addDays(dateFromISO(made), 45))].sort()[0];
   let first = Number(limit?.slice(0, 4)) - (latest?.years ?? 0);
   if (latest && iso(first + latest.years, latest.m, latest.d) > limit) first--;
   return read.map((x) => {
