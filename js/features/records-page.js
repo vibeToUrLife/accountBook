@@ -73,16 +73,23 @@ export function createRecordsPage(ctx, { recordList }) {
     });
   }
 
-  /** The categories, wallets and people to filter by. What is chosen stays, unless it was deleted. */
+  let names = new Map(); // of the categories to filter by, and the first category with each
+
+  /**
+   * The categories, wallets and people to filter by. What is chosen stays, unless it was
+   * deleted; also a category that has another name now.
+   */
   function fillLists() {
-    const fill = (name, options) => {
-      const chosen = field(name).value;
+    const fill = (name, options, chosen = field(name).value) => {
       field(name).replaceChildren(new Option(t("All"), ""), ...options);
       if (options.some((o) => o.value === chosen)) field(name).value = chosen;
     };
     // By name, as the Statistics add them up: two may share one, and records of a deleted category keep its.
-    const names = new Set([...ctx.categories, ...ctx.transactions.map((tx) => ({ name: categoryLabel(tx) }))].map((c) => c.name));
-    fill("category", [...names].map((name) => new Option(name, name)));
+    const before = names;
+    names = new Map();
+    for (const [name, id] of [...ctx.categories.map((c) => [c.name, c.id]), ...ctx.transactions.map((tx) => [categoryLabel(tx), tx.categoryId])]) if (!names.has(name)) names.set(name, id);
+    const { value } = field("category");
+    fill("category", [...names.keys()].map((name) => new Option(name, name)), value && !names.has(value) ? ctx.categoryName({ categoryId: before.get(value) }) : value);
     document.getElementById("walletFilter").hidden = !ctx.wallets.length;
     fill("wallet", ctx.wallets.length ? [...ctx.wallets.map((w) => new Option(w.name, w.id)), new Option(t("No wallet"), NO_WALLET)] : []);
     const people = ctx.people();

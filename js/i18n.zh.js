@@ -508,6 +508,7 @@ export const zh = {
   "You're no longer in the book of {name}. This is your own.": "你已经不在{name}的账本里了。这是你自己的账本。",
   "Whoever you invite sees everything in your book: records, photos, budgets, wallets, debts. They can add, change and delete it. You can remove them at any time.": "你邀请的人看得到你账本的全部内容：记录、照片、预算、钱包、借贷，也能新增、修改和删除。你随时可以移除对方。",
   "Your name, as the others see it": "你的名字（别人会看到）",
+  "Type your name.": "请填写你的名字。",
   "Create invitation": "生成邀请",
   "Your invitation": "你的邀请",
   "Send it to the person you want to invite. It works once, until {date}.": "发给你想邀请的人。只能用一次，{date} 前有效。",

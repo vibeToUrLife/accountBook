@@ -173,6 +173,37 @@ app("something just added and then changed: no Undo that would delete it", { see
   check("opened and saved as it was: nothing changed", await shown(page, "#undoToast"));
   await undo(page);
   check("so it can still be undone", !(other in await stored(page, "transactions")));
+  await add("7.00");
+  const [third] = Object.entries(await stored(page, "transactions")).find(([, d]) => d.amount === 7);
+  await view(page, "records"); await openRecord(page, third); await page.click("#editTxPhotosBtn"); await settle(page, 200);
+  await page.setInputFiles("#receiptViewerAddInput", { name: "r.png", mimeType: "image/png", buffer: PNG }); await settle(page, 300);
+  await page.click("#closeReceiptViewer"); await page.click("#closeEditModal"); await settle(page, 100);
+  check("with a photo by now: not any more, the photo would stay behind", (await stored(page, "transactions"))[third].receiptCount === 1 && !(await shown(page, "#undoToast")));
+});
+
+app("a deleted category keeps the name it had last, whatever still adds records to it", {
+  seed: [RM, cat("c2", "Car"), tx("t1", "c1", 200, "expense", "2026-08-05", { categoryName: "Food" }), tx("t2", "c1", 50, "expense", "2026-10-30", { categoryName: "Groceries" }), // renamed in between
+    [U + "subscriptions/s1", { name: "Veggie box", categoryId: "c1", categoryName: "Food", amount: 40, cycle: "month", nextRenewal: "2026-10-31", status: "active", createdAt: ts("2026-08-01T00:00:00Z") }],
+    [U + "recurring/r1", { categoryId: "c1", categoryName: "Food", type: "expense", amount: 12, note: "milk", dayOfMonth: 1, startISO: "2026-10-31", createdAt: ts("2026-10-01T00:00:00Z") }]],
+}, async (page, check, { ctx }) => {
+  const names = async () => { await view(page, "records"); await settle(page, 100); return page.$$eval("#recordList .rec-text", (els) => els.map((el) => el.firstChild.textContent.trim()).join()); };
+  await view(page, "subscriptions"); await page.click('[data-action="pay-sub"]'); await settle(page, 250);
+  check("a subscription is paid", (await stored(page, "transactions"))["sub_s1_2026-10-31"]?.categoryName === "Groceries" && (await names()) === "Groceries,Groceries,Groceries", await names());
+  await ctx.clock.setFixedTime(new Date("2026-11-01T09:00:00+08:00")); await resume(page); await settle(page, 500);
+  check("a rule has run", (await stored(page, "transactions"))["rec_r1_2026-11"]?.categoryName === "Groceries" && (await names()) === "Groceries,Groceries,Groceries,Groceries", await names());
+});
+
+app("Add Record: the picked category is deleted on another device: no other takes its place by itself", { seed: [RM, cat("c1", "Food"), cat("c2", "Gifts"), cat("c3", "Car")] }, async (page, check) => {
+  const save = async (amount) => { await page.fill("#txAmount", amount); await page.click("#txSubmitBtn"); await settle(page, 200); };
+  await pick(page, "#txCategory", "c1"); await save("5.00");
+  await pick(page, "#txCategory", "c2"); await page.fill("#txAmount", "60.00");
+  await otherDevice(page, "categories/c2", null); await settle(page, 200);
+  await page.click("#txSubmitBtn"); await settle(page, 200);
+  check("another one is asked for", (await count(page, "transactions")) === 1 && (await page.textContent("#txFormError")) === "Pick a category." && (await page.inputValue("#txAmount")) === "60.00", await page.textContent("#txFormError"));
+  await otherDevice(page, "categories/c3", { name: "Bus" }); await settle(page, 200);
+  check("still, when the list changes again", (await picked(page, "#txCategory")) === "");
+  await pick(page, "#txCategory", "c1"); await page.click("#txSubmitBtn"); await settle(page, 200);
+  check("and taken", Object.values(await stored(page, "transactions")).map((d) => `${d.categoryId} ${d.amount}`).join() === "c1 5,c1 60");
 });
 
 app("the day picked stays for the next record, not for the next day's; the next one is spending again", { seed: [RM, cat("c1", "Food"), cat("c2", "Salary")] }, async (page, check, { ctx }) => {
@@ -947,6 +978,23 @@ app("the device's storage failed: no dead buttons, the app says so and offers to
   check("one write that failed", /^这台设备的存储出了问题/.test(await prompt()) && !(await shown(page, "#appError")), await prompt());
   await Promise.all([page.waitForEvent("load"), page.click("#confirmYesBtn")]);
   opened.errors.length = 0; // Firebase's own, thrown on purpose
+});
+
+// Only Chromium lets a test touch the screen while the page is busy; its times are only told with the real clock.
+if (process.env.BROWSER !== "webkit") app("a double tap on a phone that the first one keeps busy", {
+  now: null, seed: [RM, cat("c1", "Food"), tx("t1", "c1", 12, "expense", "2026-10-30")],
+}, async (page, check, { ctx }) => {
+  await view(page, "records"); await page.waitForTimeout(700); // the launch screen is gone by then
+  const cdp = await ctx.newCDPSession(page), { x, y, width, height } = await page.locator('.rec[data-id="t1"]:visible').boundingBox();
+  const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  await page.evaluate(() => { window.taps = 0; window.addEventListener("click", () => { window.taps++; for (const end = performance.now() + 700; performance.now() < end;); }); });
+  const sent = [];
+  for (let i = 0; i < 2; i++) {
+    sent.push(touch("touchStart", [{ x: x + width / 2, y: y + height / 2 }]), touch("touchEnd", []));
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  await Promise.all(sent); await page.waitForTimeout(900);
+  check("the window that the first opened is still open, the second did nothing", await shown(page, "#editTxModal") && (await page.evaluate(() => window.taps)) === 1, String(await page.evaluate(() => window.taps)));
 });
 
 app("a quick double tap does what one tap does, whatever is under the finger by then", {

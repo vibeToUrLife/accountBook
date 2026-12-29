@@ -104,6 +104,17 @@ app("29 of 100 is 29%, and 110 of 100 is 110%", {
   check("290 together, of an income of 1000", /RM151\.00 RM139\.00 \/ RM290\.00 47%/.test(together) && /RM710\.00 of the month's income isn't in any budget\./.test(together), together);
 });
 
+app("income recorded in a budget raises what is left of it, and isn't counted beside the budgets as well", {
+  seed: [RM, monthly("c1", "Rent", 1500), cat("c2", "Salary"), cat("c3", "Travel", { budget: 3000, budgetPeriod: "year" }),
+    tx("c1", 1500, "2026-10-01"), income("c1", 1000, "2026-10-02"), income("c3", 400, "2026-10-04"), income("c2", 3000, "2026-10-03"), income("c1", 1000, "2026-09-02")],
+}, async (page, check) => {
+  await view(page, "budget");
+  const total = () => text(page, "#budgetSummary");
+  check("the housemates' share of the rent", (await total()) === "Left to spend in October RM1000.00 RM500.00 / RM1500.00 33% It's the last day of the month. RM1500.00 of the month's income isn't in any budget.", await total());
+  await page.click("#budgetPrevMonth"); await settle(page, 100);
+  check("a month with nothing else", (await total()) === "Left over in September RM2500.00 +RM1000.00 / RM1500.00 0%", await total());
+});
+
 app("the Budget page starts with what is left of all budgets, and what that is a day", {
   now: "2026-10-22T10:00:00+08:00",
   seed: [RM, monthly("c1", "Food", 600), monthly("c2", "Car", 400), cat("c3", "Gifts"), tx("c1", 250.5, "2026-10-12"), tx("c2", 420, "2026-10-13"), tx("c3", 80, "2026-10-14"), tx("c1", 700, "2026-09-14"), income("c3", 900, "2026-10-01")],
@@ -376,6 +387,21 @@ app("records by day: a line for each, what the day came to, and an amount can be
   check("filters", (await all(page, "#recordList .rec")).join() === "Car tyres -RM700.00" && (await text(page, "#filterSummary")) === "Car · ≥ 200" && (await text(page, "#filterCount")) === "2", await text(page, "#filterSummary"));
   await page.click("#clearFiltersBtn"); await settle(page, 50);
   check("taken off again", (await page.locator("#recordList .rec").count()) === 5 && await page.isHidden("#filterForm") && await page.isHidden("#filterCount"));
+});
+
+app("the filter stays on a category that gets another name", {
+  seed: [RM, cat("c1", "Food"), cat("c2", "Car"), tx("c1", 5, "2026-10-30", { categoryName: "Food" }), tx("c2", 6, "2026-10-30"), tx("gone", 7, "2026-10-29", { categoryName: "Old" })],
+}, async (page, check) => {
+  const shown = async () => `${await text(page, "#filterSummary")}: ${(await all(page, "#recordList .rec")).join()}`;
+  const other = async (path, data) => { await page.evaluate(([p, d]) => window.__otherDevice(p, d), [U + path, data]); await settle(page, 200); };
+  await view(page, "records"); await page.click("#filterBtn"); await page.selectOption('#filterForm [name="category"]', "Food"); await settle(page, 320);
+  check("one of three", (await shown()) === "Food: Food -RM5.00", await shown());
+  await other("categories/c1", { name: "Groceries" });
+  check("renamed", (await shown()) === "Groceries: Groceries -RM5.00", await shown());
+  await other("categories/c2", { name: "Food" });
+  check("another one gets the old name", (await shown()) === "Groceries: Groceries -RM5.00", await shown());
+  await other("categories/c1", null);
+  check("deleted: its records are still there", (await shown()) === "Food: Food -RM5.00,Food -RM6.00", await shown());
 });
 
 app("a tag is found with and without its #", {

@@ -145,8 +145,8 @@ export function createBudgets(ctx, { recordList }) {
     </button>`;
   }
 
-  /** What is left of the monthly budgets, all together. */
-  function totalHtml(total, date) {
+  /** What is left of the monthly budgets, all together. `budgets`: every one there is, also those for a year. */
+  function totalHtml(total, date, budgets) {
     const month = periodOf("month", date);
     const today = todayISO();
     const over = total.left < 0;
@@ -157,7 +157,8 @@ export function createBudgets(ctx, { recordList }) {
       const days = daysBetween(today, month.to) + 1;
       notes.push(days === 1 ? t("It's the last day of the month.") : t("That is {amount} a day for the {n} days left.", { amount: money(perDay(total.left, days)), n: days }));
     }
-    const { revenue } = sumUp(recordsIn(month, ctx.transactions));
+    const have = new Set(budgets.filter((b) => b.budget > 0).map((b) => b.category.id));
+    const { revenue } = sumUp(recordsIn(month, ctx.transactions).filter((tx) => !have.has(tx.categoryId))); // the rest adds to what is left there
     const free = roundMoney(revenue - total.budget);
     if (revenue > 0 && free) {
       notes.push(free < 0 ? t("Your monthly budgets are {amount} more than the month's income.", { amount: money(-free) })
@@ -177,7 +178,7 @@ export function createBudgets(ctx, { recordList }) {
     const date = chosenDate();
     const budgets = ctx.categories.map((c) => budgetStatus(c, date)).filter((b) => isActive(b.category, date) || b.records.length);
     const total = monthTotal(budgets);
-    byId("budgetSummary").innerHTML = total ? totalHtml(total, date) : "";
+    byId("budgetSummary").innerHTML = total ? totalHtml(total, date, budgets) : "";
 
     const groups = [
       [t("Monthly"), budgets.filter((b) => b.unit === "month" && b.budget > 0)],
