@@ -225,11 +225,17 @@ export function escapeHtml(s) {
     .replaceAll("'", "&#039;");
 }
 
-/** Puts `html` into a box. Whether that changed it: the same again does nothing, as a button may be under a finger just then. */
+/**
+ * Puts `html` into a box. Whether that changed it: the same again does nothing, as a button may
+ * be under a finger just then. Who uses the keyboard stays on the same button or field.
+ */
 export function fillBox(box, html) {
   if (box.filledWith === html) return false;
+  const had = document.activeElement;
+  const data = box.contains(had) && had.matches(":focus-visible") ? JSON.stringify(had.dataset) : "{}";
   box.filledWith = html;
   box.innerHTML = html;
+  if (data !== "{}") [...box.querySelectorAll(had.tagName)].find((el) => JSON.stringify(el.dataset) === data)?.focus({ preventScroll: true });
   return true;
 }
 

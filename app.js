@@ -321,6 +321,7 @@ const ctx = {
   showFormError,
   showMessage,
   categoryLabel,
+  categoryName,
   categoryColor,
   walletName: ({ walletId }) => walletsPage.nameOf(walletId),
   walletFor: (item) => walletsPage.walletFor(item),
@@ -865,13 +866,14 @@ function renderLists() {
   renderUpcoming();
 }
 
-let named = {}; // the lists that categoryLabel() has the names from, and `names` by category id
+let named = {}; // the lists that categoryName() has the names from, and `names` by category id
 
 /**
  * The name of an item's category: the one it has now, or, once deleted, the one it had when
- * the last record was added to it. (Older versions stored "(Unknown)" itself as a name.)
+ * the last record was added to it; "" if nothing tells. (Older versions stored "(Unknown)"
+ * itself as a name.)
  */
-function categoryLabel({ categoryId, categoryName }) {
+function categoryName({ categoryId, categoryName: own }) {
   if (named.categories !== categories || named.transactions !== transactions) {
     const names = new Map();
     for (const [id, name] of [...categories.map((c) => [c.id, c.name]), ...transactions.map((tx) => [tx.categoryId, tx.categoryName])]) {
@@ -879,7 +881,12 @@ function categoryLabel({ categoryId, categoryName }) {
     }
     named = { categories, transactions, names };
   }
-  return named.names.get(categoryId) || (categoryName !== "(Unknown)" && categoryName) || t("(Unknown)");
+  return named.names.get(categoryId) || (own !== "(Unknown)" && own) || "";
+}
+
+/** The same, to be shown. */
+function categoryLabel(item) {
+  return categoryName(item) || t("(Unknown)");
 }
 
 const LISTEN_AGAIN_MS = 30000;
@@ -2479,7 +2486,10 @@ function wireEvents() {
   // The first tap of a quick double tap can open or close a window, lead to another page, or
   // move what is below it. The second one isn't meant for what is under the finger then: the
   // next record in the list behind the window, "Undo" right after "Delete", or "Cancel" of the
-  // subscription that moved up when the form for a new one was saved and closed.
+  // subscription that moved up when the form for a new one was saved and closed. How quick it
+  // was is told by when the finger came down: the first tap may have kept a slow phone busy.
+  let down;
+  document.addEventListener("pointerdown", (e) => { down = e.timeStamp; }, true);
   let tap = { at: -Infinity, x: 0, y: 0, el: document.body };
   let changed = false; // since that tap
   const surroundings = new MutationObserver((changes) => {
@@ -2497,9 +2507,10 @@ function wireEvents() {
   document.addEventListener("click", (e) => {
     if (!e.isTrusted) return; // the app's own
     if (e.target === tap.el.control) return; // what a tap on a label does to its field
-    const again = performance.now() - tap.at < 400 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 20
-      && (changed || (e.detail > 0 && !isStillThere(tap))); // a key's click has no place, and 0 here
-    tap = { at: performance.now(), x: e.clientX, y: e.clientY, el: e.target.closest("label, button, a, summary, input, select, textarea") ?? e.target };
+    const at = (e.detail > 0 && down) || e.timeStamp; // a key's click has no finger, no place, and 0 here
+    const again = at - tap.at < 400 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 20
+      && (changed || (e.detail > 0 && !isStillThere(tap)));
+    tap = { at, x: e.clientX, y: e.clientY, el: e.target.closest("label, button, a, summary, input, select, textarea") ?? e.target };
     if (again) {
       e.preventDefault();
       e.stopImmediatePropagation();

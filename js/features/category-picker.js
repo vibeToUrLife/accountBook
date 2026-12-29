@@ -19,8 +19,10 @@ export function createCategoryPicker(ctx, box, { onNew } = {}) {
   const { escapeHtml, icon, todayISO } = ctx;
   asChoice(box);
   let wanted = ""; // picked before it was in the list: a category that was only just added
+  let chosen = false; // it was picked: should it be deleted, no other takes its place by itself
 
   function pick(id) {
+    chosen = !!id;
     box.value = id;
     wanted = id && box.value !== id ? id : "";
   }
@@ -30,7 +32,7 @@ export function createCategoryPicker(ctx, box, { onNew } = {}) {
 
   /**
    * Draws the buttons. What is picked stays. With `preferred`, the first of those ids that is
-   * there is picked if nothing is, or the only category there is. `gone`: a category that was
+   * there is picked if nothing was, or the only category there is. `gone`: a category that was
    * deleted but that the record is still in, as an option. Returns whether something was
    * picked by this.
    */
@@ -50,10 +52,11 @@ export function createCategoryPicker(ctx, box, { onNew } = {}) {
 
     const before = box.value;
     if (wanted) pick(wanted);
-    else if (!before && preferred) box.value = preferred.find((id) => categories.some((c) => c.id === id)) ?? (categories.length === 1 ? categories[0].id : "");
+    else if (!before && !chosen && preferred) box.value = preferred.find((id) => categories.some((c) => c.id === id)) ?? (categories.length === 1 ? categories[0].id : "");
     return box.value !== before;
   }
 
+  box.addEventListener("change", () => { chosen = true; });
   box.addEventListener("click", (e) => {
     const action = e.target.closest("[data-action]")?.dataset.action;
     if (action === "all-categories") {

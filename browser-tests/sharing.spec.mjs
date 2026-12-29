@@ -42,6 +42,8 @@ app("inviting: a code that can be sent, looked at again and revoked", { seed: mi
   check("a name to begin with", (await page.inputValue('#sharingForm [name="name"]')) === "me", await page.inputValue('#sharingForm [name="name"]'));
   await page.fill('#sharingForm [name="name"]', "  "); await send(page);
   check("not without a name", (await page.$eval('#sharingForm [name="name"]', (el) => el.value === "" && !el.checkValidity())) && !(await storeKeys(page)).some((k) => k.startsWith("invites/")));
+  await send(page);
+  check("nor with the field left empty", /Type your name\. Create invitation$/.test(await windowSays(page)) && !(await storeKeys(page)).some((k) => k.startsWith("invites/")), await windowSays(page));
   await page.fill('#sharingForm [name="name"]', " Low  Low "); await send(page);
 
   const invites = Object.entries(await docs(page, "invites/"));

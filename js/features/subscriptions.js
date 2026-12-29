@@ -135,7 +135,6 @@ export function createSubscriptions(ctx) {
     // Several renewals behind, a double tap would pay two of them.
     if (paidTwice(subId)) return;
 
-    const category = ctx.categories.find((c) => c.id === sub.categoryId);
     const note = t("{name} subscription", { name: sub.name });
     const today = todayISO();
     const renewal = isRealDate(sub.nextRenewal) ? sub.nextRenewal : today;
@@ -150,7 +149,7 @@ export function createSubscriptions(ctx) {
     const writes = batch();
     writes.set(payment, {
       categoryId: sub.categoryId || "",
-      categoryName: category ? category.name : (sub.categoryName || ""),
+      categoryName: ctx.categoryName(sub),
       type: "expense",
       amount: sub.amount || 0,
       note,

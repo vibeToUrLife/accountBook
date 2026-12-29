@@ -186,7 +186,6 @@ export function createRecurring(ctx) {
       const refs = owed.map((o) => doc(txCol, recurringTxId(rule.id, o.monthKey)));
       const snaps = [];
       for (const ref of refs) snaps.push(await tr.get(ref)); // every read before any write
-      const category = ctx.categories.find((c) => c.id === rule.categoryId);
       const note = rule.note.slice(0, 500); // as long as the database takes
       const walletId = ctx.walletFor(rule);
       const created = [];
@@ -194,7 +193,7 @@ export function createRecurring(ctx) {
         if (snaps[i].exists()) return;
         tr.set(refs[i], {
           categoryId: rule.categoryId,
-          categoryName: category ? category.name : (rule.categoryName || ""),
+          categoryName: ctx.categoryName(rule),
           type: rule.type === "revenue" ? "revenue" : "expense",
           amount: rule.amount,
           note,

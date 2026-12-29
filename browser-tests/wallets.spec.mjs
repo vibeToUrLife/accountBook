@@ -271,6 +271,21 @@ app("rules and subscriptions from before the wallets take money from the one the
   check("none, picked by hand, is an answer, too", (await docs(page, U + "recurring/")).rent.walletId === "" && (await onCards(page, "recurring")) === "No wallet");
 });
 
+app("the wallet of a rule or a subscription, changed by keys: the focus stays on it", {
+  width: 1280, seed: [RM, FOOD, ...WALLETS, rule("rent", 900, 5), rule("water", 30, 6), subscription("Netflix", 55, "2026-11-20"), subscription("Gym", 80, "2026-11-21")],
+}, async (page, check) => {
+  for (const [name, list, box] of [["recurring", "recurring", "#recurringContainer"], ["subscriptions", "subscriptions", "#subsContainer"]]) {
+    await view(page, name); await page.keyboard.press("Tab"); // who uses the keyboard
+    const second = page.locator(`${box} .card-wallet select`).nth(1);
+    const id = await second.getAttribute("data-id");
+    await second.focus();
+    for (const wallet of ["tng", "bank"]) {
+      await second.selectOption(wallet); await settle(page, 200);
+      check(`${name}: ${wallet}`, (await docs(page, U + list + "/"))[id].walletId === wallet && (await page.evaluate(() => document.activeElement.dataset.id)) === id, await page.evaluate(() => document.activeElement.outerHTML.slice(0, 90)));
+    }
+  }
+});
+
 app("when a wallet is deleted, what still uses it is named, and adds to no wallet from then on", {
   seed: [RM, FOOD, BILLS, wallet("bank", "Maybank", "bank", 3000), wallet("tng", "TNG", "ewallet", 100), tx("phone", 10, "2026-10-28", "tng", bill), tx("card", 50, "2026-10-29", "bank", bill),
     rule("rent", 900, 1, { walletId: "bank" }), rule("water", 30, 2, { walletId: "tng" }), subscription("Netflix", 55, "2026-11-01", { walletId: "bank" }), subscription("Gym", 80, "2026-11-01", { walletId: "bank", status: "cancelled" }),

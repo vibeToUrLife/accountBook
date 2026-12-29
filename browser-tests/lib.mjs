@@ -56,7 +56,7 @@ export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAA
 
 /**
  * Open the app signed in as users/u1 on a 393×852 phone in UTC+8 (or `zone`) at a fixed
- * time. `seed` = [[path, data]] documents; `stale` = what listeners see for a
+ * time (`now`; null: with the real clock). `seed` = [[path, data]] documents; `stale` = what listeners see for a
  * collection (an out-of-date cache); `local` = what the device has stored; `keep`: that
  * and what the app wrote are still there when the page is loaded again, instead of the
  * beginning once more; `init` runs before the app (e.g. to start offline); `block` aborts
@@ -70,7 +70,7 @@ export async function openApp(browser, base, {
     viewport: { width, height: 852 }, timezoneId: zone, serviceWorkers: "block",
     isMobile: width < 980, hasTouch: width < 980,
   });
-  await ctx.clock.setFixedTime(new Date(now));
+  if (now) await ctx.clock.setFixedTime(new Date(now));
   const requests = [];
   await ctx.route("**/*", (route) => {
     const url = new URL(route.request().url());

@@ -199,6 +199,7 @@ export function createReceipts(ctx) {
     const files = Array.from(fileList || []);
     const target = viewer;
     if (!target || !files.length) return;
+    ctx.keepChanged(target.tx.id);
     target.adding++;
     target.problem = "";
     renderViewer();
