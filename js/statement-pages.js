@@ -2,7 +2,8 @@
 // functions. What a column holds is told by its name, and which lines are about one transaction
 // by the space between them.
 import { check, orderOf, plainOf, signed } from "./statement-check.js?v=1";
-import { FOOT, PRINTED, columnsNamed, daysIn, isClock, isMoney, isName, isOpening, isSum, last, readAmount, readDate, saysMuch } from "./statement-words.js?v=1";
+import { cardIn, wayOf } from "./statement-ways.js?v=1";
+import { FOOT, PRINTED, columnsNamed, daysIn, isClock, isMoney, isName, isOpening, isSum, joinNames, last, readAmount, readDate, roleOf, saysMuch } from "./statement-words.js?v=1";
 
 const text = (cells) => cells.map((cell) => cell.text).join(" ");
 const distance = (a, b) => Math.max(0, a.x1 - b.x2, b.x1 - a.x2);
@@ -64,48 +65,83 @@ function cutAtGaps({ words }, space) {
   return parts.map((list) => cellOf({ words: list }));
 }
 
-/** The names in some lines as one line of cells: that of a column may take two or three of them. */
+/**
+ * The names in some lines as one line of cells: that of a column may take two or three of them.
+ * What stands above names and is no part of one is left out. `grew`: with what the first line has
+ * in it, one of them says something else.
+ */
 function stacked(lines) {
-  const base = lines.reduce((a, b) => (b.cells.length >= a.cells.length ? b : a));
-  const cells = base.cells.map(({ x1, x2, text: said }) => ({ x1, x2, parts: [[lines.indexOf(base), said]] }));
-  lines.forEach((line, i) => {
-    for (const { x1, x2, text: said } of line === base ? [] : line.cells) {
-      const under = cells.filter((cell) => distance(cell, { x1, x2 }) === 0);
-      if (!under.length) cells.push({ x1, x2, parts: [[i, said]] });
-      for (const cell of under) cell.parts.push([i, said]); // or of several: "Amount" above "Debit" and "Credit"
-      if (under.length === 1) Object.assign(under[0], { x1: Math.min(under[0].x1, x1), x2: Math.max(under[0].x2, x2) });
+  const roles = lines.map(({ cells }) => new Set(cells.map((cell) => roleOf(cell.text)).filter(Boolean)).size);
+  const base = lines.reduce((a, _, i) => (roles[i] - roles[a] || lines[i].cells.length - lines[a].cells.length) >= 0 ? i : a, 0);
+  const names = lines[base].cells.map(({ x1, x2, text: said }) => ({ x1, x2, text: said }));
+  let grew = false;
+  // From the line that names most to those around it, first to those below.
+  const others = [...lines.keys()].filter((i) => i !== base).sort((a, b) => (b > base) - (a > base) || Math.abs(a - base) - Math.abs(b - base));
+  for (const i of others) {
+    const alone = [];
+    let isNames = i > base;
+    for (const { x1, x2, text: said } of lines[i].cells) {
+      const under = names.filter((name) => distance(name, { x1, x2 }) === 0);
+      if (!under.length) alone.push({ x1, x2, text: said });
+      for (const name of under) { // or above several: "Amount" above "Debit" and "Credit"
+        const one = joinNames(name.text, said, i < base);
+        if (!one) continue;
+        name.text = one.text;
+        if (under.length === 1) Object.assign(name, { x1: Math.min(name.x1, x1), x2: Math.max(name.x2, x2) });
+        isNames ||= one.grew;
+        grew ||= one.grew && (i === 0 || base === 0);
+      }
     }
-  });
-  return cells.sort((a, b) => a.x1 - b.x1).map(({ x1, x2, parts }) => ({ x1, x2, text: parts.sort((a, b) => a[0] - b[0]).map(([, said]) => said).join(" ") }));
+    // Above a gap: the name of a column in one line, unless it is a title. That says nothing new.
+    const isNew = ({ text: said }) => roleOf(said) && !names.some((name) => roleOf(name.text) === roleOf(said));
+    isNames ||= alone.some(isNew);
+    if (isNames) names.push(...alone.filter(({ text: said }) => roleOf(said) || isName(said)));
+  }
+  return Object.assign(names.sort((a, b) => a.x1 - b.x1), { grew });
 }
 
 const hasNumbers = ({ cells }) => cells.some((cell) => readDate(cell.text) || readAmount(cell.text)?.value || daysIn(cell.text).length || cell.words.some((word) => PRINTED.test(word.text)));
 
-/** The columns named in some lines, also where their names nearly touch; null when there are none. */
+/** The columns named in some lines, also where their names nearly touch: { columns, grew }, or null when there are none. */
 function columnsIn(lines, { space, dateless }) {
-  const how = { needsText: true, dateless };
-  const columns = columnsNamed(stacked(lines), how);
   const cut = lines.map((line) => ({ ...line, cells: line.cells.flatMap((cell) => cutAtGaps(cell, space)) }));
-  const more = cut.some(({ cells }, i) => cells.length > lines[i].cells.length) && columnsNamed(stacked(cut), how);
-  return more && (!columns || saysMuch(more) > saysMuch(columns)) ? more : columns;
+  const read = (some) => {
+    const names = stacked(some);
+    const columns = columnsNamed(names, { needsText: true, dateless });
+    return columns && { columns, grew: names.grew };
+  };
+  const whole = read(lines);
+  const more = cut.some(({ cells }, i) => cells.length > lines[i].cells.length) && read(cut);
+  return more && (!whole || saysMuch(more.columns) > saysMuch(whole.columns)) ? more : whole;
 }
 
-/** The columns named from line `i` on: { columns, height }, or null. */
-function namesAt(lines, i, how) {
+/** The columns that the lines from `i` on name, if all of them belong to the names: { columns, height, grew }, or null. */
+function namesFrom(lines, i, how) {
   let best = null;
-  for (let height = 1; height <= 4 && i + height <= lines.length; height++) {
+  for (let height = 1; height <= 7 && i + height <= lines.length; height++) {
     const line = lines[i + height - 1];
     if (hasNumbers(line) || (height > 1 && (line.page !== lines[i].page || line.y - lines[i + height - 2].y > line.size * 2.5))) break;
+    // Four lines, three of them before a table is named. More only where they lie half a line apart.
+    if (height > (best ? 4 : 3) && line.y - lines[i].y > line.size * (best ? 4 : 3)) break;
     // What follows the names is about the first transaction, unless it is names, too.
     if (best && !line.cells.every((cell) => isName(cell.text))) break;
-    if (!best && height > 3) break;
-    const columns = columnsIn(lines.slice(i, i + height), how);
-    if (!columns && !best) continue;
-    best = { columns: !columns || (best && saysMuch(columns) < saysMuch(best.columns)) ? best.columns : columns, height };
+    const read = columnsIn(lines.slice(i, i + height), how);
+    if (!read && !best) continue;
+    best = { ...(!read || (best && saysMuch(read.columns) < saysMuch(best.columns)) ? best : read), height };
   }
-  if (!best || i + 1 >= lines.length || columnsIn([lines[i]], how)) return best;
-  const without = namesAt(lines, i + 1, how); // the title of the table stood above them
-  return without && saysMuch(without.columns) >= saysMuch(best.columns) ? null : best;
+  return best;
+}
+
+/** The columns named from line `i` on: { columns, height }, or null, also when that line is only the title above them. */
+function namesAt(lines, i, how) {
+  const best = namesFrom(lines, i, how);
+  if (!best || columnsIn([lines[i]], how)) return best;
+  for (let n = 1; n < best.height; n++) {
+    const below = namesFrom(lines, i + n, how);
+    const more = below ? saysMuch(best.columns) - saysMuch(below.columns) : 1;
+    if (more < 0 || (!more && !best.grew)) return null;
+  }
+  return best;
 }
 
 /**
@@ -433,6 +469,9 @@ function placeAmounts(blocks, columns, card) {
   const inGroup = groups.map((_, g) => blocks.flatMap((block) => amountsOf(block).filter((a) => groupOf(a) === g)));
   const order = orderOf(blocks.map((block) => ({ date: block.date, table: block.table })));
   // Without names: the ways in which statements put them.
+  const words = blocks.map(({ lines }) => wayOf(lines.map((line) => text(line.cells)).join(" "), card));
+  // Where the names tell money out from money in, they count for more than the words of the rows.
+  const named = ["out", "in"].every((role) => columns?.some((column) => column.role === role));
   const ways = columns ? [columns.filter(isMoney)] : [["amount"], ["amount", "balance"], ["out", "in", "balance"], ["in", "out", "balance"], ["out", "in"]].map((roles) => roles.map((role) => ({ role })));
   const tried = [];
   for (const money of ways) {
@@ -448,8 +487,8 @@ function placeAmounts(blocks, columns, card) {
         return numbers;
       });
       const plain = plainOf(read);
-      const checked = check(read.map((numbers, i) => ({ ...signed(numbers, { plain }), table: blocks[i].table })), { card, order });
-      tried.push({ score: checked.good * 10 - (checked.bad + checked.starts.size) * 3 - (checked.good && checked.owed !== card ? 4 : 0) - off, read, roles: way.map((c) => money[c].role).join() });
+      const checked = check(read.map((numbers, i) => ({ ...signed(numbers, { plain }), way: words[i], table: blocks[i].table })), { card, order });
+      tried.push({ score: checked.good * 10 - (checked.bad + checked.starts.size) * 3 - (checked.good && checked.unlikely ? (named ? 0.4 : 4) : 0) - off, read, roles: way.map((c) => money[c].role).join() });
     }
   }
   const best = tried.reduce((a, b) => (!a || b.score > a.score ? b : a), null);
@@ -474,10 +513,10 @@ function asStep({ anchor, lines, date, numbers, guess, table }, columns) {
 
 /**
  * The transactions on the pages, as finish() in js/statement.js takes them, and the text above
- * them: { steps, head, above, names }, the last two being what stands over each table and what
- * its columns are called.
+ * them: { steps, card, head, above, names }, the last two being what stands over each table and
+ * what its columns are called. `card`: whether it is a card's, as cardIn() says.
  */
-export function stepsOfPages(pages, { today, isCard }) {
+export function stepsOfPages(pages, { today }) {
   const lines = pages.flatMap((items, page) => linesOf(items).map((line) => ({ ...line, page }))).filter((line) => /[\p{L}\p{N}]/u.test(text(line.cells)));
   const space = spaceIn(lines);
   const ofMoves = ({ columns }) => columns?.length;
@@ -490,7 +529,7 @@ export function stepsOfPages(pages, { today, isCard }) {
     const { dates, amounts } = takeApart(line, null, how);
     return dates.length && amounts.length;
   });
-  if (start < 0) return { steps: [], head: "", above: [], names: [] };
+  if (start < 0) return { steps: [], card: 0, head: "", above: [], names: [] };
   const head = lines.slice(0, start);
   if (!named) tables[0].lines = lines.slice(start);
 
@@ -510,7 +549,7 @@ export function stepsOfPages(pages, { today, isCard }) {
       else parts.push({ table: t, page, columns: table.columns, lines: taken });
     }
   });
-  const card = isCard(textOfLines(head));
+  const card = cardIn(textOfLines(head), textOfLines(tables.filter(ofMoves).flatMap((table) => table.names)));
 
   // What stands above the first transaction on page after page isn't about one of the page before.
   const counts = (line) => line.dates.length > 0 || line.amounts.length > 0;
@@ -538,6 +577,6 @@ export function stepsOfPages(pages, { today, isCard }) {
     blocks.push(...list.map((block) => ({ at: block.anchor, step: asStep(block, columns) })));
   }
   blocks.sort((a, b) => a.at.page - b.at.page || a.at.y - b.at.y);
-  return { steps: blocks.map(({ step }) => step), head: textOfLines(head), above: above.map(textOfLines), names: tables.map((table) => textOfLines(table.names)) };
+  return { steps: blocks.map(({ step }) => step), card, head: textOfLines(head), above: above.map(textOfLines), names: tables.map((table) => textOfLines(table.names)) };
 }
 const textOfLines = (lines) => lines.map((line) => text(line.cells)).join("\n");

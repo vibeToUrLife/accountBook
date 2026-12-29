@@ -105,8 +105,12 @@ export function daysIn(text, { months = false } = {}) {
 
 // ── The names of columns ────────────────────────────────────────────────────
 
-const OUTS = /debit|withdraw|pengeluaran|keluar|money out|paid out|outgoing|\bspent\b|^(?:charges?|purchases?)\b|支出|提款|取款|借方|[转轉]出|^out$|^dr$/;
-const INS = /credit(?! card)|deposit|kredit|masuk|simpanan|money in|paid in|incoming|receipts?$|received|earned|收入|存入|存款|[贷貸]方|[转轉]入|^in$|^cr$/;
+const OUTS = /debit|withdraw|pengeluaran|keluar|outgoing|\bspent\b|\bout\b|\bdr\b|\bexpenses?\b|^(?:charges?|purchases?)\b|支出|提款|取款|借方|[转轉]出/;
+// "Money in", "In (RM)" and "Amount In", but not "Amount in RM".
+const INS = /credit(?! card)|deposit|kredit|masuk|simpanan|incoming|\bincome\b|receipts?$|received|earned|(?:money|paid|cash|transfers?) in\b|(?:^|[^t] |amounts? )in$|^in\b(?! \w)|\bcr\b|lodge?ment|收入|存入|存款|[贷貸]方|[转轉]入/;
+
+const ACCOUNT = /\b(?:account|akaun|a\/c|statement|penyata)\b/; // "Deposit Account", "Penyata Akaun Simpanan"
+const moves = (words) => ({ test: (s) => words.test(s) && !ACCOUNT.test(s) });
 
 // The first that fits counts: "Transaction Date" is a date.
 const NAMES = [
@@ -126,10 +130,10 @@ const NAMES = [
   ["ref", /\bref|rujukan|cheque|\bchq|\bcek\b|serial|currency|mata wang|[单單][号號]|流水|[账帳][号號]|\bno\b|number|nombor|holder|^(?:tags?|wallet|account|credit card|debit card|card)$/],
   ["side", { test: (s) => OUTS.test(s) && INS.test(s) }], // "Withdrawal/Deposit"
   ["paid", /payments?(?: \((?:rm|myr)\))?$/],
-  ["out", OUTS],
-  ["in", INS],
+  ["out", moves(OUTS)],
+  ["in", moves(INS)],
   ["amount", /amount|amaun|\bamt\b|jumlah|\brm\b|\bmyr\b|\bvalue\b|\bnilai\b|金[额額]|[银銀][码碼]|款[额額]/],
-  ["text", /descript|[dk]iskripsi|deskripsi|particular|details?\b|butir|transa|urus ?niaga|keterangan|perihal|narra|remark|memo|\bnotes?\b|merchant|payee|\bname\b|recipient|beneficiary|摘要|[说說]明|[备備][注註]|商品|[对對]方|[项項]目|用途|描述/],
+  ["text", /\bdesc|[dk]iskripsi|deskripsi|particular|details?\b|butir|transa|urus ?niaga|keterangan|perihal|narra|remark|memo|\bnotes?\b|merchant|peniaga|payee|penerima|\bnam[ea]\b|recipient|beneficiary|activity|摘要|[说說]明|[备備][注註]|商品|[对對]方|[项項]目|用途|描述|明[细細]|[内內]容/],
 ];
 const MONEY_COLUMNS = ["out", "in", "amount", "balance", "source", "target", "other"];
 export const isMoney = ({ role }) => MONEY_COLUMNS.includes(role);
@@ -144,9 +148,9 @@ export function roleOf(name) {
 const NAME_WORDS = new Set(`date dates dd mm yy yyyy mmm ddmmyy ddmmyyyy day month year time posting posted post transaction transactions trans trx txn txns value effective entry booking
   description descriptions particulars particular details detail narration narrative remarks remark notes note memo reference references ref no nos number cheque chq check serial amount amounts amt
   debit debits credit credits dr cr withdrawal withdrawals withdrawn deposit deposits payment payments receipt receipts money paid in out incoming outgoing balance balances running closing ledger available statement
-  account wallet type category status merchant name payee payer recipient beneficiary sender other your our of and or the per rm myr usd currency foreign original local equivalent exchange rate tax gst sst fee fees
-  charge charges purchase purchases interest profit branch channel location country code id s n
-  tarikh tkh masa masuk keluar urusniaga urus niaga transaksi butir butiran keterangan perihal diskripsi kiskripsi deskripsi jumlah amaun nilai baki penyata simpanan pengeluaran kredit bayaran rujukan nombor cek jenis kategori
+  account wallet type category status activity merchant name payee payer recipient beneficiary sender other your our of and or the per rm myr usd currency foreign original local equivalent exchange rate tax gst sst fee fees
+  charge charges purchase purchases expense expenses income spent received earned interest profit branch channel location country code id s n
+  desc tran cash tarikh tkh masa masuk keluar urusniaga urus niaga transaksi butir butiran keterangan perihal diskripsi kiskripsi deskripsi jumlah amaun nilai baki penyata simpanan pengeluaran kredit bayaran rujukan nombor cek jenis kategori
   mata wang asing akaun semasa pos catatan siri cawangan lain hari bulan tahun hb bln thn`.split(/\s+/));
 /** Whether a text is nothing but the name of a column, or a part of one: "(RM)", "Date", "(dd/mm/yy)". */
 export const isName = (text) => clean(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).every((word) => !word || NAME_WORDS.has(word) || (HAN.test(word) && word.length <= 8 && roleOf(word)));
@@ -154,8 +158,35 @@ export const isName = (text) => clean(text).toLowerCase().split(/[^\p{L}\p{N}]+/
 // The names of other tables than one of transactions: a box about the statement itself, deposits, instalments.
 const OTHER_TABLE = /maturity|matang|placement|principal|instal?lment|ansuran|\btenure\b|tempoh|expiry|limit|had kredit|\bunits?\b|\bnav\b|statement date|tarikh penyata|\bdue\b|minimum/;
 
+// What half a name may say, and what the whole one then does: "Amount" under "Debit", "(RM)" under
+// "Balance", "Transaction" above "Date". All else says enough by itself.
+const AMOUNTS = /^(?:out|in|amount|balance|date|side|other|source|target)$/;
+const HALVES = { amount: AMOUNTS, time: /^date$/, paid: /^(?:date|out|in|amount|text|kind|ref)$/ };
+const UNIT = /^[^\p{L}\p{N}]*(?:(?:rm|myr|sgd|usd|us|s|dd|mm+|yy(?:yy)?)(?![a-z])[^\p{L}\p{N}]*)+$/iu; // "(S$)", "(dd/mm/yy)"
+const HALF = /^\W*(?:trans(?:actions?)?|tran|trx|txns?|urus ?niaga|transaksi|purchases?|charges?|account|wallet|card|cheque|交易)\W*$/i;
+
+/**
+ * The name that `own` is a part of, when `part` stands above it (or under it, unless `isAbove`):
+ * { text, grew }, or null when they are no one name. Then what stands there is about something
+ * else, such as the title of the table: "Deposit Account" above "Description". `grew`: it says
+ * something else than `own` alone.
+ */
+export function joinNames(own, part, isAbove = true) {
+  const said = isAbove ? `${part} ${own}` : `${own} ${part}`;
+  const [role, now] = [own, said].map(roleOf);
+  const isOther = (name) => OTHER_TABLE.test(clean(name).toLowerCase());
+  if (isOther(said) && !isOther(own) && !isOther(part)) return null; // "Account Statement" above "Date"
+  if (role === now) return isName(part) ? { text: said, grew: false } : null;
+  if (!now || (!isName(part) && !roleOf(part)) || (isAbove && UNIT.test(part))) return null;
+  const isHalf = HALVES[role]?.test(now) || (UNIT.test(own) && AMOUNTS.test(now)) || (HALF.test(own) && !(isAbove && now === "ref"))
+    || (!role && !isAbove); // "Posting" above "Date"
+  // "Withdrawal/" above "Deposit".
+  const both = now === "side" && /[/&|]\s*$/.test(isAbove ? part : own) !== /^\s*[/&|]/.test(isAbove ? own : part);
+  return isHalf || both ? { text: said, grew: true } : null;
+}
+
 /** How much a column says about when it was: the day of the purchase, rather than the one it was booked on. */
-const rankOfDate = (name) => (/transa|trx|txn|urus ?niaga|purchase|交易/i.test(name) ? 3 : /value|nilai/i.test(name) ? 1 : 2);
+const rankOfDate = (name) => (/\btran|trx|txn|urus ?niaga|purchase|交易/i.test(name) ? 3 : /value|nilai/i.test(name) ? 1 : 2);
 
 /**
  * The columns that a line of cells names, or null when it isn't such a line: it must name at
@@ -177,6 +208,9 @@ export function columnsNamed(cells, { needsText = false, dateless = false } = {}
   if (!has("out", "in", "amount", "source")) all("side")[0].role = "amount";
   if (!has("side")) for (const column of all("source")) column.role = "other";
   if (!has("side") && has("target")) all("target")[0].role = "amount";
+  // "Amount Out (RM)" and "Amount In (RM)". Alone, that is the amount in ringgit.
+  const into = has("out") && !has("in") && all("amount").find(({ text }) => /\bin\b/i.test(text));
+  if (into) into.role = "in";
   if (!has("in", "amount")) for (const column of all("out")) column.role = "amount"; // "Payment", with a minus or without
   const amounts = all("amount");
   if (has("out") && has("in")) {
@@ -189,7 +223,17 @@ export function columnsNamed(cells, { needsText = false, dateless = false } = {}
   }
   return columns;
 }
-export const saysMuch = (columns) => new Set(columns.map(({ role }) => role).filter(Boolean)).size;
+
+const WORTH = { date: 3, balance: 3, text: 2, kind: 1, side: 1, payer: 1, payee: 1, category: 0.5, status: 0.5, ref: 0.2 };
+/** How much the names of columns say, to tell which of two readings of them is the right one. */
+export function saysMuch(columns) {
+  const times = (role) => columns.filter((column) => column.role === role).length;
+  const roles = new Set(columns.map(({ role }) => role));
+  // Money in without money out is hardly a table: the title above "Amount" was "Deposit Account".
+  const amounts = times("out") && times("in") ? 6 + (times("out") + times("in") - 2) * 0.1 : times("amount") || times("source") ? 3 : times("out") || times("in") ? 2.9 : 0;
+  const days = new Set(columns.filter(({ role }) => role === "date").map(({ rank }) => rank)).size;
+  return amounts + (days > 1 ? 0.2 : 0) + [...roles].reduce((sum, role) => sum + (WORTH[role] ?? 0), 0);
+}
 
 // ── Lines that are no transactions ──────────────────────────────────────────
 
@@ -203,7 +247,7 @@ const SUM_WORDS = new Set(`total totals subtotal sub grand page jumlah sum sums 
   january february march april may mei june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec`.split(/\s+/));
 const SUM = /\btotals?\b|subtotal|jumlah|balance|\bbaki\b|\b(?:over)?limit\b|had kredit|available|\bdue\b|turnover|summary|ringkasan|\bno\.? of\b|(?:c|b) ?\/ ?(?:f|d)\b|carried|brought|\brate\b|\bpoints\b|earned|to date|minimum/i;
 const HAN_SUM = /^(?:本[期月])?.{0,6}(?:合[计計]|[总總小][计計]|[余餘][额額]|[结結][余餘]|[还還]款[额額]|[账帳][单單]金[额額]|[额額]度)$/;
-const lettersOf = (text) => text.toLowerCase().split(/[^\p{L}]+/u).filter((word) => word && !/^x+$/.test(word));
+export const lettersOf = (text) => text.toLowerCase().split(/[^\p{L}]+/u).filter((word) => word && !/^x+$/.test(word));
 const onlySums = (text) => lettersOf(text).every((word) => SUM_WORDS.has(word));
 
 /** Whether a line only sums up: "TOTAL DEBIT :", "Baki Akhir / Closing balance", "本期应还款额". */

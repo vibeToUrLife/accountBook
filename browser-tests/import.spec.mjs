@@ -325,8 +325,10 @@ app("a transfer has a row in the statement of each wallet, and is there in both"
 
 app("a category that isn't there yet is made on the way", { seed: [RM, ...CATS] }, async (page, check) => {
   await pickFile(page, PDF);
-  await row(page, "DUITNOW TO ALI").locator("select").selectOption("new"); await settle(page, 200);
-  check("its form is on top", await page.evaluate(() => { const box = document.getElementById("categoryName").getBoundingClientRect(); return document.getElementById("categoryName").contains(document.elementFromPoint(box.x + 5, box.y + 5)); }));
+  await row(page, "DUITNOW TO ALI").locator("select").selectOption("new");
+  const onTop = () => { const box = document.getElementById("categoryName").getBoundingClientRect(); return document.getElementById("categoryName").contains(document.elementFromPoint(box.x + 5, box.y + 5)); };
+  check("its form is on top", await page.waitForFunction(onTop, null, { timeout: 5000 }).then(() => true, () => false));
+  await settle(page, 200);
   await page.fill("#categoryName", "Friends"); await page.click("#categorySubmitBtn"); await settle(page, 450); // else the next tap there is the second half of a double tap
   check("the rows get it", (await rows(page, "open")).slice(0, 2).every((r) => r.endsWith("Friends")) && await isOpen(page), (await rows(page, "open")).join());
   await page.selectOption("#importRest", { label: "Petrol" }); await page.selectOption("#importRest", { label: "Food" });

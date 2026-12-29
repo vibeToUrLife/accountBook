@@ -1,5 +1,6 @@
 // Whether the amounts of a statement fit the balances it prints: that tells which came in and
 // which went out, and that none is missing. Pure functions.
+import { oddsOf } from "./statement-ways.js?v=1";
 
 export const cents = (amount) => Math.round(amount * 100);
 
@@ -80,24 +81,29 @@ function follow(steps) {
 
 /**
  * Follows the balances both ways round, unless the `order` is known, and with the balance as money
- * or as a debt (`owed`): that of a `card` is one, of others only where nothing else fits. Another
- * account may begin with an `opening` balance, or with a table that is `apart` from the one before.
- * Returns what follow() does, with `newestFirst`, `owed`, a `score`, and whether another way fits
- * as well but tells other directions (`unclear`).
+ * or as a debt (`owed`): that of a card may be one (`card`, see cardIn() in js/statement-ways.js),
+ * of others only where nothing else fits. Where both fit, the words of the rows tell (their `way`).
+ * Another account may begin with an `opening` balance, or with a table that is `apart` from the one
+ * before. Returns what follow() does, with `newestFirst`, `owed`, a `score`, and whether another
+ * way fits as well but tells other directions: the other way round (`unclear`), or as money
+ * instead of a debt, and the words hardly tell (`either`). `unlikely`: it isn't what they say.
  */
-export function check(steps, { card = false, order = 0, apart = () => true } = {}) {
-  const ways = (order ? [order < 0] : [false, true]).flatMap((newestFirst) => (card ? [-1, 1] : [1, -1]).map((owed) => {
+export function check(steps, { card = 0, order = 0, apart = () => true } = {}) {
+  const ways = (order ? [order < 0] : [false, true]).flatMap((newestFirst) => [1, -1].map((owed) => {
     const list = steps.map((step) => ({ ...step, sign: step.sign * owed, step }));
     if (newestFirst) list.reverse();
     // Where another account may begin, in the order in which they are gone through.
     list.forEach((step, i) => { step.first = i > 0 && (step.opening || (step.table !== list[i - 1].table && apart(list[i - 1].table, step.table))); });
-    const { good, bad, signs, starts } = follow(list);
+    const { good, bad, signs: told, starts } = follow(list);
+    const signs = new Map([...told].map(([{ step }, sign]) => [step, sign * owed]));
+    const odds = oddsOf(steps.map((step) => ({ sign: step.sign || (signs.get(step) ?? 0), way: step.way }))) - (card === 2 ? owed : 0);
     return {
-      good, bad, newestFirst, owed: owed < 0, score: good - bad - starts.size / 2,
-      signs: new Map([...signs].map(([{ step }, sign]) => [step, sign * owed])), starts: new Set([...starts].map(({ step }) => step)),
+      good, bad, newestFirst, owed: owed < 0, score: good - bad - starts.size / 2, signs, starts: new Set([...starts].map(({ step }) => step)),
+      odds, unlikely: card ? odds < 0 : owed < 0,
     };
   }));
-  const best = ways.reduce((a, b) => (b.score > a.score ? b : a));
-  const unclear = ways.some((way) => way.newestFirst !== best.newestFirst && way.owed === best.owed && way.score === best.score && [...way.signs].some(([step, sign]) => best.signs.get(step) !== sign));
-  return { ...best, unclear };
+  const best = ways.reduce((a, b) => (b.score > a.score || (card && b.score === a.score && b.newestFirst === a.newestFirst && b.odds > a.odds) ? b : a));
+  const others = ways.filter((way) => way.score === best.score && [...way.signs].some(([step, sign]) => best.signs.get(step) !== sign));
+  const unclear = others.some((way) => way.newestFirst !== best.newestFirst && way.owed === best.owed);
+  return { ...best, unclear, either: card > 0 && best.odds < 3 && others.some((way) => way.owed !== best.owed) };
 }
