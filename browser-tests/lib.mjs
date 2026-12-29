@@ -60,11 +60,11 @@ export const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAA
  * collection (an out-of-date cache); `local` = what the device has stored; `keep`: that
  * and what the app wrote are still there when the page is loaded again, instead of the
  * beginning once more; `init` runs before the app (e.g. to start offline); `block` aborts
- * matching URLs (e.g. "/app.js").
+ * matching URLs (e.g. "/app.js"); `keyboard`: how much of a phone's screen its keyboard covers.
  */
 export async function openApp(browser, base, {
   seed = [], stale = null, now = "2026-10-31T10:00:00+08:00", lang = "en", theme = "light",
-  local = {}, keep = false, block = [], init = null, width = 393, zone = "Asia/Kuala_Lumpur", waitSignedIn = true, path: at = "", routes = [],
+  local = {}, keep = false, block = [], init = null, width = 393, zone = "Asia/Kuala_Lumpur", waitSignedIn = true, path: at = "", routes = [], keyboard = width < 980 ? 336 : 0,
 } = {}) {
   const ctx = await browser.newContext({
     viewport: { width, height: 852 }, timezoneId: zone, serviceWorkers: "block",
@@ -103,6 +103,7 @@ export async function openApp(browser, base, {
       for (const [k, v] of Object.entries(local)) localStorage.setItem(k, v);
     } catch {}
   }, { seed, stale, lang, theme, local, keep });
+  if (keyboard) await ctx.addInitScript(iPhoneKeyboard, keyboard);
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   const errors = [];
@@ -110,6 +111,33 @@ export async function openApp(browser, base, {
   await page.goto(base + at, { waitUntil: "domcontentloaded" });
   if (waitSignedIn) await signedIn(page);
   return { ctx, page, errors, requests };
+}
+
+/**
+ * In the page: a keyboard as an iPhone's. It comes a little after a field is entered, covers the
+ * lower `height` pixels of the screen, so that nothing behind it can be tapped, and goes with the
+ * field. Only visualViewport tells the page; what isn't fixed to the screen can be pushed up as far.
+ */
+function iPhoneKeyboard(height) {
+  const seen = Object.assign(new EventTarget(), { offsetTop: 0, scale: 1 });
+  const keys = document.createElement("div");
+  keys.style.cssText = "position: fixed; inset: auto 0 0; z-index: 2147483647; background: #888c";
+  for (const type of ["touchstart", "pointerdown", "mousedown"]) keys.addEventListener(type, (e) => { e.preventDefault(); e.stopPropagation(); }, { passive: false });
+  Object.defineProperty(seen, "height", { get: () => innerHeight - keys.offsetHeight });
+  Object.defineProperty(window, "visualViewport", { value: seen, configurable: true });
+  let timer;
+  const change = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const el = document.activeElement;
+      const covers = /^(text|search|number|email|password|textarea)$/.test(el?.type) && !el.readOnly && el.checkVisibility() ? height : 0;
+      if (covers === keys.offsetHeight) return;
+      document.documentElement.append(keys);
+      keys.style.height = document.body.style.paddingBottom = covers ? `${covers}px` : "";
+      seen.dispatchEvent(new Event("resize"));
+    }, 120);
+  };
+  for (const type of ["focusin", "focusout", "click"]) document.addEventListener(type, change, true); // a click may close the window with the field
 }
 
 export async function signedIn(page) {

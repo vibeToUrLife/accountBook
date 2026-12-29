@@ -1293,6 +1293,24 @@ function addTransaction() {
 
 const isTouch = () => matchMedia("(pointer: coarse)").matches;
 
+/** The field that is typed in, if any: a phone's keyboard is there for it. */
+function typedIn() {
+  const el = document.activeElement;
+  return el?.matches("input:not([type=radio], [type=checkbox]), textarea") ? el : null;
+}
+
+/** Scrolls a window just so far that the field that is typed in isn't cut off, nor under the row with Save. */
+function keepInSight() {
+  const field = typedIn();
+  const dialog = field?.closest(".edit-modal");
+  if (!dialog) return;
+  const { top, bottom } = (field.closest(".form-row") ?? field).getBoundingClientRect();
+  const inside = dialog.getBoundingClientRect();
+  const end = inside.bottom - (dialog.querySelector(".form-actions, .import-foot")?.offsetHeight ?? 0);
+  if (bottom + 12 > end) dialog.scrollTop += bottom + 12 - end;
+  else if (top - 12 < inside.top) dialog.scrollTop -= inside.top - (top - 12);
+}
+
 // Whoever enters what yesterday cost adds several records, so the day picked for one stays for
 // the next. Ten minutes after the last one the form is back to today, unless something is typed in it.
 const DAY_STAYS_MS = 10 * 60 * 1000;
@@ -2469,18 +2487,54 @@ function wireEvents() {
     });
   }
 
-  // The on-screen keyboard covers the bottom of the page: tells CSS how much of it, so
-  // the Undo toast can sit above it.
-  const visible = window.visualViewport;
-  if (visible) {
+  // The on-screen keyboard covers the lower part of the page without making it smaller, and
+  // an iPhone may push the page up to show a field. CSS is told how much is covered and how
+  // much is pushed out at the top: windows, Save and the Undo toast stay above the keyboard.
+  const seen = window.visualViewport;
+  if (seen) {
+    // As high as what is fixed to the screen, windows for instance. (In a home-screen app
+    // innerHeight isn't always, once the keyboard is there.)
+    const whole = document.body.appendChild(document.createElement("div"));
+    whole.style.cssText = "position: fixed; inset: 0; visibility: hidden; pointer-events: none";
     const measure = () => {
-      const zoomed = Math.abs(visible.scale - 1) > 0.01;
-      const covered = zoomed ? 0 : Math.max(0, window.innerHeight - visible.height - visible.offsetTop);
-      document.documentElement.style.setProperty("--keyboard", `${Math.round(covered)}px`);
+      // Without a field to type in there is no keyboard, whatever iOS 26 goes on reporting of the last one.
+      const isUp = Math.abs(seen.scale - 1) < 0.01 && typedIn();
+      const pushed = isUp ? Math.max(0, seen.offsetTop) : 0;
+      const covered = isUp ? Math.max(0, whole.offsetHeight - seen.height - pushed) : 0;
+      for (const [name, px] of [["--keyboard", covered], ["--pushed", pushed]]) {
+        const value = `${Math.round(px)}px`;
+        if (document.documentElement.style.getPropertyValue(name) !== value) document.documentElement.style.setProperty(name, value);
+      }
     };
-    visible.addEventListener("resize", measure);
-    visible.addEventListener("scroll", measure);
+    // Its events may come before the numbers are right, or not at all: from each of them, and
+    // from when a field is entered or left, the numbers are followed for a second. But a tap on
+    // Save closes the keyboard before it is a click: until then Save stays where the finger is.
+    let until = 0;
+    let frame = 0;
+    let isNew = false; // the field: just entered
+    const follow = () => {
+      if (!waiting) {
+        measure();
+        if (isNew) keepInSight();
+        isNew = false;
+      }
+      frame = waiting || performance.now() < until ? requestAnimationFrame(follow) : 0;
+    };
+    const start = ({ type }) => {
+      isNew ||= type === "focusin";
+      until = performance.now() + 1000;
+      frame ||= requestAnimationFrame(follow);
+    };
+    for (const type of ["resize", "scroll"]) seen.addEventListener(type, start);
+    for (const type of ["focusin", "focusout"]) document.addEventListener(type, start);
   }
+  // The keyboard makes a high window lower: what is typed in stays in sight, and so does the
+  // end of the chat above it.
+  const lower = new ResizeObserver(() => {
+    keepInSight();
+    if (typedIn() === els.assistantInput) els.assistantChat.scrollTop = els.assistantChat.scrollHeight;
+  });
+  for (const el of [els.assistantChat, ...document.querySelectorAll(".edit-modal")]) lower.observe(el);
 
   // ── Errors, Undo toast and "Are you sure?" prompt ──
   document.getElementById("closeAppError").addEventListener("click", () => setAppError());

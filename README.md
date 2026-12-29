@@ -172,7 +172,7 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - `manifest.json` / `sw.js` — PWA manifest and service worker
 - `vercel.json` — Vercel SPA fallback, cache headers and the daily run of the reminders
 - `firestore.rules`, `firebase.json`, `.firebaserc` — Firestore security rules and the Firebase CLI config used to deploy them
-- `browser-tests/` — browser checks of the app (Playwright; own `package.json`); `npm run splash` there writes the iPhone launch images in `icons/splash/` (plain white, one per screen size in its list)
+- `browser-tests/` — browser checks of the app (Playwright; own `package.json`; its phones have a keyboard that covers what is below, as an iPhone's); `npm run splash` there writes the iPhone launch images in `icons/splash/` (plain white, one per screen size in its list)
 - `.github/workflows/ci.yml` — runs the unit tests and browser checks
 - `firestore-tests/` — emulator tests for the rules and for the server's part of the reminders (own `package.json`, kept out of the repository root so Vercel keeps serving the site as plain files)
 - `.github/workflows/firestore-rules.yml` — tests and deploys the rules
