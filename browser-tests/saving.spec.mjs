@@ -101,7 +101,7 @@ test("the Undo toast waits while a form is open: Save, Photos, Delete, × and th
       check(`${width}px: no keyboard over the form's buttons (nothing focused after a tap)`, await page.evaluate(() => document.activeElement?.tagName !== "INPUT"));
       await page.click("#editTxDeleteBtn"); await yes(page); await settle(page, 300);
       check(`${width}px: Undo is offered over the budget's list`, await shown(page, "#undoToast"));
-      await openRecord(page, "t2");
+      await openRecord(page, "t2"); await settle(page, 300); // its window has slid in
       const covered = await page.evaluate(() => ["editTxSaveBtn", "editTxPhotosBtn", "editTxDeleteBtn", "editTxDate", "closeEditModal"].filter((id) => {
         const el = document.getElementById(id), r = el.getBoundingClientRect();
         return !el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
