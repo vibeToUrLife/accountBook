@@ -57,7 +57,7 @@ export const TIME = /^[T ]?\d{1,2}:\d{2}(:\d{2})?(\.\d+)?( ?[ap]\.?m\.?)?(?![\d:
 export const isClock = (text) => !text.replace(WEEKDAY, "").trim().replace(TIME, "").trim();
 
 /**
- * The date a text starts with: { y, m, d, either, short, named, length }, or null. `y` is null
+ * The date a text starts with: { y, m, d, either, short, packed, named, length }, or null. `y` is null
  * when the year isn't there; `either`: 01/10 may also be the tenth of January; `short`: the year
  * has two digits after the name of a month, which aren't read with `short: false`. Six digits are
  * only read with `packed`: under the name of a column of dates.
@@ -73,7 +73,7 @@ export function readDate(text, { short = true, packed = false } = {}) {
     const { y, m, d, either = false, named = false } = parts(found.slice(1));
     const [month, dayOf] = [Number(m), Number(d)];
     if (!month || !dayOf || month > (either ? 31 : 12) || dayOf > 31 || (month > 12 && dayOf > 12)) continue;
-    return { y: y ? Number(y) + (y.length === 2 ? 2000 : 0) : null, m: month, d: dayOf, either, short: two, named, length: from + found[0].length };
+    return { y: y ? Number(y) + (y.length === 2 ? 2000 : 0) : null, m: month, d: dayOf, either, short: two, packed: six, named, length: from + found[0].length };
   }
   return null;
 }
@@ -131,7 +131,7 @@ const NAMES = [
   ["payer", /^source name/],
   ["payee", /^target name/],
   ["other", /\btax\b|cukai|foreign|original|asing|\busd\b|exchange|\brate\b|\bfees?\b/], // amounts that say nothing here
-  ["ref", /\bref|rujukan|cheque|\bchq|\bcek\b|serial|currency|mata wang|[单單][号號]|流水|[账帳][号號]|\bno\b|number|nombor|holder|^(?:tags?|wallet|account|credit card|debit card|card)$/],
+  ["ref", /\bref|rujukan|cheque|\bchq|\bcek\b|serial|currency|mata wang|[单單][号號]|流水|[账帳][号號]|\bno\b|^bil\b|number|nombor|holder|^(?:tags?|wallet|account|credit card|debit card|card)$/],
   ["side", { test: (s) => OUTS.test(s) && INS.test(s) }], // "Withdrawal/Deposit"
   ["paid", /payments?(?: \((?:rm|myr)\))?$/],
   ["out", moves(OUTS)],
@@ -154,7 +154,7 @@ const NAME_WORDS = new Set(`date dates dd mm yy yyyy mmm ddmmyy ddmmyyyy day mon
   debit debits credit credits dr cr withdrawal withdrawals withdrawn deposit deposits payment payments receipt receipts money paid in out incoming outgoing balance balances running closing ledger available statement
   account wallet type category status activity merchant name payee payer recipient beneficiary sender other your our of and or the per rm myr usd currency foreign original local equivalent exchange rate tax gst sst fee fees
   charge charges purchase purchases expense expenses income spent received earned interest profit branch channel location country code id s n
-  desc tran cash tarikh tkh masa masuk keluar urusniaga urus niaga transaksi butir butiran keterangan perihal diskripsi kiskripsi deskripsi jumlah amaun nilai baki penyata simpanan pengeluaran kredit bayaran rujukan nombor cek jenis kategori
+  desc tran cash tarikh tkh masa masuk keluar urusniaga urus niaga transaksi butir butiran keterangan perihal diskripsi kiskripsi deskripsi jumlah amaun nilai baki penyata simpanan pengeluaran kredit bayaran rujukan nombor bil cek jenis kategori
   mata wang asing akaun semasa pos catatan siri cawangan lain hari bulan tahun hb bln thn`.split(/\s+/));
 /** Whether a text is nothing but the name of a column, or a part of one: "(RM)", "Date", "(dd/mm/yy)". */
 export const isName = (text) => clean(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).every((word) => !word || NAME_WORDS.has(word) || (HAN.test(word) && word.length <= 8 && roleOf(word)));
@@ -163,9 +163,9 @@ export const isName = (text) => clean(text).toLowerCase().split(/[^\p{L}\p{N}]+/
 const OTHER_TABLE = /maturity|matang|placement|principal|instal?lment|ansuran|\btenure\b|tempoh|expiry|limit|had kredit|\bunits?\b|\bnav\b|statement date|tarikh penyata|\bdue\b|minimum/;
 
 // What half a name may say, and what the whole one then does: "Amount" under "Debit", "(RM)" under
-// "Balance", "Transaction" above "Date". All else says enough by itself.
+// "Balance", "Transaction" above "Date", "Tarikh" above "Masuk". All else says enough by itself.
 const AMOUNTS = /^(?:out|in|amount|balance|date|side|other|source|target)$/;
-const HALVES = { amount: AMOUNTS, time: /^date$/, paid: /^(?:date|out|in|amount|text|kind|ref)$/ };
+const HALVES = { amount: AMOUNTS, time: /^date$/, in: /^date$/, out: /^date$/, paid: /^(?:date|out|in|amount|text|kind|ref)$/ };
 const UNIT = /^[^\p{L}\p{N}]*(?:(?:rm|myr|sgd|usd|us|s|dd|mm+|yy(?:yy)?)(?![a-z])[^\p{L}\p{N}]*)+$/iu; // "(S$)", "(dd/mm/yy)"
 const HALF = /^\W*(?:trans(?:actions?)?|tran|trx|txns?|urus ?niaga|transaksi|purchases?|charges?|account|wallet|card|cheque|交易)\W*$/i;
 
@@ -183,7 +183,7 @@ export function joinNames(own, part, isAbove = true) {
   if (role === now) return isName(part) ? { text: said, grew: false } : null;
   if (!now || (!isName(part) && !roleOf(part)) || (isAbove && UNIT.test(part))) return null;
   const isHalf = HALVES[role]?.test(now) || (UNIT.test(own) && AMOUNTS.test(now)) || (HALF.test(own) && !(isAbove && now === "ref"))
-    || (!role && !isAbove); // "Posting" above "Date"
+    || (!role && (!isAbove || (isName(own) && roleOf(part) === now))); // "Posting" above "Date", "Baki" above "Semasa"
   // "Withdrawal/" above "Deposit".
   const both = now === "side" && /[/&|]\s*$/.test(isAbove ? part : own) !== /^\s*[/&|]/.test(isAbove ? own : part);
   return isHalf || both ? { text: said, grew: true } : null;
@@ -202,7 +202,7 @@ export function columnsNamed(cells, { needsText = false, dateless = false } = {}
   const columns = cells.map((cell) => ({ ...cell, role: roleOf(cell.text), rank: rankOfDate(cell.text) }));
   const has = (...roles) => columns.some(({ role }) => roles.includes(role));
   const all = (role) => columns.filter((column) => column.role === role);
-  if (!has("date") && has("time")) all("time")[0].role = "date";
+  if (!has("date") && has("time")) Object.assign(all("time")[0], { role: "date", isTime: true });
   for (const column of all("time")) column.role = "ref";
   if (columns.filter(({ role }) => role).length > 1 && cells.some(({ text }) => OTHER_TABLE.test(clean(text).toLowerCase())) && (has("date") || has("balance"))) return [];
   // "Charges" and "Payments" of a card: what is paid to it comes in.
@@ -234,9 +234,10 @@ export function saysMuch(columns) {
   const times = (role) => columns.filter((column) => column.role === role).length;
   const roles = new Set(columns.map(({ role }) => role));
   // Money in without money out is hardly a table: the title above "Amount" was "Deposit Account".
+  const isTime = columns.some((column) => column.isTime); // "Time" is a date only where nothing else is
   const amounts = times("out") && times("in") ? 6 + (times("out") + times("in") - 2) * 0.1 : times("amount") || times("source") ? 3 : times("out") || times("in") ? 2.9 : 0;
   const days = new Set(columns.filter(({ role }) => role === "date").map(({ rank }) => rank)).size;
-  return amounts + (days > 1 ? 0.2 : 0) + [...roles].reduce((sum, role) => sum + (WORTH[role] ?? 0), 0);
+  return amounts + (days > 1 ? 0.2 : 0) - (isTime ? 0.5 : 0) + [...roles].reduce((sum, role) => sum + (WORTH[role] ?? 0), 0);
 }
 
 // ── Lines that are no transactions ──────────────────────────────────────────
