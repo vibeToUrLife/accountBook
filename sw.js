@@ -30,6 +30,7 @@ const PRECACHE = [
   "./js/statement-check.js?v=1",
   "./js/statement-pages.js?v=1",
   "./js/statement-rows.js?v=1",
+  "./js/statement-ways.js?v=1",
   "./js/statement-words.js?v=1",
   "./js/statement-records.js?v=1",
   "./js/report-pdf.js?v=1",

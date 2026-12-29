@@ -35,18 +35,21 @@ export const PRINTED = /^[-+−–(]?(?:rm|myr)?[-+−–]?(?:\d{1,3}(?:,\d{3})+
 // English and Malay.
 const MONTHS = ["jan(?:uary|uari)?", "feb(?:ruary|ruari)?", "mar(?:ch)?|mac", "apr(?:il)?", "may|mei", "june?", "jul(?:y|ai)?", "aug(?:ust)?|ogos?", "sept?(?:ember)?", "o[ck]t(?:ober)?", "nov(?:ember)?", "dec(?:ember)?|dis(?:ember)?"];
 const MONTH = `(${MONTHS.join("|")})(?![a-z])`;
+const TH = "(?:st|nd|rd|th)?"; // 1st, 2nd
 const monthOf = (name) => MONTHS.findIndex((m) => new RegExp(`^(?:${m})$`, "i").test(name)) + 1;
 const DATES = [
   { re: /^(\d{4})\s?[-/.年]\s?(\d{1,2})\s?[-/.月]\s?(\d{1,2})日?(?!\d)/, parts: ([y, m, d]) => ({ y, m, d }) },
   { re: /^(20\d\d)(0[1-9]|1[0-2])([0-2]\d|3[01])(?!\d)/, parts: ([y, m, d]) => ({ y, m, d }) },
   { re: /^([0-2]\d|3[01])(0[1-9]|1[0-2])(20\d\d)(?!\d)/, parts: ([d, m, y]) => ({ y, m, d }) },
   { re: /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4}|\d{2})(?!\d)/, parts: ([d, , m, y]) => ({ y, m, d, either: true }) },
-  { re: new RegExp(`^(\\d{1,2})[-/. ]?${MONTH}\\.?[-/, ]*(20\\d\\d)(?!\\d)`, "i"), parts: ([d, m, y]) => ({ y, m: monthOf(m), d }) },
+  { re: new RegExp(`^(\\d{1,2})${TH}[-/. ]?${MONTH}\\.?[-/, ]*(20\\d\\d)(?!\\d)`, "i"), parts: ([d, m, y]) => ({ y, m: monthOf(m), d }) },
   // Two digits may be the year, or how the name of the shop starts: 04 OCT 99 SPEEDMART.
-  { re: new RegExp(`^(\\d{1,2})[-/. ]?${MONTH}\\.?[-/, ]*(\\d\\d)(?![\\d.,:/])(?! ?${MONTH})`, "i"), parts: ([d, m, y]) => ({ y, m: monthOf(m), d }), short: true },
-  { re: new RegExp(`^(\\d{1,2})[-/. ]?${MONTH}\\.?`, "i"), parts: ([d, m]) => ({ m: monthOf(m), d, named: true }) },
+  { re: new RegExp(`^(\\d{1,2})${TH}[-/. ]?${MONTH}\\.?(?:[-/, ]*|[ ,]*['’])(\\d\\d)(?![\\d.,:/])(?! ?${MONTH})`, "i"), parts: ([d, m, y]) => ({ y, m: monthOf(m), d }), short: true },
+  { re: new RegExp(`^(\\d{1,2})${TH}[-/. ]?${MONTH}\\.?`, "i"), parts: ([d, m]) => ({ m: monthOf(m), d, named: true }) },
   { re: new RegExp(`^${MONTH}\\.? ?(\\d{1,2})(?!\\d)(?:,? ?(20\\d\\d))?`, "i"), parts: ([m, d, y]) => ({ y, m: monthOf(m), d }) },
   { re: /^(\d{1,2})([-/])(\d{1,2})(?![-/.,\d])/, parts: ([d, , m]) => ({ m, d, either: true }) },
+  { re: /^(\d{1,2}) ?月 ?(\d{1,2}) ?日/, parts: ([m, d]) => ({ m, d }) },
+  { re: /^([0-2]\d|3[01])(0[1-9]|1[0-2])(\d\d)(?!\d)/, parts: ([d, m, y]) => ({ y, m, d }), packed: true }, // 311026
 ];
 const WEEKDAY = /^\(?(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?|isnin|selasa|rabu|khamis|jumaat|sabtu|ahad|(?:星期|周|週)[一二三四五六日天])\.?\)?,?(?= |$)/i;
 /** What may stand beside a date or under it. */
@@ -56,14 +59,15 @@ export const isClock = (text) => !text.replace(WEEKDAY, "").trim().replace(TIME,
 /**
  * The date a text starts with: { y, m, d, either, short, named, length }, or null. `y` is null
  * when the year isn't there; `either`: 01/10 may also be the tenth of January; `short`: the year
- * has two digits after the name of a month, which aren't read with `short: false`.
+ * has two digits after the name of a month, which aren't read with `short: false`. Six digits are
+ * only read with `packed`: under the name of a column of dates.
  */
-export function readDate(text, { short = true } = {}) {
+export function readDate(text, { short = true, packed = false } = {}) {
   const day = /^[(a-z\u5468\u661f\u9031]/i.test(text) ? WEEKDAY.exec(text)?.[0].length ?? 0 : 0; // "Sat, 31 Oct 2026"
   const from = day ? day + (text[day] === " " ? 1 : 0) : 0;
   const rest = from ? text.slice(from) : text;
-  for (const { re, parts, short: two = false } of DATES) {
-    if (two && !short) continue;
+  for (const { re, parts, short: two = false, packed: six = false } of DATES) {
+    if ((two && !short) || (six && !packed)) continue;
     const found = re.exec(rest);
     if (!found) continue;
     const { y, m, d, either = false, named = false } = parts(found.slice(1));
@@ -242,7 +246,7 @@ export function saysMuch(columns) {
 const SUM_WORDS = new Set(`total totals subtotal sub grand page jumlah sum sums keseluruhan kecil besar balance balances baki bal penyata akhir penutup semasa terkini akaun new current closing ending opening beginning available ledger statement outstanding
   account carried brought forward fwd c b f d h cf bf cd bd limit had amount amounts amaun due overdue past minimum min bayaran payment payments monthly retail cash purchase purchases advance advances
   debit debits credit credits dr cr kredit withdrawal withdrawals pengeluaran deposit deposits simpanan transaction transactions urusniaga turnover number no nos of count for this the your our you month months period bulan ini
-  from last previous next lepas lalu terdahulu permulaan awal sebelum dibawa bawa ke hadapan di as at on and to in out money paid received interest rate charge charges fee fees tax points point reward rewards earned cashback
+  from last previous next lepas lalu terdahulu permulaan awal sebelum dibawa bawa ke hadapan di as at on and to in out money paid received interest rate charge charges fee fees tax points point reward rewards rebate rebates earned redeemed redemption bonus expired cashback
   summary ringkasan card cards kad visa mastercard rm myr overlimit protected pidm year date is be all
   january february march april may mei june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec`.split(/\s+/));
 const SUM = /\btotals?\b|subtotal|jumlah|balance|\bbaki\b|\b(?:over)?limit\b|had kredit|available|\bdue\b|turnover|summary|ringkasan|\bno\.? of\b|(?:c|b) ?\/ ?(?:f|d)\b|carried|brought|\brate\b|\bpoints\b|earned|to date|minimum/i;

@@ -65,6 +65,7 @@ function dayMade(text, today) {
 
 // ── What moved ──────────────────────────────────────────────────────────────
 
+const LEFT = /\bbal(?:ance)?\b|\bbaki\b|\blimit\b|\btotal\b|\bjumlah\b|[余餘结結][余餘额額]|[额額]度/i;
 const FAILED = /fail|cancel|declin|reject|unsuccess|void|expired|gagal|batal|失[败敗]|取消|[关關][闭閉]/i;
 
 /** The numbers of accounts and cards in a text. */
@@ -104,6 +105,7 @@ function withoutSums(all) {
   let [above, begun] = [null, false];
   return all.filter((raw, i) => {
     if (raw.out?.value && raw.in?.value) return false; // of both columns
+    if (raw.late && !raw.date && !/\p{L}/u.test(raw.words)) return false; // the numbers in a box below the sums
     const sum = dateless(raw) && (raw.balance
       ? !daily && !!above?.balance && !goesOn(above, raw)
       : each || !begun || raw.late || !raw.words || !(daily || i <= tables.get(raw.table)?.end));
@@ -131,9 +133,13 @@ function finish({ steps: found, card, head, above, names }, today) {
     if (raw.opening && step.cents && step.balance == null) step = { ...step, balance: step.cents * (step.sign || 1), cents: 0, sign: 0 };
     if (step.cents || step.balance != null) steps.push(step);
   }
-  while (steps.length && !last(steps).cents && !last(steps).opening) steps.pop(); // what is left, once more
+  // Lines at the ends that only say what is left, or a limit. Any other without an amount has one
+  // that wasn't read.
+  const isIdle = (step) => !!step && !step.cents && !step.opening;
+  const isLeft = (step) => !step.raw.date || LEFT.test(step.words) || !step.words;
+  while (isIdle(last(steps)) && (isLeft(last(steps)) || last(steps).balance === steps[steps.length - 2]?.balance)) steps.pop();
   const [first, next] = steps;
-  if (next?.balance != null && !first.cents && !first.opening && Math.abs(next.balance - first.balance) !== next.cents) steps.shift(); // a limit
+  if (next?.balance != null && isIdle(first) && isLeft(first) && Math.abs(next.balance - first.balance) !== next.cents) steps.shift();
 
   // Another account begins where the days start again, or under another number or other names.
   const days = daysMeant(steps.map((step) => step.date), dayMade(head, today), today);
@@ -151,9 +157,9 @@ function finish({ steps: found, card, head, above, names }, today) {
   };
 
   const checked = check(steps, { card, order: orderOf(steps), apart });
-  const adds = checked.good + checked.bad ? !checked.bad : null;
   const told = steps.some((step) => step.told === "columns");
   if (checked.newestFirst) steps.reverse();
+  const adds = checked.good + checked.bad ? !checked.bad && !(isIdle(steps[0]) && !isLeft(steps[0])) : null;
   let account = 0;
   for (const step of steps) step.account = checked.starts.has(step) ? ++account : account;
   const moves = steps.filter((step) => step.cents);
@@ -172,8 +178,9 @@ function finish({ steps: found, card, head, above, names }, today) {
   // Cards often count what is owed: 45.60 for a purchase, and -500.00 for a payment. Where it
   // doesn't say that it is a card, nearly all have to be purchases, and one of the others such a payment.
   const [less, more] = [-1, 1].map((sign) => moves.filter((step) => step.sign === sign));
-  const owing = () => less.some((step) => paidToCard(step.words)) && more.length > less.length * 2 && more.filter((step) => step.way > 0).length * 4 < more.length;
-  const turned = !told && marks.has(-1) && !checked.good && oddsOf(moves) < 0 && (card === 2 || owing());
+  const odds = oddsOf(moves);
+  const owing = () => less.some((step) => paidToCard(step.words)) && ((card && odds <= -3) || (more.length > less.length * 2 && more.filter((step) => step.way > 0).length * 4 < more.length));
+  const turned = !told && marks.has(-1) && !checked.good && odds < 0 && (card === 2 || owing());
 
   const rows = moves.map((step) => ({
     dateISO: step.dateISO, amount: step.cents / 100, type: step.sign * (turned ? -1 : 1) < 0 ? "expense" : "revenue", sure: step.sure,
@@ -192,7 +199,7 @@ function finish({ steps: found, card, head, above, names }, today) {
 }
 
 // What banks put before the name of the shop, and after it.
-const LEAD = /^(?:sale debit|pre-?auth(?:orised)? debit|(?:my)?debit(?: card)?(?: sales?| purchase| payment)?|pos (?:debit|purchase)|payment via (?:mydebit|debit card)|duitnow qr(?: pos)?(?: payment| p2p| trsf)?(?: dr)?|qr (?:pos )?payment|fpx payment|e-?commerce(?: purchase)?|online purchase|card purchase|retail purchase|purchase)\b[\s:*/-]*(?=[^\s\d]|\d+[- ]?[a-z])/i;
+const LEAD = /^(?:sale debit|pre-?auth(?:orised)? debit|(?:my)?debit(?: card)?(?: sales?| purchase| payment)?|pos (?:debit|purchase)|payment via (?:mydebit|debit card)|duitnow qr(?: pos)?(?: payment| p2p| trsf)?(?: dr)?|qr (?:pos )?payment|fpx payment|e-?commerce(?: purchase)?|online purchase|card purchase|retail purchase|purchase)\b(?! (?:advice|note)\b| (?:\S+ ){0,2}(?:fees?|charges?|caj)\b)[\s:*/,-]*(?=[^\s\d]|\d+[- ]?[a-z])/i;
 const PLACE = / (?:(?:w\.?p\.? ?)?kuala ?lumpur|petaling ?jaya|shah ?alam|subang ?jaya|cyberjaya|putrajaya|puchong|klang|kajang|selangor|johor(?: ?bahru)?|pulau ?pinang|penang|george ?town|ipoh|perak|mel?aka|seremban|kuching|kota ?kinabalu|singapore)(?= mys?\b| sg\b| sgp\b)| mys?(?=$| (?:usd|sgd|eur|gbp|cny|jpy|thb|idr|aud)\b)/gi;
 const CLOCK = /(?:^| )\d{1,2}:\d{2}(?::\d{2})?(?: ?[ap]\.?m\b\.?)?/gi;
 

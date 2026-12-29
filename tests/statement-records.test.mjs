@@ -194,4 +194,21 @@ test("the wallet that a statement is of", () => {
   assert.equal(of("penyata", "cash"), "cash", "nothing says it: as the last time");
   assert.equal(of("penyata", "gone"), "bank");
   assert.equal(walletOfStatement({ head: "" }, { wallets: [], last: "" }), "");
+  assert.equal(of("CREDIT CARD STATEMENT\nCash Advance Limit 5,000.00"), "visa", "never the cash in the pocket for the word");
+  assert.equal(of("Savings Account\nEnjoy 5% cash back"), "bank");
+  assert.equal(of("Savings Account", "visa"), "bank", "not the card that was used last");
+});
+
+test("a card's statement names its bank, too, which has a wallet of its own", () => {
+  const list = [{ id: "cash", name: "Cash", kind: "cash" }, { id: "bank", name: "Maybank", kind: "bank" }, { id: "gold", name: "CIMB Gold", kind: "card" }, { id: "visa", name: "Maybank Visa", kind: "card" }];
+  const head = "Maybank Islamic Berhad\nCREDIT CARD STATEMENT\nCredit Limit 10,000.00";
+  assert.equal(walletOfStatement({ head }, { wallets: list, last: "bank" }), "visa");
+  assert.equal(walletOfStatement({ head: "CREDIT CARD STATEMENT\nCredit Limit 10,000.00" }, { wallets: list, last: "visa" }), "visa", "of several cards the one it was the last time");
+  assert.equal(walletOfStatement({ head }, { wallets: list.slice(0, 2), last: "bank" }), "", "without a wallet for the card in none");
+});
+
+test("of more accounts in a file, only what names a wallet tells the others", () => {
+  const rest = wallets.filter((w) => w.id !== "tng");
+  assert.equal(walletOfStatement({ head: "GO+ Transactions", others: true }, { wallets: rest, last: "bank" }), "");
+  assert.equal(walletOfStatement({ head: "Maybank savings account", others: true }, { wallets: rest, last: "" }), "bank");
 });

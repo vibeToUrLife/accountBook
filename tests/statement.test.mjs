@@ -332,6 +332,137 @@ test("the sheets of an Excel file: an account in each, or notes that say nothing
 
 const bytes = (text) => Uint8Array.from(text, (c) => c.charCodeAt(0));
 
+// ── Names of columns, and what stands around them ───────────────────────────
+
+const MOVED = [["01/10/2024", "SALARY ACME", 0, 3000], ["02/10/2024", "KFC SS2", 12.5, 0], ["03/10/2024", "GRAB", 8.9, 0]];
+const AS_MOVED = ["2024-10-01 +3000.00 SALARY ACME", "2024-10-02 -12.50 KFC SS2", "2024-10-03 -8.90 GRAB"];
+/** A CSV file of that, with other `names`, and the balance after each if there is a fifth. */
+const moved = (names, { above = "", empty = "" } = {}) => {
+  let left = 1000;
+  const rows = MOVED.map(([day, text, out, into]) => {
+    left += into - out;
+    return [day, text, out ? out.toFixed(2) : empty, into ? into.toFixed(2) : empty, ...(names.length > 4 ? [left.toFixed(2)] : [])].join();
+  });
+  return csv(`${above}${names.join()}\n${rows.join("\n")}\n`);
+};
+
+test("a title right above the names of the columns is no part of them", () => {
+  const titles = ["DEPOSIT ACCOUNT TRANSACTION HISTORY", "Withdrawals and Deposits", "DEBIT CARD TRANSACTIONS", "Penyata Akaun Simpanan", "Currency,MYR", "Available Balance,MYR", "交易明细"];
+  for (const title of titles) for (const above of [`${title}\n`, `${title},,,,\n`]) {
+    const read = moved(["Date", "Description", "Debit", "Credit", "Balance"], { above });
+    assert.deepEqual([lines(read), read.adds, read.certain], [AS_MOVED, true, true], above);
+  }
+});
+
+test("two columns with money, by any names", () => {
+  const pairs = [["Amount (DR)", "Amount (CR)"], ["DR (RM)", "CR (RM)"], ["Out (RM)", "In (RM)"], ["Amount Out", "Amount In (RM)"], ["Expenses", "Income"], ["Withdrawal (RM)", "Lodgement (RM)"], ["Money Out", "Money In"], ["支出", "收入"]];
+  for (const [out, into] of pairs) for (const balance of [[], ["Balance (RM)"]]) for (const empty of balance.length ? ["", "0.00"] : [""]) {
+    const read = moved(["Date", "Description", out, into, ...balance], { empty });
+    assert.deepEqual([lines(read), read.certain], [AS_MOVED, true], `${out}, ${into}, ${balance}, "${empty}"`);
+  }
+});
+
+test("a column that isn't known has money in it: it says that something is missing, wherever that row is", () => {
+  const rows = ["01/10/2024,SALARY,,3000.00,4000.00", "02/10/2024,KFC,12.50,,3987.50", "03/10/2024,GRAB,8.90,,3978.60"];
+  const other = ["01/10/2024,KFC,12.50,,987.50", "02/10/2024,GRAB,8.90,,978.60", "03/10/2024,SALARY,,3000.00,3978.60"];
+  for (const list of [rows, other, [...rows].reverse(), [...other].reverse()]) {
+    assert.equal(csv(`Date,Description,Debit,Lodged,Balance\n${list.join("\n")}`).adds, false, list[0]);
+    for (const end of ["", "\n,Closing Balance,,,3978.60", "\n03/10/2024,Available Balance,,,3900.00"]) assert.equal(csv(`Date,Description,Debit,Credit,Balance\n${list.join("\n")}${list === rows || list === other ? end : ""}`).adds, true, `${list[0]} ${end}`);
+  }
+});
+
+test("what it was for, in a column by any name", () => {
+  for (const name of ["Info", "Counterparty", "Nama Peniaga", "Shop", "交易详情", "Recipient Reference"]) assert.deepEqual(lines(moved(["Date", name, "Debit", "Credit"])), AS_MOVED, name);
+  assert.deepEqual(lines(csv("Date,Type,Branch,Amount\n01/10/2024,KFC SS2,PETALING JAYA,-12.50\n02/10/2024,GRAB,KLANG,-8.90")), ["2024-10-01 -12.50 KFC SS2", "2024-10-02 -8.90 GRAB"], "but not the place, if the kind says more");
+});
+
+test("names over two lines on a page, and a title or the account close above them", () => {
+  const rows = [
+    [160, [40, "01/10/2024"], [110, "SALARY ACME"], [400, ">3,000.00"], [560, ">4,000.00"]], [175, [40, "02/10/2024"], [110, "KFC SS2"], [480, ">12.50"], [560, ">3,987.50"]], [190, [40, "03/10/2024"], [110, "GRAB"], [480, ">8.90"], [560, ">3,978.60"]]];
+  const names = {
+    "each over two lines": [[120, [40, "Date"], [110, "Transaction"], [360, "Money"], [440, "Money"], [520, "Closing"]], [131, [110, "details"], [360, "in (RM)"], [440, "out (RM)"], [520, "balance (RM)"]]],
+    "some over two lines, half a line apart": [[120, [360, "Money"], [440, "Money"]], [125.5, [40, "Date"], [110, "Details"], [520, "Balance"]], [131, [360, "in"], [440, "out"]]],
+    "the account above": [[110, [40, "Savings Account"], [200, "Account number 123-456789-025"], [520, "MYR"]], [125, [40, "Date"], [110, "Transaction details"], [360, "Deposit"], [440, "Withdrawal"], [520, "Balance"]]],
+    "a title in the middle": [[110, [230, "Penyata Akaun Simpanan"]], [125, [40, "Tarikh / Date"], [110, "Butiran / Details"], [360, "Kredit"], [440, "Debit"], [520, "Baki"]]],
+    "in two languages": [[120, [40, "Date"], [110, "Particulars"], [360, "Deposit"], [440, "Withdrawal"], [520, "Balance"]], [131, [40, "Tarikh"], [110, "Butiran"], [360, "Kredit"], [440, "Debit"], [520, "Baki"]]],
+  };
+  for (const [label, above] of Object.entries(names)) {
+    const read = pdf(page([60, [40, "SOME BANK BERHAD"]], ...above, ...rows));
+    assert.deepEqual([lines(read), read.adds], [AS_MOVED, true], label);
+  }
+});
+
+test("the date is printed once a day, and the opening balance without one", () => {
+  const names = [100, [40, "Date"], [110, "Details"], [400, "Out"], [470, "In"], [540, "Balance"]];
+  const read = pdf(page(names, [115, [110, "Opening balance"], [560, ">1,000.00"]], [130, [40, "01/10/2024"], [110, "KFC SS2"], [420, ">12.50"]], [145, [110, "GRAB"], [420, ">8.90"], [560, ">978.60"]],
+    [160, [40, "02/10/2024"], [110, "SALARY ACME"], [490, ">3,000.00"], [560, ">3,978.60"]], [175, [40, "03/10/2024"], [110, "TNB BILL"], [420, ">60.00"]], [190, [110, "SHELL SS2"], [420, ">40.00"], [560, ">3,878.60"]]));
+  assert.deepEqual([lines(read), read.adds], [["2024-10-01 -12.50 KFC SS2", "2024-10-01 -8.90 GRAB", "2024-10-02 +3000.00 SALARY ACME", "2024-10-03 -60.00 TNB BILL", "2024-10-03 -40.00 SHELL SS2"], true]);
+});
+
+test("the day of the purchase, rather than the one it was booked on", () => {
+  for (const names of ["Post Date,Trans Date", "Posting Date,Trans. Date", "Posting Date,Transaction Date"]) assert.deepEqual(lines(csv(`${names},Description,Amount\n01/11/2024,30/10/2024,KFC,-12.50\n03/11/2024,31/10/2024,GRAB,-8.90`)), ["2024-10-30 -12.50 KFC", "2024-10-31 -8.90 GRAB"], names);
+});
+
+test("dates as six digits, in Chinese without a year, and with 2nd", () => {
+  for (const days of [["011024", "021024"], ["10月1日", "10月2日"], ["1st Oct 2024", "2nd Oct 2024"], ["1 Oct '24", "2 Oct '24"]]) {
+    assert.deepEqual(lines(csv(`Date,Description,Amount\n${days[0]},KFC,-12.50\n${days[1]},GRAB,-8.90`)), ["2024-10-01 -12.50 KFC", "2024-10-02 -8.90 GRAB"], days[0]);
+    assert.deepEqual(lines(pdf(page([100, [40, "Date"], [120, "Description"], [480, "Amount"]], [115, [40, days[0]], [120, "KFC"], [510, ">12.50-"]], [130, [40, days[1]], [120, "GRAB"], [510, ">8.90-"]]))), ["2024-10-01 -12.50 KFC", "2024-10-02 -8.90 GRAB"], days[0]);
+  }
+  assert.equal(readDate("011024"), null, "it may be any number where no name says that it is a date");
+});
+
+test("a web page or an Excel file may have spaces and line breaks around each text", () => {
+  const cells = (row) => row.split(",").map((text) => `\n      ${text}\u00a0\n    `);
+  const read = readStatement({ sheets: [["Date,Description,Debit,Credit,Balance", "01/10/2024,KFC,12.50,,987.50", "02/10/2024,GRAB,8.90,,978.60"].map(cells)] }, { today });
+  assert.deepEqual([lines(read), read.adds], [["2024-10-01 -12.50 KFC", "2024-10-02 -8.90 GRAB"], true]);
+});
+
+test("the note is without what all payments start with, but a fee stays what it is", () => {
+  const notes = { "DuitNow QR POS Payment, KFC SS2": "KFC SS2", "SALE DEBIT GRAB KUALA LUMPUR MY": "GRAB", "DEBIT CARD ANNUAL FEE": "DEBIT CARD ANNUAL FEE", "DEBIT ADVICE ATM INTERBANK FEE": "DEBIT ADVICE ATM INTERBANK FEE" };
+  for (const [said, note] of Object.entries(notes)) assert.equal(csv(`Date,Description,Amount\n01/10/2024,"${said}",-1.00`).rows[0].text, note);
+});
+
+// ── A card's statement, or not ──────────────────────────────────────────────
+
+const SAVINGS = [
+  [120, [40, "Date"], [110, "Details"], [400, "Debit"], [470, "Credit"], [540, "Balance"]], [135, [40, "01/10/2024"], [110, "KFC SS2"], [420, ">12.50"], [560, ">987.50"]],
+  [150, [40, "02/10/2024"], [110, "SALARY ACME"], [490, ">3,000.00"], [560, ">3,987.50"]], [165, [40, "03/10/2024"], [110, "GRAB"], [420, ">8.90"], [560, ">3,978.60"]]];
+
+test("an advert for a credit card on the statement of a savings account", () => {
+  for (const advert of ["Apply for a credit card today!", "Pay your credit card bill online. Credit limit up to RM50,000", "申请信用卡"]) {
+    const read = pdf(page([60, [40, "SOME BANK BERHAD"], [300, "SAVINGS ACCOUNT"]], [75, [40, advert]], ...SAVINGS));
+    assert.deepEqual([lines(read), read.adds, read.closing?.amount], [["2024-10-01 -12.50 KFC SS2", "2024-10-02 +3000.00 SALARY ACME", "2024-10-03 -8.90 GRAB"], true, 3978.6], advert);
+  }
+});
+
+test("a card's own file whose signs are right stays as it is", () => {
+  const head = "Credit Card Transactions\nCard Number,4567 XXXX XXXX 9012\n\nDate,Description,Amount\n";
+  assert.deepEqual(lines(csv(`${head}01/10/2024,KFC,-12.50\n02/10/2024,ATOME PAYMENT KL,-45.00\n03/10/2024,PAYMENT - THANK YOU,500.00`)), ["2024-10-01 -12.50 KFC", "2024-10-02 -45.00 ATOME PAYMENT KL", "2024-10-03 +500.00 PAYMENT - THANK YOU"]);
+  assert.deepEqual(lines(csv(`${head}01/10/2024,KFC,-12.50\n03/10/2024,PAYMENT - THANK YOU,500.00`)), ["2024-10-01 -12.50 KFC", "2024-10-03 +500.00 PAYMENT - THANK YOU"]);
+  assert.deepEqual(lines(csv(`${head}01/10/2024,KFC,12.50\n02/10/2024,LATE PAYMENT CHARGES,10.00\n03/10/2024,PAYMENT - THANK YOU,-500.00`)), ["2024-10-01 -12.50 KFC", "2024-10-02 -10.00 LATE PAYMENT CHARGES", "2024-10-03 +500.00 PAYMENT - THANK YOU"], "turned round, where all are the other way");
+});
+
+test("a month in which nothing was paid to the card: the late fee is no payment", () => {
+  for (const fee of ["LATE PAYMENT CHARGES", "CAJ BAYARAN LEWAT", "0% INSTALMENT PAYMENT PLAN 02/06", "ATOME PAYMENT KL"]) {
+    const read = pdf(page([60, [40, "CREDIT CARD STATEMENT"]], [75, [40, "Minimum Payment"], [200, "50.00"]], [120, [40, "Trans Date"], [120, "Description"], [480, "Amount (RM)"]], [135, [40, "01/10/2024"], [120, "KFC SS2"], [530, ">12.50"]], [150, [40, "02/10/2024"], [120, fee], [530, ">10.00"]]));
+    assert.deepEqual(read.rows.map((r) => r.type), ["expense", "expense"], fee);
+  }
+});
+
+test("Maybank's transfers from the account went out of it", () => {
+  assert.deepEqual(lines(csv("Date,Description,Amount\n01/10/2024,TRANSFER FR A/C ALI,50.00\n02/10/2024,REFUND SHOPEE,5.00")).map((line) => line.slice(11, 12)), ["-", "+"]);
+});
+
+test("a box about points or rebates below the transactions of a card", () => {
+  const card = [[60, [40, "CREDIT CARD STATEMENT"]], [120, [40, "TRX DATE"], [110, "POST DATE"], [190, "DESCRIPTION"], [480, "AMOUNT (RM)"]], [135, [40, "01 OCT"], [110, "02 OCT"], [190, "KFC SS2"], [535, ">12.50"]], [150, [40, "03 OCT"], [110, "04 OCT"], [190, "PAYMENT - THANK YOU"], [535, ">500.00CR"]]];
+  const sums = [[180, [190, "STATEMENT BALANCE"], [535, ">124.15"]]];
+  const box = [[230, [40, "CASH REBATE SUMMARY"]], [245, [40, "Opening Balance"], [190, "Earned"], [310, "Redeemed"], [430, "Closing Balance"]], [260, [70, "12.30"], [195, "2.10"], [315, "0.00"], [460, "14.40"]]];
+  for (const rest of [box, [...sums, ...box]]) {
+    const read = pdf(page(...card, ...rest));
+    assert.deepEqual([lines(read), read.adds], [["2024-10-01 -12.50 KFC SS2", "2024-10-03 +500.00 PAYMENT - THANK YOU"], null]);
+  }
+});
+
 test("what a file is, by how it starts and not by its name", () => {
   const all = { "%PDF-1.7\n": "pdf", "\n\n%PDF-1.4": "pdf", "PK\x03\x04\x14": "excel", "\xd0\xcf\x11\xe0\xa1": "old-excel", "\xff\xd8\xff\xe0": "picture", "\x89PNG\r\n": "picture", "\0\0\0\x18ftypheic": "picture", "<html><table>": "page", "  <!DOCTYPE html>": "page", "Date,Amount\n": "text", "": "text",
     '<?xml version="1.0"?>\n<?mso-application progid="Excel.Sheet"?>\n<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet">': "excel-xml", "Workbook,Date\n": "text" };

@@ -172,6 +172,11 @@ relaunch("the server gave the phone up: it gets another address", { mine: { chec
   check("which isn't looked at again today", (await kept(page)).checkedAt === Date.parse("2026-10-31T02:00:00Z"), JSON.stringify(await kept(page)));
 });
 
+relaunch("the server couldn't reach it any more: what it was told isn't lost with the address", { mine: { checkedAt: YESTERDAY - 1 }, docs: [[DEVICE[0], { ...DEVICE[1], endpoint: "" }]] }, async (page, check) => {
+  const { dev1 } = await docs(page, "devices/");
+  check("another address, all else as it was", dev1.endpoint.endsWith("/s2") && dev1.told === "abc!" && dev1.since === "2026-10-20", JSON.stringify(dev1));
+});
+
 // On an iPhone the app is rarely started anew: it comes back from the background.
 /** The app comes back `hours` later. */
 async function comeBack(page, hours) {
