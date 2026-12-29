@@ -94,7 +94,7 @@ Vercel calls `api/remind.mjs` once a day (`crons` in `vercel.json`: some time be
 - A phone hears of everything twice: as early as was picked in the app's settings, and on the day. What it has heard of is kept with it (`told`), so what it missed, because the job didn't run or the push service refused, is made up for the next time, up to a week later. A subscription is reminded of every month or year, whether it is recorded as paid or not.
 - A request that fails for a reason that passes is made again, up to three times. If the job can't be done at all, the next call may try again; otherwise it runs once a day (UTC).
 - `api/push.mjs` tells the app the key by which phones know this server, and sends the message that shows up when reminders are switched on. If something is missing for them (the variable below, the role, or the service account belongs to another project), the app's settings say what.
-- A phone that can't be reached any more is deleted from the list. If only its address has changed, the app registers it again when it is opened or comes back to the screen. Signing out gives the address up.
+- A phone that can't be reached any more is deleted from the list after eight days. If only its address has changed, the app registers it again when it is opened or comes back to the screen, and the phone hears nothing twice. Signing out gives the address up.
 - One account is reminded on the ten phones it used last, and of up to 20 books of others. Nothing that somebody stores in their book or their list of phones keeps the others from their reminders.
 
 One-time setup:
