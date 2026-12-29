@@ -187,7 +187,7 @@ function takeDates(cells, columns, short) {
     let { words } = cells[c];
     while (words.length && found.length < 2) {
       const said = words.map((word) => word.text).join(" ");
-      const date = readDate(said, { short });
+      const date = readDate(said, { short, packed: near.length > 0 });
       const taken = date && said.slice(0, date.length).trim().split(" ").length;
       const place = date && { x1: words[0].x1, x2: words[taken - 1].x2 };
       const more = date && said.slice(date.length).split(" ")[0]; // 20261005CIBBMYKL010 is no date

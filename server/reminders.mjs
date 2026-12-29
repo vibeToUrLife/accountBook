@@ -10,6 +10,7 @@ const MOST = 6; // of them in one message
 const MOST_BOOKS = 20; // that one account hears about
 const MOST_PHONES = 10; // that one account is told on
 const MOST_DUE = 100; // that a phone can keep in mind
+const KEPT = 8; // days for which a phone that is out of reach is kept in mind: it may come back with another address
 
 const addDays = (dateISO, days) => new Date(Date.parse(dateISO) + days * DAY).toISOString().slice(0, 10);
 const daysBetween = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
@@ -136,7 +137,8 @@ export function reminder(items, { lang, today, book }) {
  * there are and what became of the messages.
  */
 export async function remindAll({ db, send, now = Date.now(), report = console.error }) {
-  const phones = await db.list("devices", ["uid", "endpoint", "p256dh", "auth", "lang", "zone", "days", "since", "told"]);
+  const known = await db.list("devices", ["uid", "endpoint", "p256dh", "auth", "lang", "zone", "days", "since", "told"]);
+  const phones = known.filter(({ endpoint }) => endpoint);
   const result = { phones: phones.length, sent: 0, gone: 0, failed: 0 };
   const isId = (id) => typeof id === "string" && id !== "" && !id.includes("/");
   const ofAccount = {};
@@ -199,11 +201,14 @@ export async function remindAll({ db, send, now = Date.now(), report = console.e
       await db.set(`devices/${phone.id}`, { told: marks.join(" ") }, { exists: true });
     } else if (outcome === "gone") {
       result.gone++;
-      await db.remove(`devices/${phone.id}`, { updateTime: phone.updateTime }); // unless it has just registered anew
+      await db.set(`devices/${phone.id}`, { endpoint: "" }, { updateTime: phone.updateTime }); // unless it has just registered anew
     } else {
       throw new Error(outcome);
     }
   }
+
+  const lost = known.filter(({ endpoint, updateTime }) => !endpoint && now - Date.parse(updateTime) > KEPT * DAY);
+  await Promise.all(lost.map(({ id, updateTime }) => db.remove(`devices/${id}`, { updateTime }).catch(failed)));
 
   // Several at a time; one that fails doesn't keep the others from their reminders.
   const next = waiting.values();

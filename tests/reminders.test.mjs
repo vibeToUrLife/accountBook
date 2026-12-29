@@ -109,9 +109,19 @@ test("what a phone missed is made up for, also if it has never heard anything", 
 test("a phone that registers again after its address died hears what it missed", async () => {
   const docs = { "devices/d": phone({ since: "2026-10-01" }), "users/a/debts/x": debt("Ali", 5, today) };
   assert.deepEqual((await run(docs, { outcome: () => "gone" })).result, { phones: 1, sent: 0, gone: 1, failed: 0 });
-  assert.equal(docs["devices/d"], undefined);
-  docs["devices/d"] = phone({ since: "2026-10-01", endpoint: "https://web.push.apple.com/2" }); // later that day
+  assert.equal(docs["devices/d"].endpoint, "");
+  docs["devices/d"].endpoint = "https://web.push.apple.com/2"; // later that day
   assert.deepEqual(await over([3, 4], docs), { 3: "昨天到期|还 Ali 5.00" });
+});
+
+test("and nothing that it has heard before", async () => {
+  const docs = { "devices/d": phone({ since: "2026-10-01" }), "users/a/subscriptions/s": sub("Netflix", 55, today), "users/a/debts/x": debt("Ali", 5, "2026-11-05") };
+  const outcome = ({ endpoint }) => (endpoint.endsWith("/1") && docs.day === 4 ? "gone" : "sent");
+  const before = (day) => {
+    docs.day = day;
+    if (day === 6) docs["devices/d"].endpoint = "https://web.push.apple.com/2";
+  };
+  assert.deepEqual(await over([2, 3, 4, 5, 6, 7], docs, { before, outcome }), { 2: "今天到期|Netflix 55.00", 6: "昨天到期|还 Ali 5.00" });
 });
 
 test("a phone that registers while its old address turns out to be dead stays", async () => {
@@ -223,9 +233,14 @@ test("a phone that is gone is forgotten; one that couldn't be reached hears of i
   assert.deepEqual(first.result, { phones: 3, sent: 1, gone: 1, failed: 1 });
   assert.deepEqual(first.sent, [["fine", "Due today", "Netflix 55.00"]]);
   assert.deepEqual(first.reports, ["Reminder not sent: 503 later"]);
-  assert.equal(docs["devices/gone"], undefined);
   assert.equal(docs["devices/off"].told, undefined);
-  assert.deepEqual((await run(docs, { now: noon + 86400000 })).sent, [["off", "昨天到期", "Netflix 55.00"]]);
+  const { sent, result } = await run(docs, { now: noon + 86400000 });
+  assert.deepEqual([sent, result.phones], [[["off", "昨天到期", "Netflix 55.00"]], 2]);
+  docs["devices/gone"].updateTime = new Date(noon).toISOString(); // it has no address since then
+  await run(docs, { now: noon + 7 * 86400000 });
+  assert.equal(docs["devices/gone"].endpoint, "", "for a week it may come back");
+  await run(docs, { now: noon + 9 * 86400000 });
+  assert.deepEqual(Object.keys(docs).filter((path) => path.startsWith("devices/")), ["devices/off", "devices/fine"]);
 });
 
 test("a shared book: everybody in it is told, besides what is due in their own; nobody who was taken out", async () => {

@@ -132,10 +132,24 @@ function namesAt(rows, i) {
   return more > 0 || (!more && grew) ? both : null;
 }
 
+const NO_TEXT = /branch|cawangan|channel|saluran|location|country|negara|code|\bkod\b|\bid\b/i;
+/** Where no name tells which column says what it was for: the one with the most to say in the `rows`. */
+function findText(columns, rows) {
+  const says = ({ x1 }) => {
+    const said = rows.map((cells) => cells[x1] ?? "").filter((cell) => /\p{L}{2}/u.test(cell) && !readDate(cell));
+    return said.length * 2 < rows.length ? 0 : new Set(said).size;
+  };
+  if (columns.some(({ role }) => ["text", "payer", "payee"].includes(role))) return;
+  const kind = Math.max(0, ...columns.filter(({ role }) => role === "kind").map(says));
+  const rest = columns.filter(({ role, text }) => (!role || role === "ref") && !NO_TEXT.test(text)).map((column) => ({ column, n: says(column) - (column.role ? 0.5 : 0) }));
+  const best = rest.reduce((a, b) => (!a || b.n > a.n ? b : a), null);
+  if (best?.n > kind) best.column.role = "text";
+}
+
 /** A row as finish() in js/statement.js takes it, or null when it is no transaction. */
 function asStep(cells, columns, table) {
   const all = (role) => columns.filter((c) => c.role === role).map((c) => cells[c.x1]).filter(Boolean);
-  const dates = columns.filter((c) => c.role === "date").sort((a, b) => b.rank - a.rank).map((c) => readDate(cells[c.x1] ?? "")).filter(Boolean);
+  const dates = columns.filter((c) => c.role === "date").sort((a, b) => b.rank - a.rank).map((c) => readDate(cells[c.x1] ?? "", { packed: true })).filter(Boolean);
   const step = { date: dates[0] ?? null, table, side: all("side")[0] ?? "", status: all("status").join(" "), kind: all("kind").join(" "), category: all("category")[0] ?? "", text: [...new Set(all("text"))].join(" ") };
   for (const role of ["out", "in", "amount", "balance", "source"]) {
     const read = all(role).map(readAmount).find(Boolean);
@@ -171,7 +185,8 @@ export function stepsOfRows(sheets) {
   let mentioned = 0; // a card, in a sheet without names
   const above = [];
   const names = [];
-  for (const rows of sheets) {
+  for (const sheet of sheets) {
+    const rows = sheet.map((cells) => cells.map(clean)); // a web page may have spaces and line breaks around each text
     let columns = null;
     let start = 0;
     const from = above.length;
@@ -180,6 +195,7 @@ export function stepsOfRows(sheets) {
       if (named) {
         ({ columns } = named);
         if (columns.length) {
+          findText(columns, rows.slice(i + named.height, i + named.height + 60));
           above.push(rows.slice(start, i));
           names.push(rows.slice(i, i + named.height));
           start = i + named.height;

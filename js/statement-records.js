@@ -3,6 +3,7 @@
 import { addDays, dateFromISO, dateObjToISO, daysBetween, searchable } from "../utils.js?v=14";
 import { HAN, categoryAbout, categoryOfGroup, knownWords, mainWord } from "./assistant-words.js?v=3";
 import { asSearched, walletsIn } from "./assistant-wallets.js?v=1";
+import { cardIn } from "./statement-ways.js?v=1";
 import { likelyEnds } from "./wallets.js?v=1";
 
 const cents = (amount) => Math.round(amount * 100);
@@ -106,7 +107,10 @@ export function alreadyThere(rows, { keys, transactions, transfers, wallets, wal
     const isIt = key ? days < 2 && !elsewhere(one) && (here(one) || named)
       : elsewhere(one) ? !days && (named || odd || like)
         : named || !days || (odd ? within || days < 3 : within && like !== false && days <= (here(one) ? DAYS_HERE : DAYS_ANYWHERE));
-    return isIt ? [{ i, one, off: days * 4 + (elsewhere(one) ? 20 : here(one) ? 0 : 1) + (named ? 0 : 1) }] : [];
+    // Of several rows, the one that seems to be the same: petrol for 50.00 isn't what went to the
+    // e-wallet, unless there is no other of that amount.
+    const other = named ? 0 : like ? 0.3 : like == null ? 1 : is.transfer || guess.startsWith("w:") ? 18 : 6;
+    return isIt ? [{ i, one, off: days * 4 + (elsewhere(one) ? 20 : here(one) ? 0 : 1) + other }] : [];
   })));
   for (const { i, one } of pairs.sort((a, b) => a.off - b.off)) if (!found.has(i) && !taken.has(one.item)) take(i, one);
   return found;
@@ -241,12 +245,27 @@ export function otherWallet({ said, type }, { walletId, wallets, transfers }) {
   return CASH_IN.test(text) ? only("cash") : null;
 }
 
-/** The wallet a statement is most likely of: one that it names, else one of its kind, else the one used `last`. */
-export function walletOfStatement({ head }, { wallets, last }) {
+const OF_BANK = /savings|simpanan|\bsaver\b|current account|akaun semasa|储蓄|活期/;
+const OF_EWALLET = /e-?wallet|电子钱包/;
+
+/**
+ * The wallet a statement is most likely of, by what stands above its transactions: one that it
+ * names, else one of its kind, else the one used `last`. "" when it seems to be none of them. If
+ * there are more accounts in a file, only a name tells the `others` apart.
+ */
+export function walletOfStatement({ head, others = false }, { wallets: all, last }) {
   const text = searchable(head);
-  const [named] = namedIn(text, wallets);
-  if (named?.level === 3) return named.id;
-  const kind = /credit card|kad kredit|信用卡/.test(text) ? "card" : /e-?wallet|电子钱包/.test(text) ? "ewallet" : null;
-  const ofKind = kind && wallets.find((w) => w.kind === kind);
-  return ofKind?.id ?? (named?.level === 2 ? named.id : null) ?? wallets.find((w) => w.id === last)?.id ?? wallets.find((w) => w.kind === "bank")?.id ?? wallets[0]?.id ?? "";
+  const wallets = all.filter((w) => w.kind !== "cash"); // nobody writes a statement of that
+  const named = (list) => (list.length ? namedIn(text, list)[0] : null) ?? null;
+  const oneOf = (list) => (others ? null : list.find((w) => w.id === last) ?? list[0]);
+  const card = cardIn(head);
+  const kind = card ? "card" : OF_BANK.test(text) ? "bank" : OF_EWALLET.test(text) ? "ewallet" : null;
+  const ofKind = wallets.filter((w) => w.kind === kind);
+  // That of a card names its bank, whose wallet is another one.
+  if (card === 2) return named(ofKind)?.id ?? oneOf(ofKind)?.id ?? "";
+  const best = named(wallets);
+  if (best?.level === 3) return best.id;
+  const known = named(ofKind) ?? oneOf(ofKind) ?? best;
+  if (known || others) return known?.id ?? "";
+  return (all.find((w) => w.id === last) ?? wallets.find((w) => w.kind === "bank") ?? wallets[0])?.id ?? "";
 }

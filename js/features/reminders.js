@@ -179,7 +179,7 @@ export function createReminders(ctx) {
   /**
    * At launch, and when the app comes back: on an iPhone it is rarely started anew. The
    * browser can give a phone another address without a word, and once reminders have gone out
-   * it is time to see whether the server still has this phone: it forgets one it can't reach.
+   * it is time to see whether the server still has this address: it drops one it can't reach.
    */
   async function look() {
     lookedAt = Date.now();
@@ -192,7 +192,7 @@ export function createReminders(ctx) {
 
   async function checkIn() {
     const due = mine.checkedAt < lastRun();
-    await register(due && !(await getDocFromServer(device())).exists());
+    await register(due && !(await getDocFromServer(device())).data()?.endpoint);
     if (due) keep({ checkedAt: Date.now() });
   }
 

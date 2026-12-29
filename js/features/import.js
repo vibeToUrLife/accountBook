@@ -153,7 +153,7 @@ export function createImport(ctx, { newCategory }) {
       parts.push({
         n,
         rows: rowsOf(n).map((row) => ({ ...row, pick: "", by: "", on: true, ticked: false })),
-        walletId: n === main ? wanted : walletOfStatement({ head: `${found.heads[n]} ${file.name}` }, { wallets: free, last: readSetting(LAST_WALLET_KEY) }),
+        walletId: n === main ? wanted : walletOfStatement({ head: `${found.heads[n]} ${file.name}`, others: !!main || parts.length > 0 }, { wallets: free, last: readSetting(LAST_WALLET_KEY) }),
       });
     }
     show(parts[0]);
