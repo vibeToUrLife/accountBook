@@ -28,6 +28,7 @@ export function createBudgets(ctx, { recordList }) {
   const form = { window: byId("categoryModal"), form: byId("categoryForm"), name: byId("categoryName"), budget: byId("categoryBudget"), period: byId("categoryPeriod"), hint: byId("categoryBudgetHint"), remove: byId("deleteCategoryBtn") };
   const open = { window: byId("budgetRecordsModal"), search: byId("budgetRecordsSearch"), date: byId("budgetRecordsDateFilter"), list: recordList(byId("budgetRecordsList"), { alike: true }) };
   let editing = null; // the id of the category in the form; null for a new one
+  let asOpened = null; // what the form said then: { name, budget, period }
   let onAdded = null; // told the id of the category the form adds
   let openId = ""; // the category whose records are shown
 
@@ -263,6 +264,7 @@ export function createBudgets(ctx, { recordList }) {
       form.name.value = category.name || "";
       form.period.value = category.budgetPeriod || "month";
       fillAmount(category);
+      asOpened = { name: form.name.value, budget: form.budget.value, period: form.period.value };
     }
     form.remove.hidden = !category;
     setText(byId("categoryModalTitle"), () => (editing ? t("Edit category") : t("Add category")));
@@ -307,11 +309,15 @@ export function createBudgets(ctx, { recordList }) {
       return closeForm();
     }
 
-    const patch = { name, budget, budgetPeriod, updatedAt: serverTimestamp() };
+    // Only what was changed: the other may have been changed on another phone meanwhile.
+    const patch = {};
+    if (name !== normalizeText(asOpened.name)) patch.name = name;
+    const newBudget = budgetPeriod !== asOpened.period || budget !== roundMoney(asOpened.budget);
+    if (newBudget) Object.assign(patch, { budget, budgetPeriod });
     // Store the amount as this month's entry: other months keep theirs, and later months
     // without their own entry carry this one forward (see amountFor). The base `budget` only
     // changes when the category wasn't monthly before, so earlier months stay as they were.
-    if (budgetPeriod === "month") {
+    if (newBudget && budgetPeriod === "month") {
       patch[`monthlyBudgets.${month}`] = budget;
       const before = ctx.categories.find((c) => c.id === editing);
       if (before && (before.budgetPeriod || "month") === "month") {
@@ -325,7 +331,7 @@ export function createBudgets(ctx, { recordList }) {
       }
     }
     // An update, unlike a set, can't bring back a category deleted on another device.
-    saveInBackground(updateDoc(doc(categories, editing), patch));
+    if (Object.keys(patch).length) saveInBackground(updateDoc(doc(categories, editing), { ...patch, updatedAt: serverTimestamp() }));
     closeForm();
   }
 
@@ -354,7 +360,10 @@ export function createBudgets(ctx, { recordList }) {
     const category = ctx.categories.find((c) => c.id === editing);
     const untouched = category && form.period.value === "month" && form.budget.value === String(amountFor(category, chosenDate()));
     return () => {
-      if (untouched) fillAmount(category);
+      if (untouched) {
+        fillAmount(category);
+        asOpened.budget = form.budget.value;
+      }
       renderHint();
     };
   }

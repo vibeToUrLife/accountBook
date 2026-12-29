@@ -540,6 +540,15 @@ app("subscriptions and debts: every tap can be taken back", {
   check("and can be undone, in its old place", (await debt())?.createdAt?.seconds === Date.parse("2026-01-01T00:00:00Z") / 1000);
 });
 
+app("a life goal changed on two phones keeps both changes", { seed: [RM, [U + "targets/g1", { text: "See Japan", age: 40, done: false, createdAt: ts("2026-01-01T00:00:00Z") }]] }, async (page, check) => {
+  const goal = async () => { const { text, age, done } = (await stored(page, "targets")).g1; return `${text} ${age} ${done}`; };
+  await view(page, "targets"); await page.click('[data-action="edit-target"]'); await page.fill("[data-edit-age]", "45");
+  await otherDevice(page, "targets/g1", { text: "See Hokkaido", done: true }); await settle(page, 200);
+  await page.press("[data-edit-age]", "Enter"); await settle(page, 200);
+  check("theirs and ours", (await goal()) === "See Hokkaido 45 true", await goal());
+  check("on the screen, too", /See Hokkaido/.test(await page.textContent("#targetsContainer")), await page.textContent("#targetsContainer"));
+});
+
 app("categories: a form saved offline closes; one still in use says so when deleted; one deleted elsewhere stays deleted", {
   seed: [RM, cat("c1", "Bills", { budget: 100, monthlyBudgets: { "2026-08": 80, "2026-10": 100 } }), cat("c2", "Fun"), tx("t1", "c1", 5, "expense", "2026-10-05", { categoryName: "Bills" }),
     [U + "subscriptions/s1", { name: "Netflix", categoryId: "c1", categoryName: "Bills", amount: 55, cycle: "month", nextRenewal: "2026-11-20", status: "active", createdAt: ts("2026-01-01T00:00:00Z") }]],
@@ -558,6 +567,13 @@ app("categories: a form saved offline closes; one still in use says so when dele
   check("and is renamed", (await stored(page, "categories")).c2.name === "Leisure");
   await page.click("#closeBudgetRecordsModal");
   await goOnline(page); await settle(page, 200);
+  await edit("c1"); await page.fill("#categoryBudget", "130"); await otherDevice(page, "categories/c1", { name: "Rent" }); await page.click("#categorySubmitBtn"); await settle(page, 200);
+  check("renamed elsewhere while the amount is changed", (await stored(page, "categories")).c1.name === "Rent");
+  await page.click("#closeBudgetRecordsModal");
+  await edit("c1"); await page.fill("#categoryName", "Monthly bills"); await otherDevice(page, "categories/c1", { monthlyBudgets: { "2026-10": 140 } }); await page.click("#categorySubmitBtn"); await settle(page, 200);
+  const both = (await stored(page, "categories")).c1;
+  check("only what was changed is saved: a name and an amount from two phones are both kept", both.name === "Monthly bills" && both.monthlyBudgets["2026-10"] === 140, JSON.stringify(both));
+  await page.click("#closeBudgetRecordsModal");
   await edit("c2"); await otherDevice(page, "categories/c2", null); await settle(page, 200);
   check("deleted elsewhere while being edited: the form closes, and the window below it", !(await shown(page, "#categoryModal")) && !(await shown(page, "#budgetRecordsModal")));
   await addForm(page, "budget");
