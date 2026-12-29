@@ -166,8 +166,11 @@ export function createImport(ctx, { newCategory }) {
     draw({ anew: true });
   }
 
-  /** Finds what is there already, and what the others are, except where the user said it. */
-  function guess() {
+  /**
+   * Finds what is there already, and what the others are, except where the user said it. `again`:
+   * nor where it says something already, which the user may have looked at.
+   */
+  function guess({ again = false } = {}) {
     const { rows, walletId } = part;
     const { transactions, categories, wallets, transfers } = ctx;
     seen = { transactions, categories, wallets, transfers };
@@ -186,7 +189,7 @@ export function createImport(ctx, { newCategory }) {
       row.key = keys[i];
       row.there = there.get(i) ?? (within.has(i) ? {} : null);
       if (!row.ticked) row.on = !row.there;
-      if (!row.by || !isThere(row.pick)) Object.assign(row, { by: "", pick: guessOf(row) });
+      if (!isThere(row.pick) || (!row.by && !again)) Object.assign(row, { by: "", pick: guessOf(row) });
       // A row stays where it is listed when it gets its category.
       if (row.there) row.group = "there";
       else if (!row.group || row.group === "there") row.group = row.pick ? "ready" : "open";
@@ -198,7 +201,7 @@ export function createImport(ctx, { newCategory }) {
     if (!found || (part && HERE.every((list) => seen[list] === ctx[list]))) return;
     if (!part) return start(); // it was waiting for the lists
     for (const one of parts) if (one.walletId && !walletOf(one.walletId)) one.walletId = "";
-    guess();
+    guess({ again: true });
     draw();
   }
 

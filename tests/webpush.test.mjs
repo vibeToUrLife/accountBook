@@ -51,6 +51,8 @@ test("the keys come from the secret: always the same ones, and others from anoth
   assert.notEqual(one.publicKey, other.publicKey);
   assert.equal(bytes(one.publicKey).length, 65);
   assert.equal(bytes(one.publicKey)[0], 4);
+  // If they were others from one version to the next, no phone would hear anything until its app is opened.
+  assert.equal(vapidKeys("a secret").publicKey, "BHvJp-_HnrrgUDEc3hOQqhLlaBbBp_FtMrdRjjw6qwlzFdp0loj3bsQf3NupdR3IaRuVaQgvIMxQ_UnfvRArr9A");
 });
 
 test("the header says who sends, to whom and until when, signed with the key the phone knows", () => {

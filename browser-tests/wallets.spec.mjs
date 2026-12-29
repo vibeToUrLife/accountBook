@@ -87,6 +87,23 @@ app("a record goes to the wallet picked, and the next one like it goes there by 
   check("nothing about it in the draft", !(await page.evaluate(() => JSON.stringify(localStorage))).includes("walletId"));
 });
 
+app("the wallet suggested doesn't change by itself while a record is typed", { seed: [RM, FOOD, PETROL, ...WALLETS, tx("kopi", 4, "2026-10-29", "tng"), tx("fill", 60, "2026-10-28", "visa", { categoryId: "petrol", categoryName: "Petrol" })], init: `window.__HELD = ["${U}transactions"];` }, async (page, check) => {
+  const wallet = () => picked(page, "#txWallet"), elsewhere = (id, walletId, minute) => page.evaluate((x) => window.__otherDevice(...x), tx(id, 9, "2026-10-31", walletId, { createdAt: ts(`2026-10-31T01:0${minute}:00Z`) }));
+  await pick(page, "#txCategory", "food"); await page.fill("#txAmount", "5.00");
+  await page.evaluate(() => window.__arrive()); await settle(page, 200);
+  check("typed before the records were there: then the one that was used last for it", (await wallet()) === "tng", await wallet());
+  await elsewhere("theirs", "bank", 1); await settle(page, 200);
+  check("somebody else adds one like it from another wallet", (await wallet()) === "tng", await wallet());
+  await page.click("#txSubmitBtn"); await settle(page, 300);
+  const added = Object.values(await docs(page, U + "transactions/")).find((x) => x.amount === 5);
+  check("it goes where it said", added.walletId === "tng", JSON.stringify(added));
+
+  await pick(page, "#txCategory", "petrol");
+  check("another category, another wallet", (await wallet()) === "visa", await wallet());
+  await page.click('#txWallet label:has([value="visa"])'); await pick(page, "#txCategory", "food");
+  check("one that was tapped stays, also if it was the one suggested", (await wallet()) === "visa", await wallet());
+});
+
 app("the edit form changes the wallet only when asked to", { seed: [RM, FOOD, ...WALLETS, tx("old", 5, "2026-10-30"), tx("gone", 6, "2026-10-30", "deleted"), tx("kopi", 7, "2026-10-30", "tng")] }, async (page, check) => {
   const change = async (id, wallet) => {
     await view(page, "records"); await openRecord(page, id);

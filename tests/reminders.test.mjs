@@ -79,6 +79,16 @@ test("only on the day, if that was picked", async () => {
   assert.deepEqual(await over([2, 3, 4], docs), { 3: "今天到期|Netflix 55.00" });
 });
 
+test("phones that want other days, or are in another place, hear only what is in theirs", async () => {
+  const due = Object.fromEntries(["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-05"].map((day, i) => [`users/a/subscriptions/${i}`, sub(day.slice(8), 1, day)]));
+  const phones = [["ahead", { days: 3 }], ["onTheDay", { days: 0, since: today }], ["behind", { days: 1, since: "2026-11-01", zone: "America/Los_Angeles" }]].map(([id, wants]) => [`devices/${id}`, phone(wants)]);
+  const wanted = { ahead: "昨天：01 RM1.00\n今天：02 RM1.00\n明天：03 RM1.00\n3 天后（11月5日）：05 RM1.00", onTheDay: "02 RM1.00", behind: "今天：01 RM1.00\n明天：02 RM1.00" };
+  for (const inOrder of [phones, phones.toReversed()]) {
+    const { sent } = await run({ ...due, "users/a/settings/preferences": { currencySymbol: "RM" }, ...Object.fromEntries(inOrder) });
+    assert.deepEqual(Object.fromEntries(sent.map(([id, , body]) => [id, body])), wanted);
+  }
+});
+
 test("what is added when others were said already is said in advance, too", async () => {
   const docs = { "devices/d": phone({ days: 3 }), "users/a/debts/x": debt("Ali", 1, "2026-11-04") };
   const before = (day, docs) => { if (day === 3) docs["users/a/debts/y"] = debt("Mei", 2, "2026-11-05"); };
@@ -192,8 +202,9 @@ test("a message stays short, whatever the names are", () => {
   assert.equal(body.split("\n").length, 7);
   assert.match(body, /^\? RM12\.35\n1长+ RM12\.35\n/);
   assert.match(body, /还有 3 笔$/);
+  assert.doesNotMatch(reminder(items.slice(0, 6), { lang: "zh", today }).body, /还有/, "with six, none is left out");
   assert.ok(Buffer.byteLength(JSON.stringify(reminder(items, { lang: "zh", today, book: "x".repeat(128) }))) < 2000);
-  assert.equal(hello("zh").title, "提醒已打开");
+  assert.deepEqual([hello("zh").title, hello("zh").lang, hello("en").lang], ["提醒已打开", "zh-CN", "en"]);
   assert.notEqual(hello("zh").tag, reminder(items, { lang: "zh", today }).tag, "a test doesn't take the place of a reminder");
   for (const lang of ["xx", "constructor", "__proto__", undefined, {}, 5]) assert.equal(hello(lang).title, "Reminders are on");
   const smiles = reminder(inBook("RM", dueIn({ subscriptions: [sub(`a${"😀".repeat(60)}`, 1, today)], debts: [] }, TODAY)), { lang: "en", today });

@@ -375,7 +375,7 @@ const txCategory = createCategoryPicker(ctx, els.txCategory, {
   }),
 });
 const editTxCategory = createCategoryPicker(ctx, els.editTxCategory);
-const walletRow = (id, category) => walletsPage.createPicker(document.getElementById(id), () => category && walletsPage.likely(category.value));
+const walletRow = (id, category) => walletsPage.createPicker(document.getElementById(id), category);
 const txWallet = walletRow("txWalletRow", els.txCategory);
 const editTxWallet = walletRow("editTxWalletRow");
 const recurringWallet = walletRow("recurringWalletRow", document.getElementById("recurringCategory"));
