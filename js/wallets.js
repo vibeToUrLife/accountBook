@@ -4,7 +4,7 @@
 // on its records and the transfers in and out of it count. What is dated earlier was in that
 // amount already, so adding or changing it later moves nothing. So was what there was already
 // of that day: `counted` has the ids.
-import { roundMoney } from "../utils.js?v=14";
+import { addDays, dateFromISO, dateObjToISO, roundMoney } from "../utils.js?v=14";
 
 export const KINDS = ["cash", "bank", "card", "ewallet"];
 
@@ -27,10 +27,12 @@ export function balancesOf(wallets, { transactions, transfers, today }) {
 /**
  * What a wallet starts with when there is `opening` in it on `since`: with all there is of that
  * day, whatever wallet it is in. Then today's lunch can still be put into a new wallet: the
- * user counted the money after it.
+ * user counted the money after it. And with what there is of the week before, in case its date
+ * turns out to be wrong and is corrected to that day.
  */
 export function startingWith(opening, { transactions, transfers, today: since }) {
-  return { opening, since, counted: [...transactions, ...transfers].filter((x) => x.dateISO === since).map((x) => x.id) };
+  const from = dateObjToISO(addDays(dateFromISO(since), -7));
+  return { opening, since, counted: [...transactions, ...transfers].filter((x) => x.dateISO >= from && x.dateISO <= since).map((x) => x.id) };
 }
 
 /** All wallets together: { total, have, owed }. `owed`: on credit cards, already taken off the total. */

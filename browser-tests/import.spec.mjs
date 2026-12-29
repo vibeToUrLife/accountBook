@@ -258,7 +258,7 @@ app("two accounts in one file go into two wallets, one after the other", { seed:
   const both = TWO_ACCOUNTS;
   await pickFile(page, both);
   check("the first", (await rows(page, "ready")).join() === "✓ KFC KLCC -RM12.50 Oct 5 Food,✓ PETRONAS SS2 -RM60.00 Oct 6 Petrol" && (await text(page, "#importAccount")) === "1 2", (await rows(page, "ready")).join());
-  await page.check('#importAccount input[value="1"]'); await settle(page, 200);
+  await page.check('#importAccount input[value="1"]'); await settle(page, 450); // sooner, a tap at the same place would be a double tap
   check("the second, in another wallet", (await rows(page, "ready")).join() === "✓ SHOPEE -RM45.60 Oct 7 Shopping,✓ SALARY ACME +RM100.00 Oct 8 Salary,✓ GRAB RIDES -RM8.00 Oct 9 Petrol" && (await page.$eval("#importWallet", (el) => el.value)) !== "bank", (await rows(page, "ready")).join());
   await page.check('#importWallet input[value="visa"]');
   await page.click("#importAddBtn"); await page.waitForTimeout(500); await page.click("#importAddBtn"); await settle(page, 200);
