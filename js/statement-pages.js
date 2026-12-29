@@ -238,8 +238,10 @@ function takeAmounts(cells, size, columns) {
     }
     cell.words = kept;
   }
-  // Marks and "RM" may stand apart from the amount, at the edge of its column.
+  // Marks and "RM" may stand apart from the amount, at the edge of its column. Where money out and
+  // money in have a column each, "-" is what an empty one says.
   const alone = (cell) => cell.words.length === 1 && cell.words[0];
+  const both = ["out", "in"].every((role) => money.some((column) => column.role === role));
   for (const cell of cells) {
     const word = alone(cell);
     if (!word || !(MARK.test(word.text) || SIGN.test(word.text))) continue;
@@ -250,7 +252,7 @@ function takeAmounts(cells, size, columns) {
     } else {
       const column = nearest(columns ?? [], word);
       if (!after || (columns ? !money.includes(column) : after.x1 - word.x2 > size * 6)) continue;
-      if (/^[-+−–]/.test(word.text) && nearest(columns ?? [], after) === column) after.sign ||= readAmount(`${word.text}1`).sign;
+      if (!both && /^[-+−–]/.test(word.text) && nearest(columns ?? [], after) === column) after.sign ||= readAmount(`${word.text}1`).sign;
     }
     cell.words = [];
   }
