@@ -1,6 +1,7 @@
 // How the app looks and reads: everything fits a phone whatever the user typed, every
 // button can be tapped, and a language switch reaches every text.
-import { appTests, view, addForm, pick, openRecord, settle, U, ts, cat, PNG } from "./lib.mjs";
+import { appTests, view, addForm, pick, openRecord, settle, docs, U, ts, cat, PNG } from "./lib.mjs";
+import { pdfOf } from "./files.mjs";
 
 const app = appTests();
 const VIEWS = ["record", "records", "budget", "stats", "dashboard", "wallets", "goals", "targets", "debts", "subscriptions", "recurring", "settings", "help"];
@@ -217,7 +218,8 @@ const nothingCovered = async (page, check) => {
   ]) {
     await view(page, name);
     for (const button of buttons) { await page.locator(button).first().click(); await settle(page, 350); }
-    const list = await covered(page, `#${id}`);
+    let list = await covered(page, `#${id}`);
+    for (let tries = 0; tries < 8 && list.length; tries++) { await settle(page, 150); list = await covered(page, `#${id}`); } // it goes up with the keyboard
     check(id, (await page.isVisible(`#${id}`)) && !list.length, list.join(", "));
     for (const _ of buttons) await page.keyboard.press("Escape");
   }
@@ -251,24 +253,111 @@ app("on a phone: the pages used most are in the bar at the bottom, the others in
   check("Add Record is ready for the amount", (await page.evaluate(() => document.activeElement.id)) === "txAmount");
 });
 
-// An iPhone's keyboard covers the page's lower half without making the page smaller.
+// An iPhone's keyboard covers the page's lower half without making the page smaller, and may
+// push the page up a little to show a field. In these tests it comes and goes with __keyboard().
+const PHONE = { keyboard: 0, init: `const box = Object.assign(new EventTarget(), { height: innerHeight, offsetTop: 0, scale: 1 }); Object.defineProperty(window, "visualViewport", { value: box });
+  window.__keyboard = (covers, pushed = 0) => { Object.assign(box, { height: innerHeight - covers, offsetTop: pushed }); box.dispatchEvent(new Event("resize")); };` };
+const keyboard = (page, covers, pushed) => page.evaluate(([covers, pushed]) => window.__keyboard(covers, pushed), [covers, pushed]);
+
 app("with the keyboard up: Save and what it says stay above it, the bar at the bottom is out of the way", {
-  seed: [cat("c1", "Food"), cat("c2", "Car")],
-  init: `const phone = window.visualViewport, box = Object.assign(new EventTarget(), { height: 852, offsetTop: 0, scale: 1 });
-    Object.defineProperty(window, "visualViewport", { value: box }); window.__keyboard = (h) => { box.height = 852 - h; box.dispatchEvent(new Event("resize")); };`,
+  seed: [cat("c1", "Food"), cat("c2", "Car")], ...PHONE,
 }, async (page, check) => {
   await launched(page);
   const bottom = (id) => page.$eval(id, (el) => (el.checkVisibility() ? Math.round(el.getBoundingClientRect().bottom) : 0));
   const without = await bottom("#txSubmitBtn");
   check("Save is over the bar", without < (await page.$eval("#tabbar", (el) => el.getBoundingClientRect().top)), String(without));
-  await page.click("#txAmount"); await page.evaluate(() => window.__keyboard(336)); await page.keyboard.type("1250"); await settle(page, 300);
+  await page.click("#txAmount"); await keyboard(page, 336); await page.keyboard.type("1250"); await settle(page, 300);
   check("Save is over the keyboard", (await bottom("#txSubmitBtn")) <= 516 && (await bottom("#txSubmitBtn")) > 440, String(await bottom("#txSubmitBtn")));
-  await page.click("#txSubmitBtn"); await settle(page, 200);
+  await page.keyboard.press("Enter"); await settle(page, 200);
   check("so is what is missing", (await page.textContent("#txFormError")) === "Pick a category." && (await bottom("#txFormError")) < 516 && (await bottom("#txFormError")) > 60, `${await page.textContent("#txFormError")} ${await bottom("#txFormError")}`);
-  await pick(page, "#txCategory", "c2"); await page.click("#txSubmitBtn"); await settle(page, 200);
+  await pick(page, "#txCategory", "c2"); await page.click("#txAmount"); await page.keyboard.press("Enter"); await settle(page, 200);
   check("and Undo", (await page.isVisible("#undoToast")) && (await bottom("#undoToast")) <= 516, String(await bottom("#undoToast")));
-  await page.evaluate(() => window.__keyboard(0)); await settle(page, 200);
+  await keyboard(page, 0); await settle(page, 200);
   check("without it as before", (await bottom("#txSubmitBtn")) === without, String(await bottom("#txSubmitBtn")));
+});
+
+/** Waits until a window is where it should be: what of it can't be used, of the field that is typed in, Save and what is beside it? Seen is the screen from `top` to `end`. */
+const inWindow = async (page, id, field, top, end, isSheet) => {
+  for (let tries = 0; ; tries++) {
+    const now = await unusable(page, id, field, top, end);
+    if (isSheet && now.bottom !== end) now.wrong.push("the window's lower edge");
+    if (!now.wrong.length || tries > 15) return now;
+    await settle(page, 60);
+  }
+};
+const unusable = (page, id, field, top, end) => page.evaluate(([id, field, top, end]) => {
+  const box = document.querySelector(id), all = box.querySelector(".edit-modal") ?? box, wrong = [], round = (at) => `${Math.round(at.top)}–${Math.round(at.bottom)}`;
+  const at = all.getBoundingClientRect(), typed = all.querySelector(field);
+  if (at.top < top || at.bottom > end + 1) wrong.push("the window");
+  if (document.activeElement !== typed) wrong.push(`the focus is on ${document.activeElement.id || document.activeElement.tagName}`);
+  for (const el of [typed, ...all.querySelectorAll(":is(.form-actions, .assistant-input-row) button")]) {
+    const own = el.getBoundingClientRect(), hit = document.elementFromPoint((own.left + own.right) / 2, (own.top + own.bottom) / 2);
+    if (el.checkVisibility() && (own.top < at.top || own.bottom > at.bottom || !el.contains(hit))) wrong.push(`${el.id || field} ${round(own)}`);
+  }
+  return { bottom: Math.round(at.bottom), at: `${round(at)} of ${top}–${end}`, wrong };
+}, [id, field, top, end]);
+
+for (const [device, width, height, covers] of [["a large iPhone", 430, 932, 379], ["the smallest iPhone", 320, 568, 297], ["an iPhone held sideways", 844, 390, 210], ["an iPad", 1024, 768, 400]]) app(`no window stays behind the keyboard: ${device}`, { width, seed: LONG, ...PHONE }, async (page, check) => {
+  await page.setViewportSize({ width, height }); await keyboard(page, 0); await launched(page);
+  for (const [name, button, id, ...fields] of [ // the first field is the one that has the focus at once
+    ["debts", '[data-action="add-payment"]', "#paymentModal", "#paymentAmount"],
+    ["wallets", '[data-action="transfer"]', "#transferModal", "#transferAmount", "#transferNote"],
+    ["wallets", "#addWalletBtn", "#walletFormModal", "#walletName", "#walletAmount"],
+    ["budget", "#addCategoryBtn", "#categoryModal", "#categoryName", "#categoryBudget"],
+    ["records", "#recordList .rec", "#editTxModal", "#editTxAmount", "#editTxTags", "#editTxNote"],
+    ["settings", "#inviteBtn", "#sharingModal", "[name=name]"],
+    ["settings", "", "#importModal", "[name=password]"],
+    ["records", "#assistantBtn", "#assistantPanel", "#assistantInput"],
+  ]) {
+    await view(page, name);
+    if (button) await page.locator(button).first().click();
+    else await page.setInputFiles('.view-section[data-view="settings"] [data-statement]', { name: "a.pdf", mimeType: "application/pdf", buffer: pdfOf([[]], "1234") });
+    await page.waitForSelector(`${id} ${fields[0]}`); await settle(page, 60);
+    await page.waitForFunction((id) => !document.querySelector(id).getAnimations({ subtree: true }).length, id);
+    const place = () => page.$eval(id, (el) => { const { top, bottom } = (el.querySelector(".edit-modal") ?? el).getBoundingClientRect(); return `${Math.round(top)}–${Math.round(bottom)}`; });
+    const before = await place();
+    if (["#walletFormModal", "#editTxModal", "#sharingModal"].includes(id)) await page.focus(`${id} ${fields[0]}`);
+    for (const field of fields) for (const pushed of [0, 120]) {
+      await keyboard(page, covers, pushed); await page.focus(`${id} ${field}`);
+      const { at, wrong } = await inWindow(page, id, field, pushed, height - covers + pushed, width < 980 && (id !== "#assistantPanel" || width < 600));
+      check(`${id} ${field}${pushed ? ", the page pushed up" : ""}`, !wrong.length, `${at}: ${wrong.join(", ")}`);
+    }
+    await page.evaluate(() => document.activeElement.blur()); await keyboard(page, 0);
+    for (let tries = 0; tries < 15 && (await place()) !== before; tries++) await settle(page, 60);
+    check(`${id} without it: as before`, (await place()) === before, `${await place()}, was ${before}`);
+    await page.keyboard.press("Escape"); await settle(page, 60);
+  }
+});
+
+app("the keyboard's numbers come late or are left behind, and Save stays under the finger", { seed: LONG, ...PHONE }, async (page, check) => {
+  await launched(page); await view(page, "debts");
+  const at = (el) => page.$eval(el, (e) => { const { top, bottom } = e.getBoundingClientRect(); return { top: Math.round(top), bottom: Math.round(bottom) }; });
+  const bottom = async () => (await at("#paymentModal .edit-modal")).bottom;
+  await page.click('[data-action="add-payment"]');
+  await page.evaluate(() => { visualViewport.dispatchEvent(new Event("resize")); setTimeout(() => { visualViewport.height = innerHeight - 336; }, 300); }); await settle(page, 700);
+  check("the event first, the height later", (await bottom()) === 516, String(await bottom()));
+  // iOS 26 forgets a part of what it covered, and how far it had pushed the page.
+  await page.evaluate(() => { document.activeElement.blur(); window.__keyboard(24, 30); }); await settle(page, 400);
+  check("closed: the window is at the lower edge again", (await bottom()) === 852, String(await bottom()));
+  await page.click("#paymentAmount"); await keyboard(page, 336); await page.keyboard.type("10050"); await settle(page, 300);
+  for (let tries = 0; tries < 15 && (await bottom()) !== 516; tries++) await settle(page, 60);
+  const save = await at("#paymentSubmitBtn");
+  await page.mouse.move(196, (save.top + save.bottom) / 2); await page.mouse.down();
+  await page.evaluate(() => { document.activeElement.blur(); window.__keyboard(0); }); await settle(page, 300);
+  check("the field is left before the tap is a click: nothing moves", (await bottom()) === 516, String(await bottom()));
+  await page.mouse.up(); await settle(page, 200);
+  const { payments } = (await docs(page, `${U}debts/`)).d1;
+  check("and it saves", (await page.isHidden("#paymentModal")) && Object.values(payments).some((p) => p.amount === 100.5), JSON.stringify(payments));
+
+  await page.setViewportSize({ width: 393, height: 640 }); await page.click("#assistantBtn");
+  for (const words of ["how much this month", "how much last month", "how much this year", "how much today"]) { await page.fill("#assistantInput", words); await page.keyboard.press("Enter"); await settle(page, 60); }
+  const without = await at("#assistantChat");
+  await keyboard(page, 336); await settle(page, 400);
+  const [chat, answer] = [await at("#assistantChat"), await at("#assistantChat > :last-child")];
+  check("less of the chat is seen, but its end", chat.bottom - chat.top < without.bottom - without.top - 50 && answer.bottom <= chat.bottom && answer.bottom > chat.top, JSON.stringify([without, chat, answer]));
+  // A home-screen app may be told that the page is lower now, though nothing in it has moved.
+  await page.evaluate(() => { Object.defineProperty(window, "innerHeight", { value: 304 }); visualViewport.dispatchEvent(new Event("resize")); }); await settle(page, 400);
+  check("whatever innerHeight says", (await at("#assistantPanel")).bottom === 304, JSON.stringify(await at("#assistantPanel")));
 });
 
 app("on a computer: the menu stays beside the page, without a bar at the bottom; × closes it", { width: 1280, seed: LONG }, async (page, check) => {
