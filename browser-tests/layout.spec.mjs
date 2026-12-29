@@ -276,7 +276,8 @@ app("on a computer: the menu stays beside the page, without a bar at the bottom;
   check("no bar", !(await page.isVisible("#tabbar")));
   await page.click('.sidebar-item[data-view="records"]'); await settle(page, 400);
   check("still open on another page", (await menu()) && (await page.isVisible("#recordList")));
-  await page.click("#closeSidebar"); await settle(page, 400);
+  await page.click("#closeSidebar");
+  for (let i = 0; i < 20 && await menu(); i++) await settle(page, 100); // it slides out, slowly on a busy machine
   check("× closes it", !(await menu()));
   await page.click('[data-open-view="help"]:visible'); await settle(page, 200);
   check("it stays closed", !(await menu()));
