@@ -30,15 +30,17 @@ test("a transfer takes from one wallet and gives to the other; paying a card tak
 test("telling a wallet what is in it now makes that its balance, whatever was recorded", () => {
   const lunch = spent("cash", 12, today, { id: "lunch" });
   const dinner = spent(undefined, 30, today, { id: "dinner" }); // in no wallet yet
-  const data = { today, transactions: [lunch, dinner, spent("cash", 40, "2026-10-30", { id: "old" })], transfers: [{ ...moved("bank", "cash", 20), id: "atm" }] };
+  const breakfast = spent("cash", 8, "2026-10-30", { id: "breakfast" });
+  const data = { today, transactions: [lunch, dinner, breakfast, spent("cash", 40, "2026-10-20", { id: "old" }), spent("cash", 9, "2026-11-01", { id: "planned" })], transfers: [{ ...moved("bank", "cash", 20), id: "atm" }] };
   const start = startingWith(75.5, data);
-  assert.deepEqual(start, { opening: 75.5, since: today, counted: ["lunch", "dinner", "atm"] });
+  assert.deepEqual(start, { opening: 75.5, since: today, counted: ["lunch", "dinner", "breakfast", "atm"] });
   const now = (transactions, transfers = data.transfers) => balancesOf([{ id: "cash", ...start }], { today, transactions, transfers }).get("cash");
   assert.equal(now(data.transactions), 75.5);
   assert.equal(now([spent("cash", 10.5, today, { id: "supper" }), ...data.transactions]), 65, "what is added later that day counts");
   assert.equal(now([lunch, { ...dinner, walletId: "cash" }]), 75.5, "today's dinner, put into the wallet afterwards, was paid before the money was counted");
   assert.equal(now([{ ...lunch, amount: 15 }]), 75.5, "corrected");
   assert.equal(now([], []), 75.5, "deleted");
+  assert.equal(now([{ ...breakfast, dateISO: today }]), 75.5, "it was today's: paid before the money was counted, too");
   assert.equal(balancesOf([{ id: "cash", ...start }], { today: "2026-11-02", transactions: [{ ...lunch, dateISO: "2026-11-01" }], transfers: [] }).get("cash"), 63.5, "moved to a later day");
 });
 

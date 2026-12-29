@@ -180,7 +180,7 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 ## Firestore data layout
 - `users/{uid}/categories/{categoryId}`
 - `users/{uid}/transactions/{txId}`
-- `users/{uid}/wallets/{id}`: `kind` (cash, bank, card, ewallet), and `opening`, what was in it on the day `since` (below zero: owed on a card), after the records and transfers of that day whose ids are in `counted`. A record says which one it belongs to in `walletId` (`""`: none, picked so; not there: nobody said)
+- `users/{uid}/wallets/{id}`: `kind` (cash, bank, card, ewallet), and `opening`, what was in it on the day `since` (below zero: owed on a card), after the records and transfers of that day whose ids are in `counted` (which also has those of the week before, should their date be corrected). A record says which one it belongs to in `walletId` (`""`: none, picked so; not there: nobody said)
 - `users/{uid}/transfers/{id}`: `amount` from `fromId` to `toId`. In a collection of their own, so that no sum of spending or income has them
 - A record that came from a bank statement has a `bankKey`, a code made of the row it was, so that the same row isn't added again. A record that was typed and then found in a statement has that code as `matchKey`, so that it isn't taken for a row of the next one, too. A transfer has one for the statement of each wallet: `fromKey` and `toKey`
 - A record that somebody else than the book's owner added says who, in `by` (the id of their account) and `byName`
@@ -189,7 +189,7 @@ The service worker saves each release as one set (`PRECACHE` in `sw.js`): the pa
 - `invites/{code}`: an invitation that nobody has used yet: to which `book`, and `from` whom
 - (plus collections for goals, recurring rules, debts, subscriptions and templates under `users/{uid}`)
 - `users/{uid}/deleted/{id}`: a note, with the time, for each item that was deleted (see the rules below)
-- `devices/{id}`: a phone that wants reminders: whose it is (`uid`, and the same in `book`), its address and keys for push messages, language, time zone, how many `days` early, `since` when it wants them, and what it was `told` already (which only the server writes)
+- `devices/{id}`: a phone that wants reminders: whose it is (`uid`, and the same in `book`), its address and keys for push messages, language, time zone, how many `days` early, `since` when it wants them, and what it was `told` already (which only the server writes). One that can't be reached any more keeps that for eight days, with an empty address: it may come back with another one
 - `server/reminders`: when they last went out. Only the server can read or write it
 
 The app shows one book at a time. In the code, `ctx.uid` is whose book that is and `ctx.me` who is signed in; opening another book loads the page anew, as signing out does.
