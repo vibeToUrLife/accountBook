@@ -451,6 +451,7 @@ test("layout on a phone: fits the screen, no iOS zoom, translated labels, readab
     check("the day over its records is written in Chinese", /昨天 · 10月30日周五/.test(day), day);
     await openRecord(page, "t1");
     await page.click("#editTxDeleteBtn"); await page.waitForSelector("#confirmYesBtn");
+    await page.mouse.move(0, 0); await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === "running")); // the colours of a button nobody points at
     const red = await page.$$eval("#editTxDeleteBtn, #confirmYesBtn", (buttons) => Object.fromEntries(buttons.map((b) => [b.id, getComputedStyle(b).backgroundColor])));
     check("only the last question is red all over, in the deeper red", red.confirmYesBtn === "rgb(185, 28, 28)" && /^rgba\(255, 122, 117, 0\.1/.test(red.editTxDeleteBtn), JSON.stringify(red));
   } finally {
