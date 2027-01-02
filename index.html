@@ -147,7 +147,7 @@
         background: var(--splash-colours);
         opacity: 0; animation: splash-fade-in 0.25s ease-out forwards;
       }
-      html.ios-app .splash-logo { opacity: 0; animation: splash-fade-in 0.25s ease-out forwards; }
+      html.ios-app :is(.splash-logo, .splash-name) { opacity: 0; animation: splash-fade-in 0.25s ease-out forwards; }
       html.splash-leaving .splash { opacity: 0; pointer-events: none; }
       html.splash-leaving .splash-logo { transform: scale(1.08); }
       html.splash-gone .splash { display: none; }
