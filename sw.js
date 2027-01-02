@@ -1,4 +1,4 @@
-const CACHE_NAME = "accountbook-v48";
+const CACHE_NAME = "accountbook-v49";
 const CDN_CACHE = "accountbook-cdn-v16";
 // The app shell is cached as "./", never "./index.html": Vercel (cleanUrls) answers
 // /index.html with a 308 to /, and a page load can't be answered with a cached
@@ -13,8 +13,8 @@ const NAV_TIMEOUT_MS = 800;
 // imports (tests/sw.test.mjs checks that nothing the app loads is missing here).
 const PRECACHE = [
   SHELL,
-  "./styles.css?v=29",
-  "./app.js?v=39",
+  "./styles.css?v=30",
+  "./app.js?v=40",
   "./js/boot.js?v=14",
   "./utils.js?v=15",
   "./firebase.js?v=12",
@@ -57,12 +57,13 @@ const PRECACHE = [
   "./js/features/recurring.js?v=15",
   "./js/features/reminders.js?v=3",
   "./js/features/sharing.js?v=3",
-  "./js/features/subscriptions.js?v=15",
+  "./js/features/subscriptions.js?v=16",
   "./js/features/targets.js?v=15",
   "./js/features/templates.js?v=16",
   "./js/features/upcoming.js?v=15",
   "./js/features/report.js?v=9",
-  "./favicon.svg?v=2",
+  "./favicon.svg?v=3",
+  "./icons/apple-touch-icon.png?v=1",
 ];
 
 // CDN hosts that serve static libraries/fonts we can safely cache for offline use.

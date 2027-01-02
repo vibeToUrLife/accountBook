@@ -50,7 +50,7 @@ import { createOverview } from "./js/features/overview.js?v=3";
 import { createReminders } from "./js/features/reminders.js?v=3";
 import { createSharing } from "./js/features/sharing.js?v=3";
 import { createDebts } from "./js/features/debts.js?v=15";
-import { createSubscriptions } from "./js/features/subscriptions.js?v=15";
+import { createSubscriptions } from "./js/features/subscriptions.js?v=16";
 import { createGoals } from "./js/features/goals.js?v=16";
 import { createTargets } from "./js/features/targets.js?v=15";
 import { createTemplates } from "./js/features/templates.js?v=16";
@@ -225,7 +225,7 @@ function applyTheme(theme) {
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
   if (themeColorMeta) {
     const headerBg = getComputedStyle(document.documentElement).getPropertyValue("--header-bg").trim();
-    themeColorMeta.setAttribute("content", headerBg || (isDark ? "#121826" : "#ffffff"));
+    if (headerBg) themeColorMeta.setAttribute("content", headerBg); // else what index.html has set
   }
 }
 
