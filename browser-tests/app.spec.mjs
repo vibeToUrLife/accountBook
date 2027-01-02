@@ -630,7 +630,7 @@ const WATCH_SPLASH = `(${() => {
     const el = document.getElementById("splash"), st = getComputedStyle(el);
     return {
       bg: st.backgroundColor, image: st.backgroundImage.slice(0, 15),
-      colours: +getComputedStyle(el, "::before").opacity, logo: +getComputedStyle(el.querySelector(".splash-logo")).opacity,
+      colours: +getComputedStyle(el, "::before").opacity, logo: +getComputedStyle(el.querySelector(".splash-logo")).opacity, name: +getComputedStyle(el.querySelector(".splash-name")).opacity,
       ui: ["authCard", "appContent"].some((id) => { const box = document.getElementById(id); return !!box && !box.hidden; }),
       fading: document.getAnimations().find((a) => a.animationName === "splash-fade-in" && a.effect.target.matches(".splash-logo"))?.currentTime,
     };
@@ -705,8 +705,8 @@ test("launch screen: the logo first, gone once the first page is drawn, never st
       if (label.startsWith("iPhone home-screen app")) {
         // Same plain white as the iOS launch image and the frame iOS shows before the page draws.
         // (On a busy machine it can be a frame or two into the fade by the time it is looked at.)
-        check(`${label}: the first frame is plain white`, s.first.bg === "rgb(255, 255, 255)" && s.first.image === "none" && s.first.colours === s.first.logo && (s.first.logo < 0.1 || s.first.fading > 0), t);
-        check(`${label}: then the colours and the logo fade in`, s.atLeaving.colours === 1 && s.atLeaving.logo === 1, t);
+        check(`${label}: the first frame is plain white`, s.first.bg === "rgb(255, 255, 255)" && s.first.image === "none" && s.first.colours === s.first.logo && s.first.name === s.first.logo && (s.first.logo < 0.1 || s.first.fading > 0), t);
+        check(`${label}: then the colours, the logo and the name fade in`, s.atLeaving.colours === 1 && s.atLeaving.logo === 1 && s.atLeaving.name === 1, t);
       } else {
         check(`${label}: colours and logo from the first frame`, s.first.logo === 1 && (opts.theme === "dark" ? s.first.image === "radial-gradient" : s.first.bg === "rgb(246, 244, 240)"), t);
       }
