@@ -2,34 +2,42 @@
   <!-- Favicon: icons/icon.svg with rounded corners. -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#6c6af5"/>
-      <stop offset="1" stop-color="#4135c9"/>
+      <stop offset="0" stop-color="#3a342b"/>
+      <stop offset="1" stop-color="#0d0b08"/>
     </linearGradient>
     <radialGradient id="glow" cx="0.22" cy="0.12" r="0.75">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0" stop-color="#ffe9b8" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#ffe9b8" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="note" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f6dc98"/>
+      <stop offset="1" stop-color="#c9973a"/>
+    </linearGradient>
     <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#e6e8ff"/>
+      <stop offset="0" stop-color="#fffdf8"/>
+      <stop offset="1" stop-color="#f3e6c8"/>
+    </linearGradient>
+    <linearGradient id="clasp" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d9ab4e"/>
+      <stop offset="1" stop-color="#94661a"/>
     </linearGradient>
     <filter id="drop" x="-25%" y="-25%" width="150%" height="160%">
-      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#1e1b4b" flood-opacity="0.35"/>
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000000" flood-opacity="0.45"/>
     </filter>
   </defs>
   <rect width="512" height="512" rx="115" fill="url(#bg)"/>
   <rect width="512" height="512" rx="115" fill="url(#glow)"/>
   <g transform="translate(256 256) scale(1) translate(-268 -249)">
     <g transform="rotate(-11 252 170)">
-      <rect x="140" y="104" width="224" height="132" rx="20" fill="#34d399"/>
-      <rect x="140" y="104" width="224" height="132" rx="20" fill="none" stroke="#059669" stroke-opacity=".45" stroke-width="6"/>
-      <circle cx="252" cy="150" r="20" fill="none" stroke="#047857" stroke-opacity=".45" stroke-width="7"/>
+      <rect x="140" y="104" width="224" height="132" rx="20" fill="url(#note)"/>
+      <rect x="140" y="104" width="224" height="132" rx="20" fill="none" stroke="#7d5912" stroke-opacity=".45" stroke-width="6"/>
+      <circle cx="252" cy="150" r="20" fill="none" stroke="#7d5912" stroke-opacity=".55" stroke-width="7"/>
     </g>
     <g filter="url(#drop)">
       <rect x="104" y="172" width="296" height="232" rx="52" fill="url(#body)"/>
-      <path d="M156 172h192a52 52 0 0 1 52 52v6H104v-6a52 52 0 0 1 52-52z" fill="#c7cdfd"/>
-      <path d="M318 252h82a32 32 0 0 1 32 32v40a32 32 0 0 1-32 32h-82a52 52 0 0 1 0-104z" fill="#4f46e5"/>
-      <circle cx="326" cy="304" r="17" fill="#ffffff"/>
+      <path d="M156 172h192a52 52 0 0 1 52 52v6H104v-6a52 52 0 0 1 52-52z" fill="#e6cb92"/>
+      <path d="M318 252h82a32 32 0 0 1 32 32v40a32 32 0 0 1-32 32h-82a52 52 0 0 1 0-104z" fill="url(#clasp)"/>
+      <circle cx="326" cy="304" r="17" fill="#fffdf8"/>
     </g>
   </g>
 </svg>

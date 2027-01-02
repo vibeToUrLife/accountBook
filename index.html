@@ -6,8 +6,8 @@
     <title>Account Book</title>
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./favicon.ico" sizes="32x32" />
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=2" />
-    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=3" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=1" />
     <!-- iPhone home-screen app: shown from the tap until the page draws. Plain white, the
          colour of the frame iOS shows before the page's first paint, so nothing blinks;
          the logo then fades in on the page (#splash, html.ios-app). One per screen size
@@ -40,7 +40,7 @@
     <!-- iPhone SE (1st gen) -->
     <link rel="apple-touch-startup-image" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="./icons/splash/splash-640x1136.png" />
     <!-- app.js keeps this in step with the header colour of the active theme. -->
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#f6f4f0" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <!-- The page draws under the iOS status bar; styles.css reserves that space
@@ -90,7 +90,7 @@
           if (theme !== "dark" && theme !== "light") theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
           root.dataset.theme = theme;
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.content = theme === "dark" ? "#121826" : "#ffffff";
+          if (meta) meta.content = theme === "dark" ? "#0b0a08" : "#f6f4f0"; // --header-bg
           var lang = localStorage.getItem("accountBook.lang");
           if (lang !== "zh" && lang !== "en") lang = /^zh\b/i.test(navigator.language || "") ? "zh" : "en";
           if (lang === "zh") {
@@ -109,11 +109,12 @@
       .splash {
         position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100000;
         display: flex; flex-direction: column; align-items: center; justify-content: center;
-        --splash-colours:
-          radial-gradient(75% 75% at 22% 12%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0)),
-          linear-gradient(to bottom right, #6c6af5, #4135c9);
+        --tile:
+          radial-gradient(75% 75% at 22% 12%, rgba(255, 233, 184, 0.2), rgba(255, 233, 184, 0)),
+          linear-gradient(to bottom right, #3a342b, #0d0b08);
+        --splash-colours: var(--tile);
         background: var(--splash-colours);
-        color: #fff;
+        color: #f2dba9;
         visibility: visible; /* html.i18n-pending hides the rest of the page, not this */
         -webkit-user-select: none; user-select: none;
         transition: opacity 0.3s ease;
@@ -122,7 +123,7 @@
       }
       .splash-logo { width: 168px; height: 168px; transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1); }
       .splash-name {
-        margin: 18px 0 0; height: 30px; color: #fff;
+        margin: 18px 0 0; height: 30px;
         font: 700 22px/30px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         letter-spacing: 0.01em;
         opacity: 0; animation: splash-fade-in 0.45s ease-out 0.12s forwards;
@@ -130,9 +131,12 @@
       html[lang="zh-CN"] .splash [lang="en"], html:not([lang="zh-CN"]) .splash [lang="zh-CN"] { display: none; }
       /* Only shows when loading takes a while (longer than the logo's minimum time). */
       .splash-dots { display: flex; height: 6px; margin-top: 28px; opacity: 0; animation: splash-fade-in 0.4s ease-out 2s forwards; }
-      .splash-dots i { width: 6px; height: 6px; margin: 0 4px; border-radius: 50%; background: #fff; animation: splash-dot 1.05s ease-in-out infinite; }
+      .splash-dots i { width: 6px; height: 6px; margin: 0 4px; border-radius: 50%; background: currentColor; animation: splash-dot 1.05s ease-in-out infinite; }
       .splash-dots i:nth-child(2) { animation-delay: 0.15s; }
       .splash-dots i:nth-child(3) { animation-delay: 0.3s; }
+      /* Light theme: the page's own ground, with the logo on its tile. */
+      html[data-theme="light"] .splash { --splash-colours: #f6f4f0; color: #1b1710; }
+      html[data-theme="light"] .splash-logo { border-radius: 38px; background: var(--tile); }
       /* iPhone home-screen app: between its launch image and the page's first paint, iOS
          shows a white frame (WebKit bug 311569; nothing on the page can reach it). So
          there the launch image (icons/splash/) and the first frame are plain white, and
@@ -150,7 +154,7 @@
       /* Shown instead of the dots when the app still hasn't drawn anything after a while. */
       .splash-problem { display: none; max-width: 300px; margin-top: 26px; text-align: center; font: 500 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
       .splash-problem p { margin: 0; }
-      .splash-reload { margin-top: 16px; padding: 11px 26px; border-radius: 999px; border: 1.5px solid rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.16); color: #fff; font: 600 15px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; cursor: pointer; }
+      .splash-reload { margin-top: 16px; padding: 11px 26px; border-radius: 999px; border: 1.5px solid currentColor; background: none; color: inherit; font: 600 15px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; cursor: pointer; }
       .splash-problem .splash-error { margin-top: 14px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; opacity: 0.8; word-break: break-word; }
       html.splash-failed .splash-problem { display: block; }
       html.splash-failed .splash-dots { display: none; }
@@ -165,7 +169,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="./styles.css?v=29" />
+    <link rel="stylesheet" href="./styles.css?v=30" />
     <!-- Start downloading the Firebase SDK right away; otherwise it is only found
          after app.js and firebase.js have been fetched and parsed. -->
     <link rel="modulepreload" href="./firebase.js?v=12" />
@@ -181,23 +185,31 @@
       <svg class="splash-logo" viewBox="40 21 456 456" focusable="false">
         <defs>
           <linearGradient id="splash-body" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffffff"/>
-            <stop offset="1" stop-color="#e6e8ff"/>
+            <stop offset="0" stop-color="#fffdf8"/>
+            <stop offset="1" stop-color="#f3e6c8"/>
+          </linearGradient>
+          <linearGradient id="splash-note" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#f6dc98"/>
+            <stop offset="1" stop-color="#c9973a"/>
+          </linearGradient>
+          <linearGradient id="splash-clasp" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#d9ab4e"/>
+            <stop offset="1" stop-color="#94661a"/>
           </linearGradient>
           <filter id="splash-drop" x="-25%" y="-25%" width="150%" height="160%">
-            <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#1e1b4b" flood-opacity="0.35"/>
+            <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000000" flood-opacity="0.45"/>
           </filter>
         </defs>
         <g transform="rotate(-11 252 170)">
-          <rect x="140" y="104" width="224" height="132" rx="20" fill="#34d399"/>
-          <rect x="140" y="104" width="224" height="132" rx="20" fill="none" stroke="#059669" stroke-opacity=".45" stroke-width="6"/>
-          <circle cx="252" cy="150" r="20" fill="none" stroke="#047857" stroke-opacity=".45" stroke-width="7"/>
+          <rect x="140" y="104" width="224" height="132" rx="20" fill="url(#splash-note)"/>
+          <rect x="140" y="104" width="224" height="132" rx="20" fill="none" stroke="#7d5912" stroke-opacity=".45" stroke-width="6"/>
+          <circle cx="252" cy="150" r="20" fill="none" stroke="#7d5912" stroke-opacity=".55" stroke-width="7"/>
         </g>
         <g filter="url(#splash-drop)">
           <rect x="104" y="172" width="296" height="232" rx="52" fill="url(#splash-body)"/>
-          <path d="M156 172h192a52 52 0 0 1 52 52v6H104v-6a52 52 0 0 1 52-52z" fill="#c7cdfd"/>
-          <path d="M318 252h82a32 32 0 0 1 32 32v40a32 32 0 0 1-32 32h-82a52 52 0 0 1 0-104z" fill="#4f46e5"/>
-          <circle cx="326" cy="304" r="17" fill="#ffffff"/>
+          <path d="M156 172h192a52 52 0 0 1 52 52v6H104v-6a52 52 0 0 1 52-52z" fill="#e6cb92"/>
+          <path d="M318 252h82a32 32 0 0 1 32 32v40a32 32 0 0 1-32 32h-82a52 52 0 0 1 0-104z" fill="url(#splash-clasp)"/>
+          <circle cx="326" cy="304" r="17" fill="#fffdf8"/>
         </g>
       </svg>
       <p class="splash-name"><span lang="en">Account Book</span><span lang="zh-CN">记账本</span></p>
@@ -332,7 +344,7 @@
         <div class="header-left">
           <button id="menuBtn" class="btn btn-secondary menu-btn" type="button" title="Menu"><svg class="icon" aria-hidden="true"><use href="#i-menu"></use></svg></button>
           <!-- Same image as the home-screen / browser icon (favicon.svg is icons/icon.svg with rounded corners). -->
-          <h1><img class="app-logo" src="./favicon.svg?v=2" alt="" width="30" height="30" /><span data-i18n id="bookName" class="app-name">Account Book</span></h1>
+          <h1><img class="app-logo" src="./favicon.svg?v=3" alt="" width="30" height="30" /><span data-i18n id="bookName" class="app-name">Account Book</span></h1>
         </div>
         <div class="header-right">
           <span id="offlinePill" class="offline-pill" role="status" aria-label="Offline" title="Offline — changes will sync when you're back online" hidden><svg class="icon icon-sm" aria-hidden="true"><use href="#i-alert"></use></svg><span data-i18n class="offline-pill-text">Offline</span></span>
@@ -350,7 +362,7 @@
     <div id="sidebarOverlay" class="sidebar-overlay" hidden></div>
     <nav id="sidebar" class="sidebar" aria-label="Main navigation">
       <div class="sidebar-header">
-        <h2 data-i18n><img class="app-logo app-logo-sm" src="./favicon.svg?v=2" alt="" width="24" height="24" />Menu</h2>
+        <h2 data-i18n><img class="app-logo app-logo-sm" src="./favicon.svg?v=3" alt="" width="24" height="24" />Menu</h2>
         <button id="closeSidebar" class="btn btn-secondary btn-small" type="button" aria-label="Close"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-x"></use></svg></button>
       </div>
       <!-- Phones: who is signed in, and signing out, are here instead of in the header. -->
@@ -1548,7 +1560,7 @@
     </div>
 
     <script type="module" src="./js/boot.js?v=14"></script>
-    <script type="module" src="./app.js?v=39"></script>
+    <script type="module" src="./app.js?v=40"></script>
     <script>
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./sw.js").catch(() => {});

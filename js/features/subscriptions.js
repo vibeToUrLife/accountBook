@@ -63,7 +63,6 @@ export function createSubscriptions(ctx) {
 
       // Due state drives both the label and the Pay button
       const days = s.nextRenewal ? daysBetween(today, s.nextRenewal) : 0;
-      const isOverdue = !!s.nextRenewal && days < 0;
       const isDue = !s.nextRenewal || days <= 0; // payable today or past
       let dueClass = "", dueText = "";
       if (s.nextRenewal) {
@@ -73,7 +72,7 @@ export function createSubscriptions(ctx) {
         else { dueText = t("Renews {date}", { date: s.nextRenewal }); }
       }
       const payAttrs = isDue
-        ? `class="btn btn-small ${isOverdue ? "btn-danger" : ""}"`
+        ? `class="btn btn-small"`
         : `class="btn btn-small" disabled title="${t("Already paid — next renewal {date}", { date: escapeHtml(s.nextRenewal || "") })}"`;
 
       return `<div class="debt-card ${cancelled ? "settled" : ""}">

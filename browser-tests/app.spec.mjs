@@ -450,8 +450,9 @@ test("layout on a phone: fits the screen, no iOS zoom, translated labels, readab
     const day = await page.textContent("#recordList .rec-day-head");
     check("the day over its records is written in Chinese", /昨天 · 10月30日周五/.test(day), day);
     await openRecord(page, "t1");
-    const bg = await page.$eval("#editTxDeleteBtn", (b) => getComputedStyle(b).backgroundColor);
-    check("dark-mode Delete button uses the deeper red", bg === "rgb(185, 28, 28)", bg);
+    await page.click("#editTxDeleteBtn"); await page.waitForSelector("#confirmYesBtn");
+    const red = await page.$$eval("#editTxDeleteBtn, #confirmYesBtn", (buttons) => Object.fromEntries(buttons.map((b) => [b.id, getComputedStyle(b).backgroundColor])));
+    check("only the last question is red all over, in the deeper red", red.confirmYesBtn === "rgb(185, 28, 28)" && /^rgba\(255, 122, 117, 0\.1/.test(red.editTxDeleteBtn), JSON.stringify(red));
   } finally {
     await ctx.close();
   }
@@ -665,9 +666,9 @@ test("launch screen: the logo first, gone once the first page is drawn, never st
   const seed = [...formSeed, tx("t1", "c1", 12, "expense", "2026-10-30", { categoryName: "Food" })];
   const cases = [
     ["signed in", { seed }, "Account Book"],
-    ["signed in, Chinese", { seed, lang: "zh" }, "记账本"],
+    ["signed in, Chinese, dark", { seed, lang: "zh", theme: "dark" }, "记账本"],
     ["signed out", { seed, init: WATCH_SPLASH + "window.__SIGNED_OUT = true;" }, "Account Book"],
-    ["iPhone home-screen app", { seed, init: WATCH_SPLASH + IOS_APP }, "Account Book"],
+    ["iPhone home-screen app", { seed, theme: "dark", init: WATCH_SPLASH + IOS_APP }, "Account Book"],
     // As on the live site, where Firebase's popup/redirect helper never answers in the
     // home-screen app: Auth used to wait 5 s for it on every launch.
     ["iPhone home-screen app, Firebase's sign-in helper never answering",
@@ -707,7 +708,7 @@ test("launch screen: the logo first, gone once the first page is drawn, never st
         check(`${label}: the first frame is plain white`, s.first.bg === "rgb(255, 255, 255)" && s.first.image === "none" && s.first.colours === s.first.logo && (s.first.logo < 0.1 || s.first.fading > 0), t);
         check(`${label}: then the colours and the logo fade in`, s.atLeaving.colours === 1 && s.atLeaving.logo === 1, t);
       } else {
-        check(`${label}: colours and logo from the first frame`, s.first.image === "radial-gradient" && s.first.logo === 1, t);
+        check(`${label}: colours and logo from the first frame`, s.first.logo === 1 && (opts.theme === "dark" ? s.first.image === "radial-gradient" : s.first.bg === "rgb(246, 244, 240)"), t);
       }
       check(`${label}: on screen at least ~0.8 s, so it doesn't just flash by`, s.leaving - s.shown >= 750, t);
       check(`${label}: the app is drawn underneath when it goes`, s.atLeaving.ui, t);
